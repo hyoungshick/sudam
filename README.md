@@ -10,12 +10,15 @@ A real-time territory strategy game by HERSOFT. Engrave barracks with your finge
 
     npx serve . -l 8080
 
-Debug options: `?notitle` skips the HERSOFT ident, `?autoplay` lets two computer players fight.
+Debug options: `?notitle` skips the HERSOFT ident, `?autoplay` lets two computer players fight, `?speed=4` runs the simulation faster.
 
 ## Layout
 
-    index.html        the whole prototype (three.js, Web Audio)
-    vendor/           three.js r160 module, Black Han Sans font (offline, no CDN)
+    index.html        page, HUD and menu
+    src/map.js        terrain generation, heights, path costs, tuning values (CFG)
+    src/audio.js      synthesised gayageum, janggu, bells and gong on one beat clock
+    src/main.js       rules, territory, AI, ink-wash rendering, input
+    vendor/           three.js r160, fonts (Nanum Brush Script, Gowun Batang, Black Han Sans), offline
     assets/           concept art, textures, music, voice (added by pull request)
     docs/             design and briefs
 

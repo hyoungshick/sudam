@@ -1,0 +1,1232 @@
+// SUDAM (수담): real-time Go painted in ink wash. Game rules, drawing, input and the computer opponent.
+import * as THREE from 'three';
+import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, cellIndex, tIndex, walkableT, genMap, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
+import { AU } from './audio.js';
+
+const Q = new URLSearchParams(location.search);
+const AUTOPLAY = Q.has('autoplay');
+const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
+const $ = (id) => document.getElementById(id);
+const show = (id) => $(id).classList.remove('hidden');
+const hide = (id) => $(id).classList.add('hidden');
+
+// ===================================================================== pigments and teams
+const PIGMENTS = [
+  { name: '쪽빛', hex: '#2f4b8c' }, { name: '주홍', hex: '#d04a2c' }, { name: '송화', hex: '#d6a72b' }, { name: '청록', hex: '#2a8a78' },
+  { name: '자주', hex: '#7b3a7d' }, { name: '대자', hex: '#8f5a33' }, { name: '연지', hex: '#c83a6b' }, { name: '하늘', hex: '#4f93c9' }
+];
+function hexToLab(hex) {
+  const n = parseInt(hex.slice(1), 16); let r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
+  const lin = (c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; r = lin(r); g = lin(g); b = lin(b);
+  const x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047, y = r * 0.2126 + g * 0.7152 + b * 0.0722, z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
+  const f = (t) => t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116; const fx = f(x), fy = f(y), fz = f(z);
+  return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)];
+}
+const tooSimilar = (a, b) => { const p = hexToLab(PIGMENTS[a].hex), q = hexToLab(PIGMENTS[b].hex); return a === b || Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 42; };
+let pick = [0, 1];
+try { const s = JSON.parse(localStorage.getItem('sudam.colors') || 'null'); if (Array.isArray(s) && s.length === 2 && !tooSimilar(s[0], s[1])) pick = s; } catch (_) { /* storage unavailable */ }
+
+const PAPER = new THREE.Color('#efe7d6'), INK = new THREE.Color('#201f23'), GOLD = new THREE.Color('#c89a3a');
+const TEAMS = [{}, {}];
+function setTeams() {
+  pick.forEach((pi, tm) => {
+    const P = PIGMENTS[pi], c = new THREE.Color(P.hex);
+    Object.assign(TEAMS[tm], { name: P.name + '군', short: P.name[0], css: P.hex, col: c, light: c.clone().lerp(PAPER, 0.55), dark: c.clone().lerp(INK, 0.45) });
+  });
+  document.documentElement.style.setProperty('--c0', TEAMS[0].css); document.documentElement.style.setProperty('--c1', TEAMS[1].css);
+}
+setTeams();
+
+// ===================================================================== renderer and scene
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NoToneMapping;
+const scene = new THREE.Scene();
+scene.background = PAPER.clone();
+const camera = new THREE.PerspectiveCamera(30, 1, 1, 1500);
+const camTarget = new THREE.Vector3(0, 0, 3);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd9d0bd, 1.5));
+const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(-60, 90, 50); scene.add(sun);
+const LIGHT_DIR = sun.position.clone().normalize();
+const TOON = new THREE.DataTexture(new Uint8Array([105, 175, 255]), 3, 1, THREE.RedFormat);
+TOON.minFilter = TOON.magFilter = THREE.NearestFilter; TOON.needsUpdate = true;
+const toonM = (c) => new THREE.MeshToonMaterial({ color: c, gradientMap: TOON });
+
+const NOISE_GLSL = `
+float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
+  return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),u.x), mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),u.x), u.y); }
+float fbm(vec2 p){ float a=0.5, s=0.0; for(int i=0;i<4;i++){ s+=a*vnoise(p); p*=2.03; a*=0.5; } return s; }
+vec3 L(vec3 c){ return pow(c, vec3(2.2)); }`;
+
+const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+const canvasTex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+
+// paper grain and fibres, laid over everything with multiply
+function paperGrain() {
+  const [c, x] = mkCanvas(256, 256), img = x.createImageData(256, 256), r = mulberry32(7);
+  for (let i = 0; i < 256 * 256; i++) { const v = 235 + r() * 20; img.data[i * 4] = v; img.data[i * 4 + 1] = v - 3; img.data[i * 4 + 2] = v - 8; img.data[i * 4 + 3] = 255; }
+  x.putImageData(img, 0, 0);
+  x.strokeStyle = 'rgba(120,100,70,0.10)'; x.lineWidth = 0.7;
+  for (let i = 0; i < 140; i++) { const px = r() * 256, py = r() * 256, a = r() * 6.28, l = 6 + r() * 22; x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(a + 0.4) * l * 0.5, py + Math.sin(a + 0.4) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke(); }
+  $('grain').style.backgroundImage = `url(${c.toDataURL()})`;
+}
+
+// ink trees: three pines and one dotted-leaf tree, painted once into an atlas
+function treeAtlas() {
+  const [c, x] = mkCanvas(1024, 256), rnd = mulberry32(31);
+  const dab = (px, py, w, a) => { x.fillStyle = `rgba(28,27,31,${a})`; x.beginPath(); x.ellipse(px, py, w, w * 0.85, 0, 0, 6.283); x.fill(); };
+  for (let k = 0; k < 4; k++) {
+    const ox = k * 256, base = 250, cx = ox + 128 + (rnd() - 0.5) * 24, h = k === 3 ? 150 : 170 + rnd() * 50, lean = (rnd() - 0.5) * 70;
+    const at = (u) => [cx + lean * u * u + Math.sin(u * 5 + k) * 4, base - h * u];
+    for (let i = 0; i <= 80; i++) { const u = i / 80, [px, py] = at(u); dab(px, py, 7.5 * (1 - u * 0.75) + 1, 0.35 + 0.35 * rnd()); }
+    if (k < 3) {
+      const clump = (ex, ey, cw, ch) => {
+        x.fillStyle = 'rgba(70,82,72,0.30)'; x.beginPath(); x.ellipse(ex, ey, cw * 1.05, ch * 1.1, 0, 0, 6.283); x.fill();
+        x.strokeStyle = 'rgba(20,22,22,0.8)'; x.lineWidth = 1.3;
+        for (let n = 0; n < 70; n++) { const a = rnd() * 6.283, rr = Math.sqrt(rnd()), sx = ex + Math.cos(a) * cw * rr, sy = ey + Math.sin(a) * ch * rr * 0.7 - 2; x.beginPath(); x.moveTo(sx, sy); x.lineTo(sx + (rnd() - 0.5) * 9, sy - 3 - rnd() * 5); x.stroke(); }
+      };
+      const n = 4 + (rnd() * 2 | 0);
+      for (let j = 0; j < n; j++) {
+        const u = 0.42 + 0.5 * j / n + rnd() * 0.04, [bx, by] = at(u), dir = (j % 2 ? 1 : -1) * (0.7 + rnd() * 0.5), len = 22 + rnd() * 40 * (1 - u * 0.4);
+        const ex = bx + dir * len, ey = by - 6 - rnd() * 10;
+        x.strokeStyle = 'rgba(28,27,31,0.85)'; x.lineWidth = 3.2 * (1 - u * 0.5); x.beginPath(); x.moveTo(bx, by); x.quadraticCurveTo(bx + dir * len * 0.5, by - 12, ex, ey); x.stroke();
+        clump(ex, ey, 24 + rnd() * 22, 8 + rnd() * 5);
+      }
+      const [tx, ty] = at(1); clump(tx, ty - 4, 26 + rnd() * 10, 10);
+    } else {
+      for (let n = 0; n < 420; n++) { const a = rnd() * 6.283, rr = Math.sqrt(rnd()), [tx, ty] = at(0.85); const px = tx + Math.cos(a) * 62 * rr, py = ty - 10 + Math.sin(a) * 48 * rr; x.fillStyle = `rgba(24,26,26,${0.25 + rnd() * 0.55})`; x.beginPath(); x.ellipse(px, py, 3 + rnd() * 3, 2 + rnd() * 2, rnd() * 3, 0, 6.283); x.fill(); }
+    }
+  }
+  return canvasTex(c);
+}
+// distant ranges behind the board, three layers fading into mist
+function farRangeTex() {
+  const [c, x] = mkCanvas(2048, 512), n = makeNoise(77);
+  [[0.13, 230, 120], [0.22, 300, 90], [0.34, 370, 60]].forEach(([a, base, amp], li) => {
+    const ridge = (px) => base - amp * (n(px / 260 + li * 9, li) * 0.7 + n(px / 70, li * 3) * 0.3) - (li === 0 ? 60 * Math.max(0, Math.sin(px / 330 + 1)) : 0);
+    const g = x.createLinearGradient(0, base - amp - 60, 0, 512); g.addColorStop(0, `rgba(32,31,35,${a})`); g.addColorStop(0.55, `rgba(32,31,35,${a * 0.35})`); g.addColorStop(1, 'rgba(32,31,35,0)');
+    x.fillStyle = g; x.beginPath(); x.moveTo(0, 512); for (let px = 0; px <= 2048; px += 8) x.lineTo(px, ridge(px)); x.lineTo(2048, 512); x.closePath(); x.fill();
+  });
+  return canvasTex(c);
+}
+function mistTex() {
+  const [c, x] = mkCanvas(256, 96), r = mulberry32(5);
+  for (let i = 0; i < 26; i++) { const px = 30 + r() * 196, py = 30 + r() * 36, rr = 18 + r() * 30, g = x.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, 'rgba(250,246,238,0.5)'); g.addColorStop(1, 'rgba(250,246,238,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 96); }
+  return canvasTex(c);
+}
+function blotTex() {
+  const [c, x] = mkCanvas(64, 64), r = mulberry32(9);
+  for (let i = 0; i < 9; i++) { const px = 32 + (r() - 0.5) * 18, py = 32 + (r() - 0.5) * 18, rr = 6 + r() * 12, g = x.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.7, 'rgba(255,255,255,0.6)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
+  return canvasTex(c);
+}
+// swallowtail banner: pigment cloth, darker border, white disc with the team's first syllable
+function bannerTex(tm) {
+  const [c, x] = mkCanvas(320, 200), r = mulberry32(13 + tm), T0 = TEAMS[tm];
+  x.save(); x.beginPath(); x.moveTo(0, 0); x.lineTo(320, 0); x.lineTo(250, 100); x.lineTo(320, 200); x.lineTo(0, 200); x.closePath(); x.clip();
+  x.fillStyle = T0.css; x.fillRect(0, 0, 320, 200);
+  for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '255,250,240' : '20,18,22'},${0.03 + r() * 0.05})`; x.fillRect(0, r() * 200, 320, 1 + r() * 4); }
+  x.strokeStyle = 'rgba(20,18,22,0.35)'; x.lineWidth = 14; x.beginPath(); x.moveTo(0, 7); x.lineTo(313, 7); x.lineTo(243, 100); x.lineTo(313, 193); x.lineTo(0, 193); x.stroke();
+  x.fillStyle = '#f6f0e3'; x.beginPath(); x.arc(118, 100, 56, 0, 6.283); x.fill();
+  x.fillStyle = '#201f23'; x.font = '92px "Nanum Brush Script", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(T0.short, 118, 106);
+  x.restore();
+  return canvasTex(c);
+}
+// a red seal (nakgwan) for barracks, rough edges, character cut out
+function sealTex(tm) {
+  const [c, x] = mkCanvas(128, 128), r = mulberry32(21 + tm);
+  x.fillStyle = TEAMS[tm].css; x.beginPath();
+  const pts = []; for (let i = 0; i < 40; i++) { const s = i / 40 * 4, side = Math.floor(s), u = s - side, j = () => (r() - 0.5) * 5; const p = [[14 + u * 100, 14], [114, 14 + u * 100], [114 - u * 100, 114], [14, 114 - u * 100]][side]; pts.push([p[0] + j(), p[1] + j()]); }
+  pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill();
+  x.globalCompositeOperation = 'destination-out';
+  x.font = 'bold 76px "Gowun Batang", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('陣', 64, 68);
+  x.lineWidth = 5; x.strokeRect(24, 24, 80, 80);
+  for (let i = 0; i < 40; i++) { x.beginPath(); x.arc(14 + r() * 100, 14 + r() * 100, r() * 2.5, 0, 6.283); x.fill(); }
+  return canvasTex(c);
+}
+
+// ===================================================================== shaders
+const terrTex = new THREE.DataTexture(new Uint8Array(TN * 4), TW, TH, THREE.RGBAFormat);
+terrTex.minFilter = terrTex.magFilter = THREE.LinearFilter; terrTex.needsUpdate = true;
+const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
+const terrainMat = new THREE.ShaderMaterial({
+  uniforms: terrainU,
+  vertexShader: `attribute float aForest; attribute float aStone; attribute float aWet;
+    varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet;
+    void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix)*normal); vF = aForest; vS = aStone; vWet = aWet; gl_Position = projectionMatrix*viewMatrix*w; }`,
+  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform float uSweep; uniform float uSweepOn; uniform vec3 uLight;
+    varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet;
+    ${NOISE_GLSL}
+    void main(){
+      float h = vW.y; vec3 n = normalize(vN); vec2 p = vW.xz;
+      float shade = clamp(0.55 - dot(n, uLight)*0.8, 0.0, 1.0);
+      float slope = 1.0 - n.y;
+      float mount = smoothstep(1.2, 4.0, h);
+      vec2 dv = normalize(n.xz + vec2(1e-4));
+      float streak = vnoise(vec2(dot(p, vec2(-dv.y, dv.x))*0.22, dot(p, dv)*2.0));
+      float grain = fbm(p*0.8);
+      // mountains: dark at the ridge and on the shaded flank, broken by dry-brush texture strokes
+      float ink = mount*(0.16 + 0.6*smoothstep(3.0, 10.0, h)) * (0.4 + 0.95*shade) * (0.5 + 0.75*streak);
+      ink += (1.0-mount)*smoothstep(0.04, 0.3, slope)*shade*0.32*(0.6+0.6*grain);
+      float cl = abs(fract(h*0.4 + grain*0.35) - 0.5);
+      ink += mount*smoothstep(0.045, 0.0, cl)*0.32*smoothstep(0.3, 0.7, streak);
+      float dots = smoothstep(0.80, 0.86, vnoise(p*2.6));
+      ink += dots*(mount*0.5 + vF*0.35);
+      ink += vS*(0.28*smoothstep(0.45, 0.75, vnoise(p*3.1)) + 0.1);
+      ink += vWet*0.06;
+      vec3 col = uPaper;
+      col = mix(col, L(vec3(0.84,0.86,0.75)), (1.0-mount)*0.4*(0.6+0.4*grain)*(1.0-vWet));
+      col = mix(col, L(vec3(0.70,0.77,0.69)), vF*0.5);
+      col = mix(col, L(vec3(0.56,0.65,0.62)), mount*0.35*(1.0-shade));
+      col = mix(col, L(vec3(0.88,0.84,0.74)), vWet*0.5);
+      col = mix(col, uInk, clamp(ink, 0.0, 0.9));
+      // territory: pigment soaks into the paper with ragged, pooled edges
+      vec2 tuv = vec2(vW.x/180.0 + 0.5, vW.z/84.0 + 0.5) + (vec2(vnoise(p*0.45), vnoise(p*0.45 + 7.0)) - 0.5)*0.012;
+      vec4 tt = texture2D(uTerr, tuv);
+      float e = vnoise(p*0.7)*0.5 + vnoise(p*2.1)*0.25;
+      float a0 = smoothstep(0.30 + e*0.3, 0.46 + e*0.3, tt.r), a1 = smoothstep(0.30 + e*0.3, 0.46 + e*0.3, tt.g);
+      float l0 = smoothstep(0.2, 0.9, tt.b)*(1.0-a0), l1 = smoothstep(0.2, 0.9, tt.a)*(1.0-a1);
+      col *= mix(vec3(1.0), mix(vec3(1.0), uC0, 0.6), a0*(0.75+0.25*grain));
+      col *= mix(vec3(1.0), mix(vec3(1.0), uC1, 0.6), a1*(0.75+0.25*grain));
+      col *= mix(vec3(1.0), mix(vec3(1.0), uC0, 0.22), l0);
+      col *= mix(vec3(1.0), mix(vec3(1.0), uC1, 0.22), l1);
+      col = mix(col, col*uC0*1.4, a0*(1.0-a0)*1.5);
+      col = mix(col, col*uC1*1.4, a1*(1.0-a1)*1.5);
+      // the golden sweep line and its fading trail
+      float dx = vW.x - uSweep;
+      float line = smoothstep(0.55, 0.0, abs(dx));
+      float trail = dx < 0.0 ? exp(dx*0.2)*0.3 : 0.0;
+      col = mix(col, L(vec3(0.85,0.64,0.24)), uSweepOn*(line*0.9 + trail*0.28));
+      // the board edge melts into the paper
+      float ed = min(min(vW.x + 90.0, 90.0 - vW.x), min(vW.z + 42.0, 42.0 - vW.z));
+      col = mix(uPaper, col, smoothstep(0.0, 10.0, ed));
+      gl_FragColor = vec4(col, 1.0);
+      #include <colorspace_fragment>
+    }`
+});
+const waterU = { uT: { value: 0 }, uPaper: { value: PAPER }, uInk: { value: INK }, uSweep: terrainU.uSweep, uSweepOn: terrainU.uSweepOn };
+const waterMat = new THREE.ShaderMaterial({
+  uniforms: waterU, transparent: true, depthWrite: false,
+  vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
+  fragmentShader: `uniform float uT; uniform vec3 uPaper; uniform vec3 uInk; uniform float uSweep; uniform float uSweepOn; varying vec3 vW;
+    ${NOISE_GLSL}
+    void main(){ vec2 p = vW.xz;
+      float warp = vnoise(vec2(p.x*0.4, p.y*0.12 - uT*0.2))*3.0;
+      float f = sin(p.x*2.6 + warp + sin(p.y*0.3 + uT*0.35)*1.3);
+      float lines = smoothstep(0.88, 0.99, f) * smoothstep(0.35, 0.7, vnoise(vec2(p.x*0.5, p.y*0.35 - uT*0.8)));
+      vec3 col = mix(uPaper, L(vec3(0.60,0.68,0.72)), 0.5);
+      col = mix(col, uInk, lines*0.5);
+      float line = smoothstep(0.55, 0.0, abs(vW.x - uSweep));
+      col = mix(col, L(vec3(0.85,0.64,0.24)), uSweepOn*line*0.8);
+      gl_FragColor = vec4(col, 0.94);
+      #include <colorspace_fragment>
+    }`
+});
+// a brush circle (enso): command range, king ring, atari ring. mask lights 8 arcs (king), prog draws part of the circle
+function ensoMesh(col, thick) {
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { col: { value: new THREE.Color(col) }, col2: { value: new THREE.Color(col) }, prog: { value: 0.93 }, alpha: { value: 1 }, seed: { value: Math.random() }, thick: { value: thick || 0.06 }, mask: { value: -1 }, pulse: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: `uniform vec3 col; uniform vec3 col2; uniform float prog; uniform float alpha; uniform float seed; uniform float thick; uniform float mask; uniform float pulse; varying vec2 vUv;
+      ${NOISE_GLSL}
+      void main(){ vec2 p = vUv*2.0 - 1.0; float r = length(p); float u = fract(atan(p.y, p.x)/6.28318 - seed + 1.0);
+        float w = thick*(0.45 + 0.55*sin(clamp(u/max(prog,0.01), 0.0, 1.0)*3.14159));
+        float band = 1.0 - smoothstep(w*0.6, w, abs(r - 0.88));
+        float dry = 0.55 + 0.45*smoothstep(0.25, 0.6, vnoise(vec2(u*60.0, r*14.0)));
+        float A = band*step(u, prog)*dry;
+        vec3 c = col;
+        if (mask >= 0.0) { float seg = floor(fract(atan(p.y, p.x)/6.28318 + 1.0)*8.0); float on = mod(floor(mask/pow(2.0, seg)), 2.0);
+          float gap = smoothstep(0.0, 0.04, fract(fract(atan(p.y, p.x)/6.28318 + 1.0)*8.0)) * smoothstep(1.0, 0.96, fract(fract(atan(p.y, p.x)/6.28318 + 1.0)*8.0));
+          c = mix(col, col2, on); A = band*dry*gap*(0.3 + 0.7*on)*(1.0 + pulse*on); }
+        A *= alpha; if (A < 0.01) discard; gl_FragColor = vec4(c, min(A, 1.0));
+        #include <colorspace_fragment>
+      }`
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = 3;
+  return mesh;
+}
+function sealMesh(tm) {
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { map: { value: SEALS[tm] }, col: { value: TEAMS[tm].col.clone() }, total: { value: 1 }, filled: { value: 0 }, alpha: { value: 1 }, t: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: `uniform sampler2D map; uniform vec3 col; uniform float total; uniform float filled; uniform float alpha; uniform float t; varying vec2 vUv;
+      void main(){ vec2 p = vUv - 0.5; float r = length(p);
+        vec2 su = p*1.55 + 0.5; vec4 tx = (su.x > 0.0 && su.x < 1.0 && su.y > 0.0 && su.y < 1.0) ? texture2D(map, su) : vec4(0.0);
+        float a = atan(p.x, p.y)/6.28318 + 0.5; float seg = fract(a*max(total, 1.0));
+        float dotm = (1.0 - smoothstep(0.012, 0.022, abs(r - 0.45))) * step(0.3, seg) * step(seg, 0.7);
+        float on = step(a, filled/max(total, 1.0));
+        vec3 c = mix(tx.rgb, col*0.75, dotm);
+        float A = max(tx.a*0.92, dotm*(0.25 + 0.75*on));
+        A *= alpha; if (A < 0.01) discard; gl_FragColor = vec4(c, A);
+        #include <colorspace_fragment>
+      }`
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), m); mesh.rotation.x = -Math.PI / 2; mesh.renderOrder = 4;
+  return mesh;
+}
+// brush stroke along a drawn formation line
+const strokeMat = (tm) => new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+  uniforms: { col: { value: TEAMS[tm].dark.clone() }, alpha: { value: 0.85 } },
+  vertexShader: 'attribute vec2 aUV; varying vec2 vS; void main(){ vS = aUV; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+  fragmentShader: `uniform vec3 col; uniform float alpha; varying vec2 vS; ${NOISE_GLSL}
+    void main(){ float edge = 1.0 - smoothstep(0.55, 1.0, abs(vS.y));
+      float dry = smoothstep(0.2, 0.55, vnoise(vec2(vS.x*0.12, vS.y*7.0)));
+      float A = edge*(0.35 + 0.65*dry)*alpha; if (A < 0.01) discard; gl_FragColor = vec4(col, A);
+      #include <colorspace_fragment>
+    }`
+});
+
+// ===================================================================== textures built once (after fonts load)
+let TREES = null, SEALS = [null, null], BANNERS = [null, null], BLOT = null, MIST = null, FAR = null;
+function buildTeamTextures() {
+  for (const tm of [0, 1]) { if (SEALS[tm]) SEALS[tm].dispose(); if (BANNERS[tm]) BANNERS[tm].dispose(); SEALS[tm] = sealTex(tm); BANNERS[tm] = bannerTex(tm); }
+  terrainU.uC0.value.copy(TEAMS[0].col); terrainU.uC1.value.copy(TEAMS[1].col);
+}
+
+// ===================================================================== world (per map)
+let MAP = null, world = null;
+const disposeGroup = (g) => g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach((mm) => { if (mm !== terrainMat && mm !== waterMat) mm.dispose(); }); } });
+const groundY = (x, y) => { const b = bridgeDeck(MAP, x, y); const h = heightAt(MAP, x, y); return b !== null ? Math.max(b, h) : h; };
+const gridT = (x, y) => MAP.grid[cellIndex(x, y)];
+const walkable = (x, y) => x >= 0 && y >= 0 && x < W && y < H && walkableT(gridT(x, y));
+const sideOf = (x, y) => x < riverX(MAP, y) ? 0 : 1;
+function canPlace(team, x, y) {
+  if (x < 40 || y < 40 || x > W - 40 || y > H - 40) return false;
+  const t = gridT(x, y);
+  if (t !== T.GRASS && t !== T.FOREST) return false;
+  if (Math.abs(x - riverX(MAP, y)) < CFG.riverHalf + 16) return false;
+  if (MAP.slope[cellIndex(x, y)] > 0.9) return false;
+  return sideOf(x, y) === team;
+}
+const lineOK = (team, x, y) => x > 30 && y > 30 && x < W - 30 && y < H - 30 && walkable(x, y) && gridT(x, y) !== T.FORD && gridT(x, y) !== T.BRIDGE && sideOf(x, y) === team && Math.abs(x - riverX(MAP, y)) > CFG.riverHalf + 8;
+
+function buildWorld() {
+  if (world) { scene.remove(world.group); disposeGroup(world.group); }
+  const group = new THREE.Group(); scene.add(group);
+  const SX = 240, SZ = 112, geo = new THREE.PlaneGeometry(W / 10, H / 10, SX, SZ); geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position, aF = new Float32Array(pos.count), aS = new Float32Array(pos.count), aWt = new Float32Array(pos.count);
+  const near = (x, y, t) => { let k = 0; for (const [dx, dy] of [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8]]) if (gridT(clamp(x + dx, 0, W - 1), clamp(y + dy, 0, H - 1)) === t) k++; return k / 5; };
+  for (let i = 0; i < pos.count; i++) {
+    const X = pos.getX(i), Z = pos.getZ(i), x = (X + W / 20) * 10, y = (Z + H / 20) * 10;
+    pos.setY(i, heightAt(MAP, x, y));
+    aF[i] = near(x, y, T.FOREST); aS[i] = near(x, y, T.STONE);
+    aWt[i] = smooth(CFG.riverHalf + 24, CFG.riverHalf + 4, Math.abs(x - riverX(MAP, y)));
+  }
+  geo.setAttribute('aForest', new THREE.BufferAttribute(aF, 1)); geo.setAttribute('aStone', new THREE.BufferAttribute(aS, 1)); geo.setAttribute('aWet', new THREE.BufferAttribute(aWt, 1));
+  geo.computeVertexNormals();
+  const terrain = new THREE.Mesh(geo, terrainMat); group.add(terrain);
+  // water only under the river corridor, inset from the board ends so it never shows beneath the edge
+  const rw = (MAP.ra + MAP.rb + CFG.riverHalf + 40) * 2 / 10;
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(rw, H / 10 - 3, 1, 1), waterMat);
+  water.rotation.x = -Math.PI / 2; water.position.set(0, -0.62, 0); group.add(water);
+
+  // bridges: dark wooden arches drawn with an ink outline
+  const woodM = toonM(0x6b5644), railM = toonM(0x3b3129);
+  for (const by of MAP.bridges) {
+    const rx = riverX(MAP, by), len = (CFG.riverHalf + 14) * 2 / 10;
+    const b = new THREE.Group();
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(len, 0.3, 4.2, 16, 1, 1), woodM);
+    const dp = deck.geometry.attributes.position;
+    for (let i = 0; i < dp.count; i++) { const u = dp.getX(i) / (len / 2); dp.setY(i, dp.getY(i) + 0.35 + 0.55 * (1 - u * u)); }
+    deck.geometry.computeVertexNormals(); b.add(deck);
+    for (const s of [-1, 1]) for (let k = 0; k <= 6; k++) {
+      const u = -1 + k / 3, post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.9, 6), railM);
+      post.position.set(u * len / 2, 0.35 + 0.55 * (1 - u * u) + 0.6, s * 2.0); b.add(post);
+    }
+    b.position.set(toX(rx), 0, toZ(by)); group.add(b);
+  }
+  // stepping stones across the ford
+  const stoneM = toonM(0x77736b);
+  for (let i = 0; i < 9; i++) { const y = MAP.ford + (i % 3 - 1) * 16, x = riverX(MAP, y) - CFG.riverHalf + 6 + Math.floor(i / 3) * 18 + (i % 2) * 4; const st = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.5, 7), stoneM); st.position.set(toX(x), -0.55, toZ(y)); st.rotation.y = i; group.add(st); }
+
+  // ink trees: dense in forests, scattered on mountain flanks and along the rim
+  const rnd = mulberry32(MAP.seed + 99), spots = [];
+  for (const bl of MAP.forests) for (const p of bl) for (let i = 0; i < p.r * 0.45; i++) { const a = rnd() * 6.28, r = Math.sqrt(rnd()) * p.r; spots.push([p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0.9 + rnd() * 0.5]); }
+  for (const bl of MAP.mountains) for (const p of bl) for (let i = 0; i < 3; i++) { const a = rnd() * 6.28, r = p.r * (0.6 + rnd() * 0.9); spots.push([p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0.8 + rnd() * 0.5]); }
+  for (let i = 0; i < 60; i++) { const e = rnd() < 0.5; const x = e ? (rnd() < 0.5 ? 25 + rnd() * 40 : W - 25 - rnd() * 40) : 30 + rnd() * (W - 60); const y = e ? 30 + rnd() * (H - 60) : (rnd() < 0.5 ? 25 + rnd() * 40 : H - 25 - rnd() * 40); spots.push([x, y, 1 + rnd() * 0.6]); }
+  const okTree = (x, y) => { const t = gridT(x, y); if (t === T.RIVER || t === T.BRIDGE || t === T.FORD) return false; for (const k of MAP.home) if (dist(x, y, k.x, k.y) < 80) return false; return Math.abs(x - riverX(MAP, y)) > CFG.riverHalf + 18; };
+  const tspots = spots.filter(([x, y]) => okTree(x, y)).sort((a, b) => a[1] - b[1]);
+  const tg = new THREE.PlaneGeometry(1, 1); tg.translate(0, 0.5, 0);
+  const vars = new Float32Array(tspots.length); tg.setAttribute('aVar', new THREE.InstancedBufferAttribute(vars, 1));
+  const treeMat = new THREE.ShaderMaterial({
+    transparent: true, uniforms: { map: { value: TREES } },
+    vertexShader: `attribute float aVar; varying vec2 vUv; void main(){ vUv = vec2((uv.x + aVar)/4.0, uv.y);
+      vec4 c = modelViewMatrix*instanceMatrix*vec4(0.0,0.0,0.0,1.0); float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
+      c.xy += position.xy*vec2(sx, sy); gl_Position = projectionMatrix*c; }`,
+    fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.05) discard; gl_FragColor = t; \n#include <colorspace_fragment>\n }'
+  });
+  const trees = new THREE.InstancedMesh(tg, treeMat, Math.max(1, tspots.length));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p3 = new THREE.Vector3();
+  tspots.forEach(([x, y, s], i) => { m4.compose(p3.set(toX(x), groundY(x, y) - 0.2, toZ(y)), q.identity(), sc.set(4.2 * s, 4.6 * s, 1)); trees.setMatrixAt(i, m4); vars[i] = gridT(x, y) === T.FOREST && rnd() < 0.3 ? 3 : (rnd() * 3) | 0; });
+  trees.count = tspots.length; trees.frustumCulled = false; group.add(trees);
+
+  // far ranges and drifting mist
+  const far = new THREE.Mesh(new THREE.PlaneGeometry(420, 105), new THREE.MeshBasicMaterial({ map: FAR, transparent: true, depthWrite: false }));
+  far.position.set(0, 26, -H / 20 - 26); group.add(far);
+  const mists = [];
+  for (let i = 0; i < 16; i++) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: MIST, transparent: true, depthWrite: false, opacity: 0.35 + rnd() * 0.25 }));
+    const near = i < 8 && MAP.mountains.length ? MAP.mountains[i % MAP.mountains.length][0] : null;
+    s.position.set(near ? toX(near.x) + (rnd() - 0.5) * 10 : (rnd() - 0.5) * 190, near ? 4 + rnd() * 4 : 2.5 + rnd() * 5, near ? toZ(near.y) + 4 : (rnd() - 0.5) * 90);
+    s.scale.set(30 + rnd() * 25, 9 + rnd() * 5, 1); s.userData.v = (rnd() - 0.5) * 0.6; mists.push(s); group.add(s);
+  }
+  world = { group, terrain, water, mists };
+}
+
+// ===================================================================== units
+const MAXS = CFG.cap * 2 + 80, US = CFG.unitScale;
+const bodyG = new THREE.SphereGeometry(0.62, 12, 9); bodyG.translate(0, 0.62, 0); bodyG.scale(1.3, 1.3, 1.3);
+const hatG = new THREE.ConeGeometry(0.82, 0.5, 12); hatG.translate(0, 0.25, 0);
+const eyeG = new THREE.SphereGeometry(0.13, 6, 4), footG = new THREE.SphereGeometry(0.25, 6, 4), shadowG = new THREE.CircleGeometry(0.95, 12); shadowG.rotateX(-Math.PI / 2);
+const bodies = new THREE.InstancedMesh(bodyG, toonM(0xffffff), MAXS);
+const outlines = new THREE.InstancedMesh(bodyG, new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide }), MAXS);
+const hats = new THREE.InstancedMesh(hatG, toonM(0xffffff), MAXS);
+const eyes = new THREE.InstancedMesh(eyeG, new THREE.MeshBasicMaterial({ color: INK }), MAXS * 2);
+const feet = new THREE.InstancedMesh(footG, new THREE.MeshBasicMaterial({ color: 0x2a2826 }), MAXS * 2);
+const shadows = new THREE.InstancedMesh(shadowG, new THREE.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.13, depthWrite: false }), MAXS);
+[bodies, outlines, hats, eyes, feet, shadows].forEach((m) => { m.count = 0; m.frustumCulled = false; scene.add(m); });
+bodies.setColorAt(0, new THREE.Color(0xffffff)); hats.setColorAt(0, new THREE.Color(0xffffff));
+
+function makeBanner(tm, poleH) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, poleH, 6), toonM(0x2a2522)); pole.position.y = poleH / 2;
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), toonM(0xc89a3a)); knob.position.y = poleH + 0.15;
+  const tassel = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.7, 8), toonM(TEAMS[tm].dark)); tassel.position.set(0, poleH - 0.35, 0); tassel.rotation.x = Math.PI;
+  const clothG = new THREE.PlaneGeometry(4, 2.5, 16, 6); clothG.translate(2, 0, 0);
+  const cloth = new THREE.Mesh(clothG, new THREE.MeshLambertMaterial({ map: BANNERS[tm], side: THREE.DoubleSide, alphaTest: 0.5 }));
+  cloth.position.y = poleH - 1.5; cloth.userData.base = clothG.attributes.position.array.slice(); cloth.userData.ph = Math.random() * 6;
+  g.add(pole, knob, tassel, cloth); g.userData.cloth = cloth;
+  return g;
+}
+function waveCloth(cloth, t, strength) {
+  const cp = cloth.geometry.attributes.position, base = cloth.userData.base, ph = cloth.userData.ph;
+  for (let v = 0; v < cp.count; v++) {
+    const bx = base[v * 3], by = base[v * 3 + 1], u = bx / 4;
+    cp.setZ(v, (Math.sin(t * 4.2 - u * 5 + ph) * 0.45 + Math.sin(t * 7.3 - u * 9 + by) * 0.12) * u * strength);
+    cp.setY(v, by + Math.sin(t * 3 - u * 4 + ph) * 0.1 * u - u * u * 0.25 * (1 - strength * 0.5));
+  }
+  cp.needsUpdate = true; cloth.geometry.computeVertexNormals();
+}
+function makeKing(tm) {
+  const g = new THREE.Group(), inner = new THREE.Group(), T0 = TEAMS[tm];
+  const bodyGeo = new THREE.SphereGeometry(1.15, 18, 14);
+  const body = new THREE.Mesh(bodyGeo, toonM(T0.col)); body.position.y = 1.15; body.scale.y = 1.08;
+  const out = new THREE.Mesh(bodyGeo, new THREE.MeshBasicMaterial({ color: INK, side: THREE.BackSide })); out.position.copy(body.position); out.scale.set(1.08, 1.16, 1.08);
+  const robe = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.5, 18, 1, true), toonM(T0.dark)); robe.position.y = 0.75; robe.material.side = THREE.DoubleSide;
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.45, 0.06, 28), new THREE.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.55 })); brim.position.y = 2.3;
+  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.6, 0.85, 18), toonM(0x26242a)); crown.position.y = 2.75;
+  const bead = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), toonM(0xc89a3a)); bead.position.set(0, 2.45, 0.62);
+  const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 6), new THREE.MeshBasicMaterial({ color: INK })), e2 = e1.clone(); e1.position.set(-0.36, 1.4, 1.02); e2.position.set(0.36, 1.4, 1.02);
+  const banner = makeBanner(tm, 8); banner.position.set(0, 0.6, -1.1);
+  inner.add(body, out, robe, brim, crown, bead, e1, e2, banner);
+  const sh = new THREE.Mesh(new THREE.CircleGeometry(1.4, 20), new THREE.MeshBasicMaterial({ color: INK, transparent: true, opacity: 0.16, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.05;
+  g.add(inner, sh); g.userData.inner = inner; g.userData.body = body; g.userData.cloth = banner.userData.cloth; g.scale.setScalar(1.35);
+  return g;
+}
+
+// ink drops: knock-outs, stamping, settling
+const PMAX = 1400, pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 3), pA = new Float32Array(PMAX), pS = new Float32Array(PMAX), parts = [];
+for (let i = 0; i < PMAX; i++) parts.push({ life: 0 });
+let pHead = 0;
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('aColor', new THREE.BufferAttribute(pCol, 3)); pGeo.setAttribute('aAlpha', new THREE.BufferAttribute(pA, 1)); pGeo.setAttribute('aSize', new THREE.BufferAttribute(pS, 1));
+const pMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, uniforms: { map: { value: null }, uScale: { value: 400 } },
+  vertexShader: 'attribute vec3 aColor; attribute float aAlpha; attribute float aSize; uniform float uScale; varying vec3 vC; varying float vA; void main(){ vC = aColor; vA = aAlpha; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_PointSize = aSize*uScale/-mv.z; gl_Position = projectionMatrix*mv; }',
+  fragmentShader: 'uniform sampler2D map; varying vec3 vC; varying float vA; void main(){ float a = texture2D(map, gl_PointCoord).a*vA; if (a < 0.02) discard; gl_FragColor = vec4(vC, a); \n#include <colorspace_fragment>\n }'
+});
+const pPts = new THREE.Points(pGeo, pMat); pPts.frustumCulled = false; pPts.renderOrder = 5; scene.add(pPts);
+function emit(x, y, z, vx, vy, vz, life, color, size, grav) { const p = parts[pHead]; pHead = (pHead + 1) % PMAX; Object.assign(p, { x, y, z, vx, vy, vz, life, max: life, c: color, s: size || 1, g: grav === undefined ? 6 : grav }); }
+function splash(x, y, color, n, spread, size) { const gy = groundY(x, y); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = (0.5 + Math.random()) * (spread || 3); emit(toX(x), gy + 0.5, toZ(y), Math.cos(a) * s, 2 + Math.random() * 3, Math.sin(a) * s, 0.5 + Math.random() * 0.6, color, (size || 1) * (0.6 + Math.random() * 0.8)); } }
+
+// ===================================================================== game state
+let G = null;
+let mapSeed = (Date.now() & 0xffff) + 1;
+const objMeshes = [];
+const KERN = []; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const d = Math.hypot(dx, dy); if (d <= 3.2) KERN.push([dx, dy, 1 - d / 3.4]); }
+
+function newGame(mode, keepMap) {
+  if (!keepMap || !MAP) { MAP = genMap(mapSeed); buildWorld(); }
+  clearGame();
+  setTeams(); buildTeamTextures();
+  const sides = [0, 1].map((tm) => {
+    const ko = MAP.home[tm], kingMesh = makeKing(tm), ring = ensoMesh(TEAMS[tm].dark, 0.05);
+    ring.scale.setScalar(CFG.kingR / 10 * 2.15); ring.material.uniforms.col2.value.copy(TEAMS[1 - tm].col); ring.material.uniforms.mask.value = 0;
+    [kingMesh, ring].forEach((o) => { scene.add(o); objMeshes.push(o); });
+    return { team: tm, ki: CFG.kiStart, cool: 0, pending: 0, flagsN: 0,
+      king: { x: ko.x, y: ko.y, hx: ko.x, hy: ko.y, tx: ko.x, ty: ko.y, vx: 0, vy: 0, hp: CFG.kingHP, ph: Math.random() * 6, alarmAt: -9, plan: 0, mesh: kingMesh, ring, sectors: 0, mask: 0, yaw: tm ? -Math.PI / 2 : Math.PI / 2, hitT: 0, dps: 0 } };
+  });
+  const settled = new Int8Array(TN); settled.fill(-1);
+  G = {
+    mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
+    fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
+    infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terrT: 0, sweepCol: -1,
+    flags: [], groupT: 0, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
+    ai: [{ t: 0, next: 1.5, cmdT: 12 }, { t: 0, next: 1.0, cmdT: 10 }]
+  };
+  for (let i = 0; i < 2; i++) refreshField(i);
+  hide('menu'); hide('over');
+  AU.climax = false; AU.countdown = false;
+}
+function clearGame() {
+  objMeshes.forEach((o) => { scene.remove(o); disposeGroup(o); }); objMeshes.length = 0;
+  if (!G) return;
+  for (const b of G.barracks) { scene.remove(b.mesh); if (b.stroke) scene.remove(b.stroke); }
+  for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
+  for (const f of G.flags) scene.remove(f.mesh);
+  for (const c of G.cmds) if (c) scene.remove(c.ring);
+  atariPool.forEach((r) => { r.visible = false; });
+  G = null;
+}
+const used = (tm) => { let n = 0; for (const s of G.soldiers) if (s.team === tm) n++; for (const h of G.holds.values()) if (h.team === tm) n += h.count; return n + G.sides[tm].pending; };
+const panOf = (x) => clamp((x / W) * 2 - 1, -0.9, 0.9);
+
+// fields[team]: how team's soldiers reach the enemy king, avoiding enemy crowds
+function refreshField(team) { const k = G.sides[1 - team].king; dijkstra(MAP, k.x, k.y, G.dens[1 - team], G.fields[team]); }
+function rebuildDensity() {
+  for (const tm of [0, 1]) {
+    const raw = new Float32Array(N), d = G.dens[tm]; d.fill(0);
+    for (const s of G.soldiers) if (s.team === tm) raw[cellIndex(s.x, s.y)] += 1;
+    for (let gy = 1; gy < GH - 1; gy++) for (let gx = 1; gx < GW - 1; gx++) { let a = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) a += raw[(gy + dy) * GW + gx + dx]; d[gy * GW + gx] = Math.min(6, a * 0.6); }
+  }
+}
+function rebuildThreat() {
+  for (const tm of [0, 1]) {
+    const d = G.threat[tm]; d.fill(1e9); const q = new Int32Array(N); let h = 0, t = 0;
+    for (const s of G.soldiers) if (s.team === tm) { const c = cellIndex(s.x, s.y); if (d[c] > 0) { d[c] = 0; q[t++] = c; } }
+    while (h < t) { const c = q[h++], cx = c % GW, cy = (c / GW) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue; const n = ny * GW + nx; if (d[n] <= d[c] + 1) continue; d[n] = d[c] + 1; q[t++] = n; } }
+  }
+}
+
+// ===================================================================== placement: seals, lines, finger command
+function beginHold(id, team, x, y) {
+  const sd = G.sides[team];
+  if (sd.cool > 0) { toast('붓을 고르는 중'); return; }
+  if (!canPlace(team, x, y)) { splash(x, y, INK, 6, 2, 0.6); toast('여기에는 놓을 수 없어요'); return; }
+  if (CFG.cap - used(team) <= 0) { toast('병력 한도에 도달했어요'); return; }
+  if (sd.ki < CFG.kiCost) { toast('기가 부족해요'); return; }
+  const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
+  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0 });
+}
+function moveHold(id, x, y) {
+  const h = G.holds.get(id); if (!h) return;
+  const last = h.path[h.path.length - 1];
+  if (!h.line && dist(x, y, h.x, h.y) > 26) h.line = true;
+  if (!h.line || h.len > 460 || dist(x, y, last[0], last[1]) < 12 || !lineOK(h.team, x, y)) return;
+  h.len += dist(x, y, last[0], last[1]); h.path.push([x, y]);
+  if (h.stroke) { scene.remove(h.stroke); h.stroke.geometry.dispose(); }
+  h.stroke = strokeMesh(h.team, h.path, 1.6); scene.add(h.stroke);
+  AU.swish(panOf(x));
+}
+function endHold(id) {
+  const h = G.holds.get(id); if (!h) return;
+  G.holds.delete(id);
+  if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); G.sides[h.team].ki += 0; return; }
+  if (h.line && h.path.length >= 3) { scene.remove(h.mesh); h.mesh.material.dispose(); placeLine(h.team, h.path, h.count, false, h.stroke); }
+  else { if (h.stroke) scene.remove(h.stroke); placePoint(h.team, h.x, h.y, h.count, false, h.mesh); }
+}
+function strokeMesh(tm, path, width) {
+  const pts = path.map(([x, y]) => new THREE.Vector3(toX(x), groundY(x, y) + 0.18, toZ(y)));
+  const n = pts.length, P = new Float32Array(n * 2 * 3), UV = new Float32Array(n * 2 * 2), idx = [];
+  let along = 0;
+  for (let i = 0; i < n; i++) {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l;
+    if (i) along += pts[i].distanceTo(pts[i - 1]);
+    const w = width * (0.55 + 0.45 * Math.sin(Math.PI * i / Math.max(1, n - 1)));
+    P.set([pts[i].x + nx * w, pts[i].y, pts[i].z + nz * w, pts[i].x - nx * w, pts[i].y, pts[i].z - nz * w], i * 6);
+    UV.set([along, 1, along, -1], i * 4);
+    if (i < n - 1) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aUV', new THREE.BufferAttribute(UV, 2)); g.setIndex(idx);
+  const m = new THREE.Mesh(g, strokeMat(tm)); m.renderOrder = 3; return m;
+}
+function spend(tm, count, paid) { if (paid) return true; const c = count * CFG.kiCost; if (G.sides[tm].ki < c) return false; G.sides[tm].ki -= c; return true; }
+function placePoint(team, x, y, count, aiPays, mesh) {
+  const sd = G.sides[team];
+  if (aiPays && !spend(team, count, false)) return false;
+  if (!mesh) { mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh); }
+  const mode = dist(x, y, sd.king.x, sd.king.y) < 200 ? 'guard' : 'charge';
+  G.barracks.push({ team, x, y, queue: count, total: count, t: 0, mode, fade: 0, mesh });
+  sd.pending += count; sd.cool = CFG.cooldown;
+  AU.stamp(team, count >= 20, panOf(x));
+  splash(x, y, TEAMS[team].col, 10 + count / 2, 3, 1);
+  return true;
+}
+function placeLine(team, path, count, aiPays, stroke) {
+  const sd = G.sides[team];
+  if (aiPays && !spend(team, count, false)) return false;
+  // resample the path evenly; long thin lines, or two rows when crowded
+  const segs = []; let L = 0; for (let i = 1; i < path.length; i++) { const l = dist(path[i][0], path[i][1], path[i - 1][0], path[i - 1][1]); segs.push(l); L += l; }
+  const rows = Math.max(1, Math.ceil(count * 9.5 / Math.max(L, 1))), perRow = Math.ceil(count / rows), anchors = [];
+  const at = (s) => { let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; } const u = clamp(s / (segs[i] || 1), 0, 1), a = path[i], b = path[i + 1]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [a[0] + dx * u, a[1] + dy * u, -dy / l, dx / l]; };
+  for (let r = 0; r < rows && anchors.length < count; r++) for (let k = 0; k < perRow && anchors.length < count; k++) {
+    const [x, y, nx, ny] = at((k + 0.5) / perRow * L), off = (r - (rows - 1) / 2) * 10;
+    const ax = x + nx * off, ay = y + ny * off; anchors.push(walkable(ax, ay) ? [ax, ay] : [x, y]);
+  }
+  if (!stroke) { stroke = strokeMesh(team, path, 1.6); scene.add(stroke); }
+  const mid = path[path.length >> 1], mesh = new THREE.Group();
+  G.barracks.push({ team, x: mid[0], y: mid[1], queue: anchors.length, total: anchors.length, t: 0, mode: 'hold', fade: 0, mesh, stroke, anchors });
+  sd.pending += anchors.length; sd.cool = CFG.cooldown;
+  AU.stamp(team, anchors.length >= 20, panOf(mid[0]));
+  return true;
+}
+function beginCmd(team, x, y, ai) {
+  if (G.cmds[team]) endCmd(team);
+  const ring = ensoMesh(TEAMS[team].dark, 0.03); ring.scale.setScalar(CFG.cmdR / 10 * 2.2); scene.add(ring);
+  const dot = ensoMesh(TEAMS[team].col, 0.12); dot.scale.setScalar(6); ring.add(dot); dot.rotation.x = 0; dot.position.z = 0.001;
+  G.cmds[team] = { x, y, ring, ai: !!ai, life: ai ? 2.8 : 1e9, recruitT: 0, n: 0 };
+  if (ai) ring.scale.multiplyScalar(0.6);
+  AU.cmd(team, panOf(x));
+}
+function endCmd(team) {
+  const c = G.cmds[team]; if (!c) return;
+  for (const s of G.soldiers) if (s.team === team && s.mode === 'cmd') { s.mode = 'hold'; const ax = c.x + s.cox, ay = c.y + s.coy; [s.ax, s.ay] = walkable(ax, ay) ? [ax, ay] : [s.x, s.y]; }
+  scene.remove(c.ring); disposeGroup(c.ring); G.cmds[team] = null;
+}
+
+// double-tap on the far side: soldiers near the tap stop holding and charge the enemy king
+function chargeOrder(team, x, y) {
+  let n = 0;
+  for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && s.mode !== 'charge' && dist(s.x, s.y, x, y) < CFG.cmdR) { s.mode = 'charge'; s.flash = 0.35; n++; }
+  if (G.cmds[team]) { scene.remove(G.cmds[team].ring); disposeGroup(G.cmds[team].ring); G.cmds[team] = null; }
+  if (n) { AU.charge(team, panOf(x)); splash(x, y, TEAMS[team].col, 16, 4, 1.2); if (team === 0 || G.mode === '2p') toast(`${n}명 돌격`); }
+  return n;
+}
+
+// ===================================================================== computer opponent
+function findSpot(tm, x, y, spread, test) { for (let i = 0; i < 60; i++) { const k = 1 + i / 10, px = x + (Math.random() - 0.5) * spread * k, py = y + (Math.random() - 0.5) * spread * k; if ((test || canPlace)(tm, px, py)) return { x: px, y: py }; } return null; }
+function aiThink(tm, dt) {
+  const sd = G.sides[tm], st = G.ai[tm], c = G.cmds[tm];
+  st.t += dt; st.cmdT -= dt;
+  if (c && c.ai) { c.life -= dt; if (c.life <= 0) endCmd(tm); }
+  if (st.t < st.next) return;
+  st.t = 0; st.next = 0.5 + Math.random() * 0.9;
+  if (sd.cool > 0) return;
+  const left = CFG.cap - used(tm), canN = Math.min(Math.floor(sd.ki / CFG.kiCost), left, CFG.maxBatch);
+  const K = sd.king, foes = [], mine = [];
+  for (const s of G.soldiers) (s.team === tm ? mine : foes).push(s);
+  // 1. the king comes first
+  const near = foes.filter((s) => dist(s.x, s.y, K.x, K.y) < 280);
+  const guards = mine.filter((s) => s.mode === 'guard').length + G.barracks.filter((b) => b.team === tm && b.mode === 'guard').reduce((a, b) => a + b.queue, 0);
+  if (near.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6) {
+    const cx = near.reduce((a, s) => a + s.x, 0) / near.length, cy = near.reduce((a, s) => a + s.y, 0) / near.length;
+    const p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
+    if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, Math.round(near.length * 1.4 + 6)), true); return; }
+  }
+  if (guards < 14 && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, 14, true); return; } }
+  // 2. push soldiers on the near bank across to claim ground on the far side
+  // at full strength, send the most advanced soldiers at the king
+  st.chargeT = (st.chargeT === undefined ? 20 : st.chargeT) - (G.time - (st.lt || G.time)); st.lt = G.time;
+  if (!c && st.chargeT <= 0 && (left < 30 || sd.ki > CFG.kiMax * 0.7) && mine.length > 120) {
+    st.chargeT = 10 + Math.random() * 8;
+    let best = null, bn = 0;
+    for (const s of mine) { if (s.mode === 'guard' || sideOf(s.x, s.y) === tm || Math.random() < 0.7) continue; let n = 0; for (const o of mine) if (o.mode !== 'guard' && o.mode !== 'charge' && dist(o.x, o.y, s.x, s.y) < CFG.cmdR) n++; if (n > bn) { bn = n; best = s; } }
+    if (best && bn >= 15 && chargeOrder(tm, best.x, best.y)) return;
+  }
+  if (!c && st.cmdT <= 0 && mine.length > 40) {
+    // pick a spot on the far side that many of our soldiers can reach and few enemies hold; late in the game, lean toward the enemy king
+    const full = left < 20 || sd.ki > CFG.kiMax * 0.8;
+    st.cmdT = full ? 3 + Math.random() * 3 : 6 + Math.random() * 5;
+    const ek = G.sides[1 - tm].king; let best = null, bs = -1e9;
+    for (let i = 0; i < 24; i++) {
+      const by = 60 + Math.random() * (H - 120), rx = riverX(MAP, by), tx = tm ? rx - 60 - Math.random() * (rx - 120) : rx + 60 + Math.random() * (W - rx - 120);
+      if (!walkable(tx, by) || sideOf(tx, by) === tm) continue;
+      let ready = 0, foe = 0; for (const s of mine) if (s.mode !== 'guard' && dist(s.x, s.y, tx, by) < CFG.cmdR) ready++; for (const s of foes) if (dist(s.x, s.y, tx, by) < 120) foe++;
+      if (ready < 12) continue;
+      const sc = ready - foe * 1.6 - (full ? dist(tx, by, ek.x, ek.y) * 0.08 : 0) - G.infl[tm][tIndex(tx, by)] * 6 + Math.random() * 6;
+      if (sc > bs) { bs = sc; best = { x: tx, y: by }; }
+    }
+    if (best) { beginCmd(tm, best.x, best.y, true); return; }
+  }
+  // 3. lines that wall off ground, leaning on the river and the rim like stones on the edge of the board
+  const lineChance = mine.length < 90 ? 0.75 : 0.4;
+  if (canN >= 10 && Math.random() < lineChance) { const L = aiLine(tm); if (L) { placeLine(tm, L, Math.min(canN, 12 + ((Math.random() * 12) | 0)), true); return; } }
+  // 4. a charge at the king through the crossing with the fewest defenders
+  if (mine.length >= 40 && canN >= 16 && Math.random() < 0.6) {
+    let best = null, bs = 1e9;
+    for (const by of MAP.bridges.concat([MAP.ford])) { const sc = foes.filter((s) => dist(s.x, s.y, riverX(MAP, by), by) < 280).length + Math.random() * 4; if (sc < bs) { bs = sc; best = by; } }
+    const p = findSpot(tm, riverX(MAP, best) + (tm ? 1 : -1) * (90 + Math.random() * 120), best + (Math.random() - 0.5) * 140, 100);
+    if (p) placePoint(tm, p.x, p.y, Math.min(canN, 16 + ((Math.random() * 16) | 0)), true);
+  }
+}
+function aiLine(tm) {
+  const ek = G.sides[1 - tm].king; let best = null, bs = -1e9;
+  for (let i = 0; i < 36; i++) {
+    const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), x = tm ? rx + 90 + Math.random() * (W - rx - 180) : 90 + Math.random() * (rx - 180);
+    if (!canPlace(tm, x, y)) continue;
+    const ti = tIndex(x, y);
+    const sc = (G.settled[ti] === tm ? -45 : 0) - G.infl[tm][ti] * 14 + (1 - Math.abs(x - rx) / 700) * 26 - G.infl[1 - tm][ti] * 6 + Math.random() * 22;
+    if (sc > bs) { bs = sc; best = { x, y }; }
+  }
+  if (!best) return null;
+  const a = Math.atan2(ek.y - best.y, ek.x - best.x) + Math.PI / 2 + (Math.random() - 0.5) * 0.9, len = 150 + Math.random() * 100, bend = (Math.random() - 0.5) * 0.9;
+  const pts = [];
+  for (let i = 0; i <= 12; i++) { const u = i / 12 - 0.5, ang = a + bend * u; const x = best.x + Math.cos(ang) * u * len, y = best.y + Math.sin(ang) * u * len; if (lineOK(tm, x, y)) pts.push([x, y]); }
+  return pts.length >= 5 ? pts : null;
+}
+
+// ===================================================================== spatial hash
+const HASH = 24, HW = Math.ceil(W / HASH), HH = Math.ceil(H / HASH);
+let buckets = [];
+function rebuildHash() { buckets = new Array(HW * HH); for (const s of G.soldiers) { const k = clamp((s.y / HASH) | 0, 0, HH - 1) * HW + clamp((s.x / HASH) | 0, 0, HW - 1); (buckets[k] || (buckets[k] = [])).push(s); } }
+function forNear(x, y, r, fn) {
+  const x0 = clamp(((x - r) / HASH) | 0, 0, HW - 1), x1 = clamp(((x + r) / HASH) | 0, 0, HW - 1), y0 = clamp(((y - r) / HASH) | 0, 0, HH - 1), y1 = clamp(((y + r) / HASH) | 0, 0, HH - 1);
+  for (let by = y0; by <= y1; by++) for (let bx = x0; bx <= x1; bx++) { const b = buckets[by * HW + bx]; if (b) for (const s of b) fn(s); }
+}
+// bitmask of the 8 directions around (x, y) that hold a soldier of `team` within r
+function sectorMask(x, y, r, team) { let mask = 0; forNear(x, y, r, (s) => { if (s.team !== team) return; const dx = s.x - x, dy = s.y - y; if (dx * dx + dy * dy > r * r) return; mask |= 1 << ((((Math.atan2(dy, dx) + Math.PI) / (Math.PI / 4)) | 0) % 8); }); return mask; }
+const bits = (m) => { let n = 0; for (let i = 0; i < 8; i++) if (m & (1 << i)) n++; return n; };
+
+// ===================================================================== beat ticks
+function tick16(step) {
+  for (const h of G.holds.values()) {
+    h.t++;
+    const sd = G.sides[h.team], k = h.t > 8 ? 2 : 1;
+    for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < CFG.cap && sd.ki >= CFG.kiCost) { h.count++; sd.ki -= CFG.kiCost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
+  }
+  G.budget = { clash: 2, pop: 2, fade: 2 };
+  for (const b of G.barracks) {
+    if (b.queue <= 0) continue;
+    const emitN = Math.min(b.queue, b.anchors ? 3 : b.total >= 24 ? 2 : 1);
+    for (let i = 0; i < emitN; i++) {
+      let x, y, ax = 0, ay = 0;
+      if (b.anchors) { [ax, ay] = b.anchors[b.total - b.queue]; x = ax; y = ay; }
+      else { const a = Math.random() * 6.28, r = 4 + Math.random() * 10; x = b.x + Math.cos(a) * r; y = b.y + Math.sin(a) * r; if (!walkable(x, y)) { x = b.x; y = b.y; } }
+      G.soldiers.push({ team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: 0, coy: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0 });
+      b.queue--; G.sides[b.team].pending--;
+      if (b.anchors) splash(x, y, TEAMS[b.team].col, 2, 1.5, 0.7);
+    }
+    if (G.budget.pop-- > 0) AU.pop(b.team, panOf(b.x));
+  }
+}
+
+// ===================================================================== territory: influence, enclosure, sweep
+function computeTerritory() {
+  const I0 = G.infl[0], I1 = G.infl[1]; I0.fill(0); I1.fill(0);
+  const add = (I, x, y, w) => { const tx = (x / TC) | 0, ty = (y / TC) | 0; for (const [dx, dy, k] of KERN) { const X = tx + dx, Y = ty + dy; if (X < 0 || Y < 0 || X >= TW || Y >= TH) continue; I[Y * TW + X] += k * w; } };
+  for (const s of G.soldiers) add(s.team ? I1 : I0, s.x, s.y, s.mode === 'charge' ? 0.7 : 1);
+  for (const sd of G.sides) add(sd.team ? I1 : I0, sd.king.x, sd.king.y, 2);
+  const live = G.live, blk = MAP.tBlock;
+  for (let c = 0; c < TN; c++) {
+    if (blk[c]) { live[c] = -2; continue; }
+    const a = I0[c], b = I1[c];
+    live[c] = a >= 0.9 && b < 0.3 * a ? 0 : b >= 0.9 && a < 0.3 * b ? 1 : a + b > 0.35 ? 2 : -1;
+  }
+  // empty ground walled in by one side only (plus river and rim) is that side's territory, as in Go
+  const seen = new Uint8Array(TN), q = new Int32Array(TN);
+  for (let c0 = 0; c0 < TN; c0++) {
+    if (live[c0] !== -1 || seen[c0]) continue;
+    let h = 0, t = 0, border = 0; q[t++] = c0; seen[c0] = 1;
+    while (h < t) {
+      const c = q[h++], cx = c % TW, cy = (c / TW) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= TW || ny >= TH) continue;
+        const n = ny * TW + nx, L = live[n];
+        if (L === -1) { if (!seen[n]) { seen[n] = 1; q[t++] = n; } } else if (L === 0) border |= 1; else if (L === 1) border |= 2; else if (L === 2) border |= 3;
+      }
+    }
+    if (t <= CFG.encMax && (border === 1 || border === 2)) for (let i = 0; i < t; i++) live[q[i]] = border - 1;
+  }
+}
+function settleColumn(tx) {
+  let n0 = 0, n1 = 0, y0 = 0, y1 = 0;
+  const S = G.settled, ST = G.str;
+  for (let ty = 0; ty < TH; ty++) {
+    const c = ty * TW + tx; if (MAP.tBlock[c]) continue;
+    const L = G.live[c], s = S[c];
+    if (L === 0 || L === 1) {
+      if (s === L) ST[c] = 4;
+      else if (s === -1) { S[c] = L; ST[c] = 4; G.fresh[c] = 1; if (L) { n1++; y1 += ty; } else { n0++; y0 += ty; } }
+      else { S[c] = -1; ST[c] = 0; }
+    } else if (s >= 0) { ST[c] = Math.max(0, ST[c] - (L === 2 ? 2 : 1)); if (ST[c] === 0) S[c] = -1; }
+  }
+  const px = tx * TC + TC / 2;
+  if (n0) { AU.settle(0, y0 / n0 / TH, panOf(px)); const yy = (y0 / n0 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[0].col, 3, 1.2, 0.8); }
+  if (n1) { AU.settle(1, y1 / n1 / TH, panOf(px)); const yy = (y1 / n1 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[1].col, 3, 1.2, 0.8); }
+}
+// after each full sweep: plant a banner on each large territory, take down banners whose ground was lost
+function updateFlags() {
+  const S = G.settled, seen = new Uint8Array(TN), q = new Int32Array(TN), want = [];
+  for (const tm of [0, 1]) {
+    const comps = [];
+    for (let c0 = 0; c0 < TN; c0++) {
+      if (S[c0] !== tm || seen[c0]) continue;
+      let h = 0, t = 0, sx = 0, sy = 0; q[t++] = c0; seen[c0] = 1;
+      while (h < t) { const c = q[h++], cx = c % TW, cy = (c / TW) | 0; sx += cx; sy += cy; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= TW || ny >= TH) continue; const n = ny * TW + nx; if (S[n] === tm && !seen[n]) { seen[n] = 1; q[t++] = n; } } }
+      if (t < 24) continue;
+      const mx = sx / t, my = sy / t; let best = -1, bd = 1e9;
+      for (let i = 0; i < t; i++) { const c = q[i], cx = c % TW, cy = (c / TW) | 0, x = cx * TC + TC / 2, y = cy * TC + TC / 2; const d = (cx - mx) ** 2 + (cy - my) ** 2; if (d < bd && walkable(x, y) && gridT(x, y) !== T.MOUNT) { bd = d; best = c; } }
+      if (best >= 0) comps.push({ size: t, x: (best % TW) * TC + TC / 2, y: ((best / TW) | 0) * TC + TC / 2 });
+    }
+    comps.sort((a, b) => b.size - a.size).slice(0, 5).forEach((c) => want.push({ team: tm, ...c }));
+  }
+  const keep = new Set();
+  for (const w of want) {
+    let f = null, fd = 150;
+    for (const o of G.flags) { if (o.team !== w.team || keep.has(o) || o.dying) continue; const d = dist(o.x, o.y, w.x, w.y); if (d < fd) { fd = d; f = o; } }
+    if (f && S[tIndex(f.x, f.y)] === w.team) { keep.add(f); continue; }
+    const mesh = makeBanner(w.team, 5.5); mesh.position.set(toX(w.x), groundY(w.x, w.y), toZ(w.y)); mesh.scale.set(1, 0.01, 1); scene.add(mesh);
+    const nf = { team: w.team, x: w.x, y: w.y, mesh, rise: 0, dying: false }; G.flags.push(nf); keep.add(nf);
+    AU.flagUp(w.team, panOf(w.x)); splash(w.x, w.y, TEAMS[w.team].col, 14, 3, 1.1);
+  }
+  for (const f of G.flags) if (!keep.has(f) && !f.dying) { f.dying = true; AU.flagDown(f.team, panOf(f.x)); }
+  G.sides[0].flagsN = G.flags.filter((f) => f.team === 0 && !f.dying).length; G.sides[1].flagsN = G.flags.filter((f) => f.team === 1 && !f.dying).length;
+}
+function uploadTerritory() {
+  const d = terrTex.image.data, S = G ? G.settled : null;
+  for (let c = 0; c < TN; c++) {
+    const o = c * 4;
+    if (!S) { d[o] = d[o + 1] = d[o + 2] = d[o + 3] = 0; continue; }
+    const s = S[c], k = 150 + G.str[c] * 22 + G.fresh[c] * 40;
+    d[o] = s === 0 ? Math.min(255, k) : 0; d[o + 1] = s === 1 ? Math.min(255, k) : 0;
+    d[o + 2] = Math.min(255, G.infl[0][c] * 110); d[o + 3] = Math.min(255, G.infl[1][c] * 110);
+  }
+  terrTex.needsUpdate = true;
+}
+
+// ===================================================================== groups: a group with no way out is captured whole
+const atariPool = [];
+function checkGroups() {
+  const parent = new Map(), find = (s) => { let r = s; while (parent.get(r) !== r) r = parent.get(r); let c = s; while (parent.get(c) !== r) { const n = parent.get(c); parent.set(c, r); c = n; } return r; };
+  for (const s of G.soldiers) parent.set(s, s);
+  for (const s of G.soldiers) forNear(s.x, s.y, 22, (o) => { if (o !== s && o.team === s.team && (o.x - s.x) ** 2 + (o.y - s.y) ** 2 < 22 * 22) { const a = find(s), b = find(o); if (a !== b) parent.set(a, b); } });
+  const groups = new Map();
+  for (const s of G.soldiers) { const r = find(s); (groups.get(r) || groups.set(r, []).get(r)).push(s); }
+  G.ataris = [];
+  const caught = [];
+  for (const gp of groups.values()) {
+    const tm = gp[0].team;
+    if (gp.length > CFG.groupMax) { for (const s of gp) s.atari = 0; continue; }
+    let cx = 0, cy = 0; for (const s of gp) { cx += s.x; cy += s.y; } cx /= gp.length; cy /= gp.length;
+    let r = 0; for (const s of gp) r = Math.max(r, dist(s.x, s.y, cx, cy));
+    let enemy = 0;
+    forNear(cx, cy, r + 70, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d < r * 0.5 || d > r + 70) return; enemy |= 1 << ((((Math.atan2(o.y - cy, o.x - cx) + Math.PI) / (Math.PI / 4)) | 0) % 8); });
+    let blocked = enemy;
+    for (let k = 0; k < 8; k++) { if (blocked & (1 << k)) continue; const a = -Math.PI + (k + 0.5) * Math.PI / 4, px = cx + Math.cos(a) * (r + 30), py = cy + Math.sin(a) * (r + 30); if (!walkable(px, py)) blocked |= 1 << k; }
+    const prev = gp.reduce((m, s) => Math.max(m, s.atari), 0);
+    if (bits(blocked) === 8 && bits(enemy) >= 5) {
+      const a = prev + 0.5; for (const s of gp) s.atari = a;
+      G.ataris.push({ team: tm, x: cx, y: cy, r: r + 22, prog: a / 1.5 });
+      if (a >= 1.5) caught.push(gp);
+    } else for (const s of gp) s.atari = 0;
+  }
+  for (const gp of caught) {
+    const set = new Set(gp), tm = gp[0].team; let cx = 0, cy = 0;
+    for (const s of gp) { cx += s.x; cy += s.y; splash(s.x, s.y, INK, 4, 2.5, 1.1); splash(s.x, s.y, TEAMS[tm].col, 2, 2, 0.9); }
+    G.soldiers = G.soldiers.filter((s) => !set.has(s)); G.kos += gp.length; G.captured += gp.length;
+    AU.capture(gp.length, panOf(cx / gp.length));
+    toast(`${TEAMS[1 - tm].name}이 ${gp.length}명을 통째로 잡았습니다`);
+  }
+}
+
+// ===================================================================== simulation step
+function update(dt) {
+  G.time += dt;
+  if (G.over) return;
+  G.timeLeft -= dt;
+  // the beat clock: audio time when the music runs, otherwise simulated
+  if (AU.running() && SPEEDUP === 1) G.clock = AU.clockTime(); else G.clock += dt;
+  const step = Math.floor(G.clock / SIXTEENTH);
+  if (G.lastStep < 0 || step < G.lastStep || step - G.lastStep > 64) G.lastStep = step;
+  if (step > G.lastStep) { const n = Math.min(step - G.lastStep, 4); for (let i = 0; i < n; i++) tick16(G.lastStep + i + 1); G.lastStep = step; }
+  const sweepU = (G.clock / (SIXTEENTH * SWEEP_STEPS)) % 1, col = Math.min(TW - 1, Math.floor(sweepU * TW));
+  if (G.sweepCol < 0) G.sweepCol = col;
+  let guard = 0;
+  while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sweepCol); if (G.sweepCol === TW - 1) updateFlags(); }
+  G.sweepX = sweepU * W;
+  for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 1.2);
+
+  for (const sd of G.sides) {
+    sd.cool = Math.max(0, sd.cool - dt);
+    sd.ki = Math.min(CFG.kiMax, sd.ki + (CFG.kiRegen + G.score[sd.team] / 250 + sd.flagsN * 0.3) * dt);
+  }
+  if (G.mode === 'ai') aiThink(1, dt);
+  if (AUTOPLAY) aiThink(0, dt);
+
+  rebuildHash();
+  G.fieldT -= dt; if (G.fieldT <= 0) { G.fieldT = 0.2; if (G.fieldJob % 2 === 0) rebuildDensity(); refreshField(G.fieldJob % 2); G.fieldJob++; }
+  G.threatT -= dt; if (G.threatT <= 0) { G.threatT = 0.4; rebuildThreat(); }
+  G.terrT -= dt; if (G.terrT <= 0) { G.terrT = 0.25; computeTerritory(); }
+  G.groupT -= dt; if (G.groupT <= 0) { G.groupT = 0.5; checkGroups(); rebuildHash(); }
+
+  // finger command: soldiers within reach of the finger gather there; far ones carry on
+  for (const tm of [0, 1]) {
+    const c = G.cmds[tm]; if (!c) continue;
+    c.recruitT -= dt; if (c.recruitT > 0) continue; c.recruitT = 0.2;
+    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && s.mode === 'charge') && dist(s.x, s.y, c.x, c.y) < CFG.cmdR) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
+  }
+
+  // kings: move to the safest nearby spot, never through enemy soldiers
+  for (const sd of G.sides) {
+    const k = sd.king; k.ph += dt; k.plan -= dt; k.hitT = Math.max(0, k.hitT - dt);
+    const enemyD = G.threat[1 - sd.team], friendD = G.threat[sd.team], nearE = enemyD[cellIndex(k.x, k.y)] * CELL;
+    if (k.plan <= 0) {
+      k.plan = nearE < 220 ? 0.35 : 1.4; let best = -1e9;
+      for (let i = 0; i < 30; i++) {
+        const a = Math.random() * 6.28, r = i === 0 ? 0 : 40 + Math.random() * (nearE < 220 ? 160 : 110);
+        const tx = (i < 20 ? k.x : k.hx) + Math.cos(a) * r, ty = (i < 20 ? k.y : k.hy) + Math.sin(a) * r;
+        if (!walkable(tx, ty) || sideOf(tx, ty) !== sd.team || dist(tx, ty, k.hx, k.hy) > 300 || gridT(tx, ty) === T.FORD) continue;
+        const ci = cellIndex(tx, ty);
+        const s = Math.min(enemyD[ci] * CELL, 320) * 1.3 - Math.min(friendD[ci] * CELL, 200) * 0.5 - dist(tx, ty, k.hx, k.hy) * 0.35 - dist(tx, ty, k.x, k.y) * 0.15 + Math.random() * 25;
+        if (s > best) { best = s; k.tx = tx; k.ty = ty; }
+      }
+    }
+    const dx = k.tx - k.x, dy = k.ty - k.y, l = Math.hypot(dx, dy), sp = (nearE < 220 ? CFG.kingSpeed : 13) * SPEED[gridT(k.x, k.y)] * dt;
+    if (l > 2) {
+      const base = Math.atan2(dy, dx);
+      for (const off of [0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]) {
+        const nx = k.x + Math.cos(base + off) * Math.min(sp, l), ny = k.y + Math.sin(base + off) * Math.min(sp, l);
+        if (!walkable(nx, ny)) continue;
+        let blocked = false; forNear(nx, ny, 14, (s) => { if (s.team !== sd.team && dist(s.x, s.y, nx, ny) < 13) blocked = true; });
+        if (blocked) continue;
+        k.vx = (nx - k.x) / dt; k.vy = (ny - k.y) / dt; k.x = nx; k.y = ny; break;
+      }
+    } else { k.vx *= 0.8; k.vy *= 0.8; }
+    k.mask = sectorMask(k.x, k.y, CFG.kingR, 1 - sd.team); k.sectors = bits(k.mask);
+  }
+
+  // soldiers
+  let fights = 0;
+  const kos = [];
+  for (const s of G.soldiers) {
+    s.born += dt; s.flash = Math.max(0, s.flash - dt); s.rethink -= dt;
+    const mySide = G.sides[s.team], foeKing = G.sides[1 - s.team].king, myKing = mySide.king;
+    if (s.rethink <= 0) {
+      s.rethink = 1.5 + Math.random() * 1.5;
+      // chargers still on home ground turn back when their king is threatened
+      const kThreat = G.threat[1 - s.team][cellIndex(myKing.x, myKing.y)] * CELL;
+      if (s.mode === 'charge' && sideOf(s.x, s.y) === s.team && kThreat < 220 && dist(s.x, s.y, myKing.x, myKing.y) < 260) { s.mode = 'guard'; s.autoGuard = true; }
+      else if (s.mode === 'guard' && s.autoGuard && kThreat > 320) { s.mode = 'charge'; s.autoGuard = false; }
+    }
+    let nearE = null, nd2 = CFG.aggro * CFG.aggro, sx = 0, sy = 0, e = 0, f = 1, touching = null;
+    forNear(s.x, s.y, CFG.fightR, (o) => {
+      if (o === s) return;
+      const dx = o.x - s.x, dy = o.y - s.y, d2 = dx * dx + dy * dy;
+      if (o.team !== s.team) {
+        if (d2 < nd2) { nd2 = d2; nearE = o; }
+        if (d2 < CFG.fightR * CFG.fightR) e++;
+        if (d2 < CFG.contactR * CFG.contactR) touching = o;
+        if (d2 < 12 * 12 && d2 > 1e-4) { const d = Math.sqrt(d2); sx -= dx / d * (12 - d) * 1.3; sy -= dy / d * (12 - d) * 1.3; }
+      } else {
+        if (d2 < CFG.fightR * CFG.fightR) f++;
+        if (d2 < CFG.sepR * CFG.sepR && d2 > 1e-4) { const d = Math.sqrt(d2); sx -= dx / d * (CFG.sepR - d); sy -= dy / d * (CFG.sepR - d); }
+      }
+    });
+    let mx = 0, my = 0, spd = 1;
+    if (touching) {
+      // clash: press a little, sidestep, maybe fall. Numbers, encirclement, high ground and terrain all count.
+      fights++; s.engaged = 0.4;
+      const d = Math.sqrt(nd2) || 1, ux = (nearE.x - s.x) / d, uy = (nearE.y - s.y) / d;
+      mx = ux * 0.25 - uy * s.dodge * 0.8; my = uy * 0.25 + ux * s.dodge * 0.8;
+      if (Math.random() < 0.02) s.dodge = -s.dodge;
+      const tt = gridT(s.x, s.y), hs = groundY(s.x, s.y), he = groundY(nearE.x, nearE.y);
+      let p = CFG.koBase * (e / (e + f)) * dt;
+      if (bits(sectorMask(s.x, s.y, 28, 1 - s.team)) >= 5) p *= CFG.encircleMul;
+      p *= tt === T.FOREST ? 0.7 : tt === T.FORD ? 1.5 : tt === T.MOUNT ? 0.85 : 1;
+      p *= he - hs > 0.8 ? 1.3 : hs - he > 0.8 ? 0.75 : 1;
+      if (Math.random() < p) kos.push(s);
+      if (Math.random() < 0.5 * dt) { s.flash = 0.12; if (G.budget.clash-- > 0) AU.clash(s.team, panOf(s.x)); emit(toX((s.x + nearE.x) / 2), groundY(s.x, s.y) + 1, toZ((s.y + nearE.y) / 2), (Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.35, INK, 0.5); }
+    } else {
+      s.engaged = Math.max(0, s.engaged - dt);
+      const to = (tx, ty, slowR) => { const d = dist(s.x, s.y, tx, ty); if (d < 2) return; mx = (tx - s.x) / d; my = (ty - s.y) / d; if (slowR) spd = clamp(d / slowR, 0.15, 1); };
+      if (s.mode === 'guard') {
+        if (nearE && dist(nearE.x, nearE.y, myKing.x, myKing.y) < 240) to(nearE.x, nearE.y);
+        else { const d = dist(s.x, s.y, myKing.x, myKing.y); if (d > 70) to(myKing.x, myKing.y); else if (d < 30) { mx = (s.x - myKing.x) / (d || 1) * 0.5; my = (s.y - myKing.y) / (d || 1) * 0.5; } else { mx = -(s.y - myKing.y) / d * 0.25; my = (s.x - myKing.x) / d * 0.25; } }
+      } else if (s.mode === 'hold') {
+        if (nearE && dist(nearE.x, nearE.y, s.ax, s.ay) < 65) to(nearE.x, nearE.y);
+        else if (dist(s.x, s.y, s.ax, s.ay) > 5) to(s.ax, s.ay, 30); else { mx = Math.cos(G.time * 0.7 + s.ph) * 0.12; my = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
+      } else if (s.mode === 'cmd') {
+        const c = G.cmds[s.team];
+        if (!c) s.mode = 'hold';
+        else if (nearE && nd2 < 26 * 26) to(nearE.x, nearE.y);
+        else { const tx = c.x + s.cox, ty = c.y + s.coy; if (dist(s.x, s.y, tx, ty) < 80) to(tx, ty, 30); else { const fd = flowDirTo(s, tx, ty); mx = fd[0]; my = fd[1]; } }
+      } else {
+        // charge: surround the enemy king, each soldier taking its own side of him
+        const od = dist(s.x, s.y, foeKing.x, foeKing.y);
+        if (od < 110) to(foeKing.x + Math.cos(s.ph) * 21, foeKing.y + Math.sin(s.ph) * 21);
+        else { const fd = flowDir(G.fields[s.team], s.x, s.y); mx = fd[0]; my = fd[1]; }
+        if (nearE && nd2 < 30 * 30) { const d = Math.sqrt(nd2), ux = (nearE.x - s.x) / d, uy = (nearE.y - s.y) / d; if (ux * mx + uy * my > 0.3) { mx = mx * 0.4 + ux * 0.6; my = my * 0.4 + uy * 0.6; } }
+      }
+    }
+    const sw = Math.sin(G.time * 8 + s.ph) * 0.3, base = CFG.speed * SPEED[gridT(s.x, s.y)] * spd;
+    const tvx = (mx - my * sw) * base + sx * 5, tvy = (my + mx * sw) * base + sy * 5;
+    s.vx += (tvx - s.vx) * Math.min(1, dt * 7); s.vy += (tvy - s.vy) * Math.min(1, dt * 7);
+    const h0 = groundY(s.x, s.y), nx0 = s.x + s.vx * dt, ny0 = s.y + s.vy * dt, h1 = groundY(nx0, ny0);
+    const slow = 1 / (1 + Math.max(0, (h1 - h0) / Math.max(0.01, Math.hypot(s.vx, s.vy) * dt / 10)) * 0.8);
+    const nx = s.x + s.vx * dt * slow, ny = s.y + s.vy * dt * slow;
+    if (walkable(nx, ny)) { s.x = nx; s.y = ny; } else if (walkable(nx, s.y)) s.x = nx; else if (walkable(s.x, ny)) s.y = ny;
+    if (Math.abs(s.vx) + Math.abs(s.vy) > 3) s.yaw = Math.atan2(s.vx, s.vy);
+  }
+
+  // kings lose HP to enemy soldiers touching them; the more sides are covered, the faster
+  for (const sd of G.sides) {
+    const k = sd.king; let att = 0, def = 0;
+    // pressure: enemies inside the ring outnumbering the defenders; touching soldiers count double
+    forNear(k.x, k.y, CFG.kingR, (s) => { const d = dist(s.x, s.y, k.x, k.y); if (d > CFG.kingR) return; if (s.team !== sd.team) { att += d < 27 ? 2 : 1; if (d < 27 && Math.random() < 0.1 * dt) kos.push(s); } else def++; });
+    const eff = Math.max(0, att - def * 0.8), mul = k.sectors >= 6 ? 2.6 : k.sectors >= 4 ? 1.4 : 0.5;
+    k.dps = Math.min(26, eff * 0.4 * mul);
+    if (k.dps > 0) {
+      k.hp = Math.max(0, k.hp - k.dps * dt); k.hitT = 0.15;
+      if (Math.random() < dt * 6) splash(k.x, k.y, TEAMS[sd.team].col, 1, 2, 0.6);
+      if (G.time - k.alarmAt > 2.5) { k.alarmAt = G.time; if (sd.team === 0 || G.mode === '2p') AU.alarm(); }
+    }
+    if (k.hp <= 0 && !G.over) endGame(1 - sd.team, 'king');
+  }
+  if (kos.length) {
+    const gone = new Set(kos);
+    for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); if (G.budget.fade-- > 0) AU.fade(s.team, panOf(s.x)); }
+    G.soldiers = G.soldiers.filter((s) => !gone.has(s)); G.kos += gone.size;
+  }
+  G.fightRate += (fights - G.fightRate) * Math.min(1, dt * 1.2);
+  AU.intensity = clamp(0.15 + G.fightRate / 40 + G.soldiers.length / 900 + (G.timeLeft < 30 ? 0.3 : 0), 0.15, 1);
+  AU.climax = G.timeLeft < 30; AU.countdown = G.timeLeft < 10;
+  if (G.timeLeft < 30 && !G.warned30) { G.warned30 = true; toast('30초 남았습니다'); }
+
+  G.score = [0, 0]; for (let c = 0; c < TN; c++) { const s = G.settled[c]; if (s >= 0) G.score[s]++; }
+  for (const b of G.barracks) { b.t += dt; if (b.queue <= 0) b.fade += dt; }
+  G.barracks = G.barracks.filter((b) => { if (b.fade < 2.5) return true; scene.remove(b.mesh); disposeGroup(b.mesh); if (b.stroke) { scene.remove(b.stroke); disposeGroup(b.stroke); } return false; });
+  for (const fl of G.flags) { if (fl.dying) fl.rise -= dt * 1.5; else fl.rise = Math.min(1, fl.rise + dt * 1.6); }
+  G.flags = G.flags.filter((fl) => { if (!fl.dying || fl.rise > 0) return true; scene.remove(fl.mesh); disposeGroup(fl.mesh); return false; });
+  if (G.timeLeft <= 0 && !G.over) endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
+  updateHud();
+}
+// commanded soldiers far from the finger walk the cheapest way there using a quick local steer
+function flowDirTo(s, tx, ty) {
+  const d = dist(s.x, s.y, tx, ty), ux = (tx - s.x) / d, uy = (ty - s.y) / d;
+  for (const off of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) { const c = Math.cos(off), sn = Math.sin(off), vx = ux * c - uy * sn, vy = ux * sn + uy * c; if (walkable(s.x + vx * 24, s.y + vy * 24)) return [vx, vy]; }
+  return [ux, uy];
+}
+
+function endGame(winner, how) {
+  G.over = { winner, how };
+  for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
+  G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
+  AU.countdown = false; AU.climax = false;
+  AU.sting(winner >= 0 && (G.mode === '2p' || winner === 0));
+  if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); }
+  const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
+  $('overTitle').textContent = winner < 0 ? '무승부' : G.mode === '2p' ? `${who} 승리` : (winner === 0 ? '승리' : '패배');
+  $('overSub').textContent = how === 'king' ? `${who}이 ${loser} 왕의 기력을 모두 꺾었습니다` : `집 ${G.score[0]} 대 ${G.score[1]}` + (winner < 0 ? '' : `, ${who}이 땅을 더 넓게 차지했습니다`);
+  setTimeout(() => show('over'), 1600);
+}
+
+// ===================================================================== drawing
+const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), e3 = new THREE.Euler(), off = new THREE.Vector3(), tmpC = new THREE.Color();
+const WHITE = new THREE.Color(0xffffff);
+function drawFrame(dt) {
+  const t = performance.now() / 1000;
+  waterU.uT.value = t;
+  if (world) for (const s of world.mists) { s.position.x += s.userData.v * dt; if (s.position.x > 110) s.position.x = -110; if (s.position.x < -110) s.position.x = 110; }
+  // ink drops
+  for (let i = 0; i < PMAX; i++) {
+    const p = parts[i];
+    if (p.life > 0) { p.life -= dt; p.vy -= p.g * dt; p.vx *= 0.97; p.vz *= 0.97; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < -0.5) { p.y = -0.5; p.vy = 0; p.vx *= 0.5; p.vz *= 0.5; } pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z; pCol[i * 3] = p.c.r; pCol[i * 3 + 1] = p.c.g; pCol[i * 3 + 2] = p.c.b; pA[i] = Math.min(1, p.life / p.max * 1.6) * 0.85; pS[i] = p.s; }
+    else { pA[i] = 0; pPos[i * 3 + 1] = -50; }
+  }
+  for (const k of ['position', 'aColor', 'aAlpha', 'aSize']) pGeo.attributes[k].needsUpdate = true;
+  terrainU.uSweepOn.value = G && !G.over ? 1 : 0;
+  if (!G) { [bodies, outlines, hats, eyes, feet, shadows].forEach((m) => { m.count = 0; }); uploadTerritory(); return; }
+  terrainU.uSweep.value = toX(G.sweepX || 0);
+  uploadTerritory();
+
+  let i = 0;
+  const cmdOn = [G.cmds[0], G.cmds[1]];
+  for (const s of G.soldiers) {
+    if (i >= MAXS) break;
+    const sc = Math.min(1, s.born * 4) * US, moving = Math.hypot(s.vx, s.vy) > 4;
+    const w = G.time * 13 + s.ph, sq = Math.sin(w) * 0.1, hop = moving ? Math.abs(Math.sin(w * 0.5)) * 0.25 : Math.abs(Math.sin(w * 0.25)) * 0.05;
+    const gy = groundY(s.x, s.y), X = toX(s.x), Z = toZ(s.y);
+    q4.setFromEuler(e3.set(s.engaged > 0 ? Math.sin(w) * 0.15 : 0, s.yaw, moving ? Math.sin(w * 0.5) * 0.1 : 0));
+    s3.set(sc * (1 + sq), sc * (1 - sq), sc * (1 + sq));
+    m4.compose(p3.set(X, gy + hop, Z), q4, s3); bodies.setMatrixAt(i, m4);
+    m4.compose(p3.set(X, gy + hop - 0.05 * sc, Z), q4, s3.multiplyScalar(1.1)); outlines.setMatrixAt(i, m4);
+    tmpC.copy(TEAMS[s.team].col);
+    if (s.flash > 0) tmpC.lerp(WHITE, 0.6);
+    if (s.atari > 0) tmpC.lerp(INK, 0.25 + 0.25 * Math.sin(t * 12));
+    bodies.setColorAt(i, tmpC);
+    off.set(0, 1.42 * (1 - sq), 0).multiplyScalar(sc).applyQuaternion(q4);
+    m4.compose(p3.set(X + off.x, gy + hop + off.y, Z + off.z), q4, s3.set(sc, sc, sc)); hats.setMatrixAt(i, m4); hats.setColorAt(i, TEAMS[s.team].dark);
+    for (const k of [-1, 1]) {
+      off.set(k * 0.3, 1.12 * (1 - sq), 0.72).multiplyScalar(sc).applyQuaternion(q4);
+      m4.compose(p3.set(X + off.x, gy + hop + off.y, Z + off.z), q4, s3.set(sc, sc * (s.engaged > 0 ? 0.5 : 1), sc)); eyes.setMatrixAt(i * 2 + (k > 0 ? 1 : 0), m4);
+      const stepZ = moving ? Math.sin(w * 0.5 + (k > 0 ? Math.PI : 0)) * 0.25 : 0;
+      off.set(k * 0.4, 0.1, stepZ * 1.3).multiplyScalar(sc).applyQuaternion(q4);
+      m4.compose(p3.set(X + off.x, gy + off.y, Z + off.z), q4, s3.set(sc, sc * 0.7, sc * 1.2)); feet.setMatrixAt(i * 2 + (k > 0 ? 1 : 0), m4);
+    }
+    m4.compose(p3.set(X, gy + 0.05, Z), q4.identity(), s3.set(sc, 1, sc)); shadows.setMatrixAt(i, m4);
+    i++;
+  }
+  bodies.count = outlines.count = hats.count = shadows.count = i; eyes.count = feet.count = i * 2;
+  [bodies, outlines, hats, eyes, feet, shadows].forEach((m) => { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; });
+
+  for (const sd of G.sides) {
+    const k = sd.king, km = k.mesh, gy = groundY(k.x, k.y), sp = Math.hypot(k.vx, k.vy);
+    if (sp > 3) k.yaw = Math.atan2(k.vx, k.vy); else k.yaw += Math.sin(t * 0.8 + k.ph) * 0.01;
+    km.position.set(toX(k.x), gy, toZ(k.y)); km.rotation.y = k.yaw;
+    const inner = km.userData.inner; inner.position.y = Math.abs(Math.sin(t * (sp > 3 ? 9 : 2.5) + k.ph)) * (sp > 3 ? 0.45 : 0.12); inner.rotation.x = sp > 3 ? 0.18 : 0;
+    km.userData.body.material.color.copy(TEAMS[sd.team].col).lerp(WHITE, k.hitT > 0 ? 0.4 * (0.5 + 0.5 * Math.sin(t * 40)) : 0);
+    waveCloth(km.userData.cloth, t + sd.team, 1);
+    const ru = k.ring.material.uniforms; k.ring.position.set(toX(k.x), gy + 0.25, toZ(k.y)); ru.mask.value = k.mask; ru.pulse.value = k.sectors >= 6 ? 0.6 * (0.5 + 0.5 * Math.sin(t * 12)) : 0;
+    // HP bar above the king
+    const el = $('hpOver' + sd.team); p3.set(toX(k.x), gy + 13, toZ(k.y)).project(camera);
+    el.style.display = 'block'; el.style.left = ((p3.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - p3.y) / 2 * innerHeight) + 'px';
+    const bar = el.firstChild; bar.style.width = (k.hp / CFG.kingHP * 100) + '%'; bar.style.background = k.hp < 35 ? '#a5281c' : TEAMS[sd.team].css;
+  }
+  for (const fl of G.flags) { fl.mesh.scale.set(1, Math.max(0.01, smooth(0, 1, fl.rise)), 1); waveCloth(fl.mesh.userData.cloth, t, 0.8); }
+  for (const b of G.barracks) {
+    if (b.mesh.material && b.mesh.material.uniforms) { const u = b.mesh.material.uniforms; u.total.value = b.total; u.filled.value = b.total - b.queue; u.t.value = t; u.alpha.value = 1 - clamp(b.fade / 2.5, 0, 1); b.mesh.scale.setScalar(2.4 + Math.sqrt(b.total) * 0.5); }
+    if (b.stroke) b.stroke.material.uniforms.alpha.value = 0.85 * (1 - clamp(b.fade / 2.5, 0, 1));
+  }
+  const lab = $('holdLabel'); let shown = false;
+  for (const h of G.holds.values()) {
+    const u = h.mesh.material.uniforms; u.total.value = Math.max(1, h.count); u.filled.value = h.count; u.t.value = t; u.alpha.value = h.line ? 0.5 : 1;
+    h.mesh.scale.setScalar((2.4 + Math.sqrt(Math.max(1, h.count)) * 0.5) * (1 + Math.sin(t * 16) * 0.03));
+    if (!shown) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) + 'px'; lab.textContent = h.count; lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
+  }
+  if (!shown) lab.style.display = 'none';
+  for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }
+  // atari rings close around groups with no way out
+  while (atariPool.length < G.ataris.length) { const r = ensoMesh(INK, 0.05); scene.add(r); atariPool.push(r); }
+  atariPool.forEach((r, j) => {
+    const a = G.ataris[j]; r.visible = !!a; if (!a) return;
+    r.position.set(toX(a.x), groundY(a.x, a.y) + 0.35, toZ(a.y)); r.scale.setScalar(a.r / 10 * 2.3);
+    const u = r.material.uniforms; u.col.value.copy(TEAMS[1 - a.team].dark); u.prog.value = clamp(a.prog, 0.05, 1); u.alpha.value = 0.7 + 0.3 * Math.sin(t * 14);
+  });
+}
+
+function fitCamera() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  pMat.uniforms.uScale.value = innerHeight * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
+  const el = 56 * Math.PI / 180, dir = new THREE.Vector3(0, Math.sin(el), Math.cos(el));
+  let lo = 30, hi = 900;
+  const corners = [[-W / 20, 0, -H / 20], [W / 20, 0, -H / 20], [-W / 20, 0, H / 20], [W / 20, 0, H / 20]].map((c) => new THREE.Vector3(...c));
+  for (let it = 0; it < 30; it++) {
+    const mid = (lo + hi) / 2; camera.position.copy(camTarget).addScaledVector(dir, mid); camera.lookAt(camTarget); camera.updateMatrixWorld();
+    const ok = corners.every((c) => { const v = c.clone().project(camera); return Math.abs(v.x) <= 1.0 && v.y <= 0.8 && v.y >= -1.0; });
+    if (ok) hi = mid; else lo = mid;
+  }
+  camera.position.copy(camTarget).addScaledVector(dir, hi); camera.lookAt(camTarget);
+  camera.userData.base = camera.position.clone();
+}
+
+// ===================================================================== HUD, menu, input
+let toastT = null;
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, 1400); }
+function updateHud() {
+  for (const tm of [0, 1]) {
+    const sx = tm ? 'R' : 'L', sd = G.sides[tm];
+    $('name' + sx).textContent = TEAMS[tm].name; $('name' + sx).style.color = TEAMS[tm].css;
+    $('score' + sx).innerHTML = `${G.score[tm]}<small>집</small>`;
+    $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
+    $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
+    $('meta' + sx).textContent = `병사 ${used(tm)}/${CFG.cap}` + (sd.flagsN ? ` · 깃발 ${sd.flagsN}` : '');
+  }
+  const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('timer').classList.toggle('hot', s <= 30);
+}
+function buildPicker() {
+  for (const [who, el] of [[0, $('pickA')], [1, $('pickB')]]) {
+    el.innerHTML = '';
+    PIGMENTS.forEach((P, i) => {
+      const b = document.createElement('button'); b.className = 'chip'; b.style.background = P.hex; b.title = P.name; b.setAttribute('aria-label', P.name);
+      const other = pick[1 - who];
+      if (i === pick[who]) b.classList.add('on'); else if (tooSimilar(i, other)) { b.classList.add('off'); b.disabled = true; b.title = `${P.name}: ${PIGMENTS[other].name}과 비슷해서 고를 수 없어요`; }
+      b.onclick = () => { pick[who] = i; try { localStorage.setItem('sudam.colors', JSON.stringify(pick)); } catch (_) { /* ignore */ } setTeams(); buildPicker(); };
+      el.appendChild(b);
+    });
+  }
+  $('pickAName').textContent = PIGMENTS[pick[0]].name; $('pickAName').style.color = PIGMENTS[pick[0]].hex;
+  $('pickBName').textContent = PIGMENTS[pick[1]].name; $('pickBName').style.color = PIGMENTS[pick[1]].hex;
+}
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function pickGround(e) {
+  if (!world) return null;
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(world.terrain, false)[0]; if (!hit) return null;
+  return { x: (hit.point.x + W / 20) * 10, y: (hit.point.z + H / 20) * 10 };
+}
+const cmdPointer = new Map();
+let lastFarTap = { t: 0, x: 0, y: 0 };
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  if (!G || G.over || !$('menu').classList.contains('hidden')) return;
+  AU.init(); AU.startMusic();
+  const p = pickGround(e); if (!p) return;
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+  if (G.mode === '2p') { beginHold(e.pointerId, sideOf(p.x, p.y), p.x, p.y); return; }
+  if (sideOf(p.x, p.y) === 0) { beginHold(e.pointerId, 0, p.x, p.y); return; }
+  const now = performance.now();
+  if (now - lastFarTap.t < 380 && Math.hypot(e.clientX - lastFarTap.x, e.clientY - lastFarTap.y) < 60) { lastFarTap.t = 0; chargeOrder(0, p.x, p.y); return; }
+  lastFarTap = { t: now, x: e.clientX, y: e.clientY };
+  beginCmd(0, p.x, p.y); cmdPointer.set(e.pointerId, 0);
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!G || G.over) return;
+  const hold = G.holds.has(e.pointerId), cm = cmdPointer.has(e.pointerId); if (!hold && !cm) return;
+  const p = pickGround(e); if (!p) return;
+  if (hold) moveHold(e.pointerId, p.x, p.y);
+  if (cm) { const c = G.cmds[cmdPointer.get(e.pointerId)]; if (c) { c.x = p.x; c.y = p.y; } }
+});
+const release = (e) => { if (!G) return; endHold(e.pointerId); if (cmdPointer.has(e.pointerId)) { endCmd(cmdPointer.get(e.pointerId)); cmdPointer.delete(e.pointerId); } };
+canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+$('btnAI').onclick = () => { AU.init(); AU.startMusic(); newGame('ai', true); };
+$('btn2P').onclick = () => { AU.init(); AU.startMusic(); newGame('2p', true); };
+$('btnNewMap').onclick = () => { mapSeed = (mapSeed * 31 + 7) & 0xffffff; clearGame(); MAP = genMap(mapSeed); buildWorld(); };
+$('btnAgain').onclick = () => newGame(G ? G.mode : 'ai', true);
+$('btnOverMenu').onclick = () => { hide('over'); buildPicker(); show('menu'); };
+$('btnMenu').onclick = () => { if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); } buildPicker(); show('menu'); };
+$('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); $('btnSound').textContent = AU.on ? '소리 켜짐' : '소리 꺼짐'; };
+
+// ===================================================================== HERSOFT ident (same as GlobeRun)
+function identChime() {
+  const ctx = AU.ctx; if (!ctx) return;
+  const t0 = ctx.currentTime + 0.02, out = ctx.createGain(); out.gain.value = 0.9; out.connect(AU.sfx); out.connect(AU.verb);
+  const bell = (f, at, dur, amp) => { const car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain(), g = ctx.createGain(); car.frequency.value = f; mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * 1.6, at); mg.gain.exponentialRampToValueAtTime(f * 0.05, at + dur * 0.6); mod.connect(mg).connect(car.frequency); g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(amp, at + 0.006); g.gain.exponentialRampToValueAtTime(0.0005, at + dur); car.connect(g).connect(out); car.start(at); mod.start(at); car.stop(at + dur + 0.05); mod.stop(at + dur + 0.05); };
+  [659.25, 830.61, 987.77, 1318.51, 1661.22].forEach((f, i) => bell(f, t0 + i * 0.075, 1.6, 0.11 - i * 0.008));
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(500, t0 + 0.35); lp.frequency.exponentialRampToValueAtTime(3800, t0 + 1.2); lp.frequency.exponentialRampToValueAtTime(1200, t0 + 2.8);
+  const pg = ctx.createGain(); pg.gain.setValueAtTime(0.0001, t0 + 0.32); pg.gain.linearRampToValueAtTime(0.07, t0 + 0.6); pg.gain.setValueAtTime(0.07, t0 + 1.5); pg.gain.exponentialRampToValueAtTime(0.0005, t0 + 3.0); lp.connect(pg).connect(out);
+  [329.63, 493.88, 659.25, 739.99, 830.61].forEach((f) => [-6, 6].forEach((c) => { const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = c; o.connect(lp); o.start(t0 + 0.3); o.stop(t0 + 3.05); }));
+  bell(1975.53, t0 + 0.42, 2.2, 0.06); bell(2637.02, t0 + 0.5, 2.0, 0.035);
+}
+function runIdent(done) {
+  const el = $('ident'); $('identCopy').textContent = `© ${new Date().getFullYear()} HERSOFT`;
+  if (Q.has('notitle') || AUTOPLAY) { el.remove(); done(); return; }
+  let stage = 0, t1 = 0, fin = false;
+  const finish = () => { if (fin) return; fin = true; el.classList.add('out'); setTimeout(() => el.remove(), 650); done(); };
+  const go = (e) => { if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; if (stage === 0) { stage = 1; t1 = performance.now(); AU.init(); el.classList.add('play'); setTimeout(identChime, 120); setTimeout(finish, 2700); return; } if (performance.now() - t1 > 900) finish(); };
+  el.addEventListener('pointerdown', go); window.addEventListener('keydown', go);
+}
+
+// ===================================================================== boot
+const PERF = { u: 0, d: 0, n: 0 };
+async function boot() {
+  paperGrain();
+  try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('bold 76px "Gowun Batang"', '陣')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
+  TREES = treeAtlas(); FAR = farRangeTex(); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
+  buildTeamTextures(); buildPicker();
+  window.addEventListener('resize', fitCamera);
+  MAP = genMap(mapSeed); buildWorld(); fitCamera(); uploadTerritory();
+  let last = performance.now();
+  const frame = (now) => {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const a0 = performance.now();
+    if (G && $('menu').classList.contains('hidden')) for (let k = 0; k < SPEEDUP; k++) update(dt);
+    const a1 = performance.now();
+    drawFrame(dt);
+    const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
+    const b = camera.userData.base; if (b) { const tt = now / 1000; camera.position.set(b.x + Math.sin(tt * 0.11) * 1.0, b.y + Math.sin(tt * 0.17) * 0.35, b.z); camera.lookAt(camTarget); }
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+  window.__rtsBooted = true;
+  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); show('menu'); });
+}
+boot();
+window.__rts = { get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
