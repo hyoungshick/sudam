@@ -1,0 +1,196 @@
+// SUDAM map: terrain generation, heights and path costs.
+// The simulation runs on a 2D field of 1800 x 840 units; 10 units = 1 world metre in three.js.
+
+export const W = 1800, H = 840, CELL = 10, GW = W / CELL, GH = H / CELL, N = GW * GH;
+// territory grid (one 집 per cell)
+export const TC = 20, TW = W / TC, TH = H / TC, TN = TW * TH;
+
+export const T = { GRASS: 0, MOUNT: 1, RIVER: 2, BRIDGE: 3, STONE: 4, FOREST: 5, FORD: 6, EDGE: 7 };
+// walking speed per terrain (0 = impassable)
+export const SPEED = [1, 0.45, 0, 1, 0.9, 0.7, 0.45, 0];
+export const TERRAIN_NAME = ['들', '산', '강', '다리', '돌밭', '숲', '여울', '끝'];
+
+export const CFG = {
+  // 300 soldiers a side: about the number of stones a full Go game puts on the board
+  cap: 300, maxBatch: 48, cooldown: 1.0, kiMax: 120, kiStart: 40, kiCost: 1, kiRegen: 1.6,
+  speed: 30, kingSpeed: 40, sepR: 9.5, contactR: 13, fightR: 40, aggro: 75, koBase: 0.2, encircleMul: 1.9,
+  kingR: 70, kingHP: 100, cmdR: 260, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.82, groupMax: 90
+};
+export const SIXTEENTH = 60 / CFG.bpm / 4;
+export const SWEEP_STEPS = 32; // the sweep line crosses the board every two bars
+
+export const mulberry32 = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+export const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+export const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
+export const toX = (x) => x / 10 - W / 20, toZ = (y) => y / 10 - H / 20;
+
+export function makeNoise(seed) {
+  const r = mulberry32(seed), P = new Float32Array(256 * 256);
+  for (let i = 0; i < P.length; i++) P[i] = r();
+  return (x, y) => {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const g = (i, j) => P[((j & 255) << 8) | (i & 255)];
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    return (g(xi, yi) * (1 - u) + g(xi + 1, yi) * u) * (1 - v) + (g(xi, yi + 1) * (1 - u) + g(xi + 1, yi + 1) * u) * v;
+  };
+}
+
+export const riverX = (m, y) => { const u = y - H / 2; return W / 2 + m.ra * Math.sin(m.rk * u) + m.rb * Math.sin(3 * m.rk * u); };
+export const cellIndex = (x, y) => clamp(Math.floor(y / CELL), 0, GH - 1) * GW + clamp(Math.floor(x / CELL), 0, GW - 1);
+export const tIndex = (x, y) => clamp(Math.floor(y / TC), 0, TH - 1) * TW + clamp(Math.floor(x / TC), 0, TW - 1);
+export const walkableT = (t) => SPEED[t] > 0;
+
+export function genMap(seed) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const rnd = mulberry32(seed + attempt * 7919);
+    const m = { seed: seed + attempt * 7919, ra: 40 + rnd() * 55, rk: (1.4 + rnd() * 1.4) * Math.PI / H, rb: 8 + rnd() * 14 };
+    const d = 230 + rnd() * 70;
+    m.bridges = [H / 2 - d, H / 2 + d];
+    m.ford = H / 2;
+    const k0 = { x: 175 + rnd() * 40, y: 300 + rnd() * 240 };
+    m.home = [k0, { x: W - k0.x, y: H - k0.y }];
+    const crossings = m.bridges.concat([m.ford]);
+    const nearKey = (x, y, r) => {
+      if (dist(x, y, k0.x, k0.y) < r + 150) return true;
+      for (const by of crossings) if (dist(x, y, riverX(m, by) - 40, by) < r + 70) return true;
+      return false;
+    };
+    const blobs = (n, rmin, rmax, peak, avoid) => {
+      const out = []; let tries = 0;
+      while (out.length < n && tries++ < 600) {
+        const y = 70 + rnd() * (H - 140);
+        const x = 230 + rnd() * (riverX(m, y) - CFG.riverHalf - 290);
+        const parts = [];
+        const k = 2 + Math.floor(rnd() * 3);
+        for (let i = 0; i < k; i++) parts.push({ x: x + (rnd() - 0.5) * 100, y: y + (rnd() - 0.5) * 90, r: rmin + rnd() * (rmax - rmin), peak: peak ? peak[0] + rnd() * (peak[1] - peak[0]) : 0 });
+        if (parts.some((p) => nearKey(p.x, p.y, p.r))) continue;
+        if (parts.some((p) => p.x + p.r * 1.25 > riverX(m, p.y) - CFG.riverHalf - 16)) continue;
+        if (out.concat(avoid).some((b) => b.some((q) => parts.some((p) => dist(p.x, p.y, q.x, q.y) < p.r + q.r + 36)))) continue;
+        out.push(parts);
+      }
+      return out;
+    };
+    const mountL = blobs(4 + Math.floor(rnd() * 2), 28, 54, [5, 9.5], []);
+    const forestL = blobs(3 + Math.floor(rnd() * 2), 28, 50, null, mountL);
+    const stoneL = blobs(2, 22, 36, null, mountL.concat(forestL));
+    const mirror = (bl) => bl.map((b) => b.map((p) => ({ x: W - p.x, y: H - p.y, r: p.r, peak: p.peak })));
+    m.mountains = mountL.concat(mirror(mountL));
+    m.forests = forestL.concat(mirror(forestL));
+    m.stones = stoneL.concat(mirror(stoneL));
+    m.grid = new Uint8Array(N);
+    const inBlobs = (bl, x, y, k) => bl.some((b) => b.some((p) => (x - p.x) ** 2 + (y - p.y) ** 2 < (p.r * k) ** 2));
+    for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+      const x = gx * CELL + CELL / 2, y = gy * CELL + CELL / 2;
+      let t = T.GRASS;
+      if (Math.abs(x - riverX(m, y)) < CFG.riverHalf) t = m.bridges.some((by) => Math.abs(y - by) < 20) ? T.BRIDGE : Math.abs(y - m.ford) < 34 ? T.FORD : T.RIVER;
+      else if (inBlobs(m.mountains, x, y, 1.05)) t = T.MOUNT;
+      else if (inBlobs(m.forests, x, y, 1)) t = T.FOREST;
+      else if (inBlobs(m.stones, x, y, 1)) t = T.STONE;
+      if (gx < 2 || gy < 2 || gx >= GW - 2 || gy >= GH - 2) t = T.EDGE;
+      m.grid[gy * GW + gx] = t;
+    }
+    m.slope = null;
+    const f = dijkstra(m, k0.x, k0.y, null, null);
+    if (f[cellIndex(m.home[1].x, m.home[1].y)] < 1e8) { buildHeights(m); buildTerritoryMask(m); return m; }
+  }
+  throw new Error('map generation failed');
+}
+
+// heights on a 5-unit lattice, point-symmetric so neither side gets better ground
+function buildHeights(m) {
+  const n1 = makeNoise(m.seed), n2 = makeNoise(m.seed + 11);
+  const raw = (x, y) => 0.55 * n1(x / 240, y / 240) + 0.3 * n2(x / 90, y / 90);
+  m.HX = W / 5 + 1; m.HZ = H / 5 + 1;
+  m.h = new Float32Array(m.HX * m.HZ);
+  const RW = CFG.riverHalf + 26;
+  for (let j = 0; j < m.HZ; j++) for (let i = 0; i < m.HX; i++) {
+    const x = i * 5, y = j * 5;
+    let h = (raw(x, y) + raw(W - x, H - y)) * 0.9 - 0.55;
+    const e = Math.min(x, W - x, y, H - y);
+    if (e < 60) h += (1 - e / 60) ** 2 * 2.2;
+    // mountains: a main mass plus ridged noise so peaks read as crags, not cones
+    for (const b of m.mountains) for (const p of b) {
+      const R = p.r * 1.7, dd = dist(x, y, p.x, p.y);
+      if (dd < R) { const k = 1 - (dd / R) ** 2, rid = 1 - Math.abs(n1(x / 34 + p.x, y / 34) * 2 - 1); h += p.peak * k * k * (0.62 + 0.55 * rid * rid + 0.15 * n2(x / 14, y / 14)); }
+    }
+    for (const b of m.forests) for (const p of b) { const dd = dist(x, y, p.x, p.y); if (dd < p.r * 1.2) h += 0.35 * (1 - dd / (p.r * 1.2)); }
+    for (const b of m.stones) for (const p of b) { const dd = dist(x, y, p.x, p.y); if (dd < p.r) h += 0.15 * (1 - dd / p.r); }
+    const dr = Math.abs(x - riverX(m, y));
+    const bed = Math.abs(y - m.ford) < 40 ? -0.9 : -1.9;
+    if (dr < RW) h = h * smooth(0, RW, dr) + bed * (1 - smooth(CFG.riverHalf - 10, RW, dr));
+    m.h[j * m.HX + i] = h;
+  }
+  m.slope = new Float32Array(N);
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    const x = gx * CELL + 5, y = gy * CELL + 5;
+    const sx = heightAt(m, x + 5, y) - heightAt(m, x - 5, y), sy = heightAt(m, x, y + 5) - heightAt(m, x, y - 5);
+    m.slope[gy * GW + gx] = Math.min(2, Math.hypot(sx, sy));
+  }
+}
+
+// territory cells that can never be owned: deep river and the board rim
+function buildTerritoryMask(m) {
+  m.tBlock = new Uint8Array(TN);
+  for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) {
+    const t = m.grid[cellIndex(tx * TC + TC / 2, ty * TC + TC / 2)];
+    m.tBlock[ty * TW + tx] = (t === T.RIVER || t === T.EDGE) ? 1 : 0;
+  }
+  m.tPlayable = 0; for (let i = 0; i < TN; i++) if (!m.tBlock[i]) m.tPlayable++;
+}
+
+export function heightAt(m, x, y) {
+  const fx = clamp(x / 5, 0, m.HX - 1.001), fy = clamp(y / 5, 0, m.HZ - 1.001), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+  const a = m.h[j * m.HX + i], b = m.h[j * m.HX + i + 1], c = m.h[(j + 1) * m.HX + i], d = m.h[(j + 1) * m.HX + i + 1];
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+export function bridgeDeck(m, x, y) {
+  for (const by of m.bridges) {
+    if (Math.abs(y - by) < 22) { const dx = (x - riverX(m, y)) / (CFG.riverHalf + 14); if (Math.abs(dx) < 1) return 0.35 + 0.55 * (1 - dx * dx); }
+  }
+  return null;
+}
+
+// Dijkstra over the cell grid. Cost grows with slow terrain, slope and enemy crowding.
+const HEAP_K = new Float32Array(N * 8), HEAP_V = new Int32Array(N * 8);
+export function dijkstra(m, tx, ty, dens, out) {
+  const d = out || new Float32Array(N);
+  d.fill(1e9);
+  let hs = 0;
+  const push = (v, k) => { let i = hs++; HEAP_K[i] = k; HEAP_V[i] = v; while (i > 0) { const p = (i - 1) >> 1; if (HEAP_K[p] <= HEAP_K[i]) break; const tk = HEAP_K[p], tv = HEAP_V[p]; HEAP_K[p] = HEAP_K[i]; HEAP_V[p] = HEAP_V[i]; HEAP_K[i] = tk; HEAP_V[i] = tv; i = p; } };
+  let popV = 0, popK = 0;
+  const pop = () => { popV = HEAP_V[0]; popK = HEAP_K[0]; hs--; HEAP_K[0] = HEAP_K[hs]; HEAP_V[0] = HEAP_V[hs]; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let s = i; if (l < hs && HEAP_K[l] < HEAP_K[s]) s = l; if (r < hs && HEAP_K[r] < HEAP_K[s]) s = r; if (s === i) break; const tk = HEAP_K[s], tv = HEAP_V[s]; HEAP_K[s] = HEAP_K[i]; HEAP_V[s] = HEAP_V[i]; HEAP_K[i] = tk; HEAP_V[i] = tv; i = s; } };
+  const s = cellIndex(tx, ty);
+  d[s] = 0; push(s, 0);
+  while (hs > 0) {
+    if (hs >= N * 8 - 8) break;
+    pop(); const c = popV, dc = popK;
+    if (dc > d[c]) continue;
+    const cx = c % GW, cy = (c / GW) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+      const n = ny * GW + nx, t = m.grid[n];
+      if (!walkableT(t)) continue;
+      if (dx && dy && (!walkableT(m.grid[cy * GW + nx]) || !walkableT(m.grid[ny * GW + cx]))) continue;
+      const step = (dx && dy ? 1.414 : 1) * (1 / SPEED[t] + (m.slope ? m.slope[n] * 0.9 : 0) + (dens ? dens[n] * 0.45 : 0));
+      const nd = dc + step;
+      if (nd < d[n]) { d[n] = nd; push(n, nd); }
+    }
+  }
+  return d;
+}
+export function flowDir(field, x, y) {
+  const c = cellIndex(x, y), cx = c % GW, cy = (c / GW) | 0;
+  let best = field[c], bx = 0, by = 0;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (!dx && !dy) continue;
+    const nx = cx + dx, ny = cy + dy;
+    if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+    const v = field[ny * GW + nx];
+    if (v < best) { best = v; bx = dx; by = dy; }
+  }
+  const l = Math.hypot(bx, by) || 1;
+  return [bx / l, by / l];
+}
