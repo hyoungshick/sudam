@@ -17,7 +17,7 @@ export const CFG = {
   kingR: 70, kingHP: 100, eyeCells: 6, kingNoSeal: 280, kingDpsMax: 12, cmdR: 260, lineGap: 14, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.66, groupMax: 90
 };
 export const SIXTEENTH = 60 / CFG.bpm / 4;
-export const SWEEP_STEPS = 32; // the sweep line crosses the board every two bars
+export const SWEEP_STEPS = 32; // the sweep line crosses the board every two bars (4.8 s); slower sweeps made the lead swing as one side settled before the other
 
 export const mulberry32 = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -78,23 +78,56 @@ export function genMap(seed) {
     m.mountains = mountL.concat(mirror(mountL));
     m.forests = forestL.concat(mirror(forestL));
     m.stones = stoneL.concat(mirror(stoneL));
-    m.grid = new Uint8Array(N);
-    const inBlobs = (bl, x, y, k) => bl.some((b) => b.some((p) => (x - p.x) ** 2 + (y - p.y) ** 2 < (p.r * k) ** 2));
-    for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
-      const x = gx * CELL + CELL / 2, y = gy * CELL + CELL / 2;
-      let t = T.GRASS;
-      if (Math.abs(x - riverX(m, y)) < CFG.riverHalf) t = m.bridges.some((by) => Math.abs(y - by) < 20) ? T.BRIDGE : Math.abs(y - m.ford) < 34 ? T.FORD : T.RIVER;
-      else if (inBlobs(m.mountains, x, y, 1.05)) t = T.MOUNT;
-      else if (inBlobs(m.forests, x, y, 1)) t = T.FOREST;
-      else if (inBlobs(m.stones, x, y, 1)) t = T.STONE;
-      if (gx < 2 || gy < 2 || gx >= GW - 2 || gy >= GH - 2) t = T.EDGE;
-      m.grid[gy * GW + gx] = t;
-    }
-    m.slope = null;
-    const f = dijkstra(m, k0.x, k0.y, null, null);
-    if (f[cellIndex(m.home[1].x, m.home[1].y)] < 1e8) { buildHeights(m); buildTerritoryMask(m); return m; }
+    fillGrid(m);
+    if (mapProblems(m).length === 0) { buildHeights(m); buildTerritoryMask(m); m.spec = mapSpec(m); return m; }
   }
   throw new Error('map generation failed');
+}
+
+// ------------------------------------------------------------------ maps as data
+// A map is fully described by a small spec: river shape, crossings, the two kings and the terrain blobs.
+// Random maps are generated as specs; the editor (editor.html) and any future map picker save and load the same JSON.
+export const MAP_VERSION = 1;
+const r1 = (v) => Math.round(v * 10) / 10;
+export function mapSpec(m, name) {
+  const blobs = (bl) => bl.map((b) => b.map((p) => ({ x: r1(p.x), y: r1(p.y), r: r1(p.r), peak: r1(p.peak || 0) })));
+  return { v: MAP_VERSION, name: name || m.name || `seed ${m.seed}`, seed: m.seed, ra: r1(m.ra), rk: +m.rk.toFixed(6), rb: r1(m.rb),
+    bridges: m.bridges.map(r1), ford: r1(m.ford), home: m.home.map((k) => ({ x: r1(k.x), y: r1(k.y) })),
+    mountains: blobs(m.mountains), forests: blobs(m.forests), stones: blobs(m.stones) };
+}
+export function fillGrid(m) {
+  m.grid = new Uint8Array(N);
+  const inBlobs = (bl, x, y, k) => bl.some((b) => b.some((p) => (x - p.x) ** 2 + (y - p.y) ** 2 < (p.r * k) ** 2));
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    const x = gx * CELL + CELL / 2, y = gy * CELL + CELL / 2;
+    let t = T.GRASS;
+    if (Math.abs(x - riverX(m, y)) < CFG.riverHalf) t = m.bridges.some((by) => Math.abs(y - by) < 20) ? T.BRIDGE : Math.abs(y - m.ford) < 34 ? T.FORD : T.RIVER;
+    else if (inBlobs(m.mountains, x, y, 1.05)) t = T.MOUNT;
+    else if (inBlobs(m.forests, x, y, 1)) t = T.FOREST;
+    else if (inBlobs(m.stones, x, y, 1)) t = T.STONE;
+    if (gx < 2 || gy < 2 || gx >= GW - 2 || gy >= GH - 2) t = T.EDGE;
+    m.grid[gy * GW + gx] = t;
+  }
+  m.slope = null;
+}
+// what would make a map unplayable; an empty list means it is fine
+export function mapProblems(m) {
+  const out = [];
+  for (const [i, k] of m.home.entries()) {
+    const t = m.grid[cellIndex(k.x, k.y)];
+    if (t !== T.GRASS && t !== T.FOREST) out.push(`king${i}:ground`);
+    if ((i === 0) !== (k.x < riverX(m, k.y))) out.push(`king${i}:side`);
+  }
+  if (!out.length) { const f = dijkstra(m, m.home[0].x, m.home[0].y, null, null); if (f[cellIndex(m.home[1].x, m.home[1].y)] >= 1e8) out.push('nopath'); }
+  return out;
+}
+export function buildMap(spec) {
+  const m = { seed: spec.seed || 1, name: spec.name, ra: spec.ra, rk: spec.rk, rb: spec.rb, bridges: spec.bridges.slice(), ford: spec.ford,
+    home: spec.home.map((k) => ({ x: k.x, y: k.y })), mountains: spec.mountains, forests: spec.forests, stones: spec.stones };
+  fillGrid(m);
+  m.problems = mapProblems(m);
+  buildHeights(m); buildTerritoryMask(m); m.spec = spec;
+  return m;
 }
 
 // heights on a 5-unit lattice, point-symmetric so neither side gets better ground

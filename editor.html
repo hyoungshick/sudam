@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>수담 지도 편집기 (내부용)</title>
+<link rel="stylesheet" href="./vendor/fonts-ink.css">
+<style>
+  /* internal tool: not linked from the game. Open editor.html directly. */
+  :root { --paper: #efe7d6; --paper2: #f7f1e4; --ink: #201f23; --ink2: #57524a; --ink3: #8d857a; --line: rgba(32,31,35,0.16); --seal: #b3352a; --gold: #b8892f; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #d9cfbb; color: var(--ink); font: 13px 'Gowun Batang', serif; }
+  body { display: grid; grid-template-columns: 250px 1fr; height: 100vh; }
+  aside { background: var(--paper2); border-right: 1px solid var(--line); padding: 12px 12px 20px; overflow: auto; }
+  h1 { font: 400 30px 'Nanum Brush Script', serif; margin: 0 0 2px; }
+  .sub { color: var(--ink3); font-size: 11px; margin-bottom: 10px; }
+  fieldset { border: 0; border-top: 1px solid var(--line); margin: 8px 0 0; padding: 8px 0 0; }
+  legend { font-size: 11px; color: var(--ink3); padding: 0 4px 0 0; }
+  .tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  button { font: inherit; border: 1px solid var(--line); background: transparent; border-radius: 3px; padding: 6px 4px; cursor: pointer; color: var(--ink); }
+  button.on { background: var(--ink); color: var(--paper2); border-color: var(--ink); }
+  button.main { background: var(--ink); color: var(--paper2); }
+  label.row { display: grid; grid-template-columns: 62px 1fr 34px; align-items: center; gap: 6px; margin: 4px 0; font-size: 12px; }
+  label.row output { text-align: right; color: var(--ink2); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: #6b5644; }
+  input[type=text], input[type=number] { width: 100%; font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 3px; background: #fff8; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; }
+  #status { margin-top: 8px; font-size: 12px; line-height: 1.5; }
+  #status .ok { color: #3c6b45; } #status .bad { color: var(--seal); }
+  main { position: relative; display: flex; align-items: center; justify-content: center; padding: 14px; overflow: hidden; }
+  canvas { max-width: 100%; max-height: 100%; box-shadow: 0 8px 30px rgba(40,30,20,0.25); border-radius: 4px; touch-action: none; cursor: crosshair; background: var(--paper); }
+  .hint { position: absolute; left: 16px; bottom: 10px; color: var(--ink2); font-size: 11px; }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--ink2); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>지도 편집기</h1>
+  <div class="sub">내부용 도구입니다. 게임 화면에는 연결되어 있지 않습니다.</div>
+
+  <fieldset><legend>붓</legend>
+    <div class="tools" id="tools">
+      <button data-tool="mountains">산</button><button data-tool="forests">숲</button><button data-tool="stones">돌밭</button>
+      <button data-tool="erase">지우개</button><button data-tool="king">왕 옮기기</button><button data-tool="cross">다리 · 여울</button>
+    </div>
+    <label class="row">붓 크기<input type="range" id="brush" min="16" max="70" value="36"><output id="brushV"></output></label>
+    <label class="row">산 높이<input type="range" id="peak" min="3" max="11" step="0.5" value="7"><output id="peakV"></output></label>
+    <label class="row" title="한쪽을 칠하면 판 가운데를 중심으로 반대쪽에도 똑같이 그립니다">점대칭<input type="checkbox" id="mirror" checked><output></output></label>
+  </fieldset>
+
+  <fieldset><legend>강</legend>
+    <label class="row">굽이 폭<input type="range" id="ra" min="0" max="110" value="70"><output id="raV"></output></label>
+    <label class="row">굽이 수<input type="range" id="rkn" min="0.8" max="3.2" step="0.05" value="2"><output id="rknV"></output></label>
+    <label class="row">잔물결<input type="range" id="rb" min="0" max="30" value="14"><output id="rbV"></output></label>
+  </fieldset>
+
+  <fieldset><legend>지도</legend>
+    <label class="row">이름<input type="text" id="name" value="새 지도"><output></output></label>
+    <label class="row">씨앗<input type="number" id="seed" value="4242"><output></output></label>
+    <div class="btns"><button id="random">씨앗으로 생성</button><button id="clear">지형 비우기</button>
+      <button id="undo">되돌리기</button><button id="redo">다시 하기</button></div>
+  </fieldset>
+
+  <fieldset><legend>파일과 시험</legend>
+    <div class="btns"><button id="save">JSON 저장</button><button id="load">JSON 열기</button>
+      <button class="main" id="play">게임에서 시험</button><button id="auto">컴퓨터끼리</button></div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+    <div id="status"></div>
+    <div class="legend"><span><i style="background:#8f8a80"></i>산</span><span><i style="background:#5e6b5f"></i>숲</span><span><i style="background:#c9c0ad"></i>돌밭</span><span><i style="background:#8ea3ad"></i>강</span><span><i style="background:#6b5644"></i>다리</span><span><i style="background:#b7c6c9"></i>여울</span></div>
+  </fieldset>
+</aside>
+<main><canvas id="cv" width="1800" height="840"></canvas><div class="hint" id="hint"></div></main>
+<script type="module" src="./src/editor.js"></script>
+</body>
+</html>

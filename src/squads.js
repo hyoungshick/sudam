@@ -109,7 +109,8 @@ export function updateSquads(dt) {
     if (!sq.n) continue;
     sq.cx = sq.sx / sq.n; sq.cy = sq.sy / sq.n;
     sq.think -= dt;
-    if (sq.think <= 0 && !(sq.pending > 0)) { sq.think = 0.9 + Math.random() * 0.4; decide(sq, sq.mem); }
+    if (sq.force) { if (!sq.plan) { sq.plan = { kind: sq.force, x: 0, y: 0 }; sq.planT = G.time; } } // a direct order is kept
+    else if (sq.think <= 0 && !(sq.pending > 0)) { sq.think = 0.9 + Math.random() * 0.4; decide(sq, sq.mem); }
     const P = sq.plan; if (!P) { sq.x = sq.cx; sq.y = sq.cy; continue; }
     if (P.kind === 'join') {
       const o = byId.get(P.ref);

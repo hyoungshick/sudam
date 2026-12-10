@@ -1,4 +1,4 @@
-// 혼자서: computer opponents. Each has a level (how well it reads the board), a thinking time
+// 혼자서: four computer opponents and a hidden fifth. Each has a level (how well it reads the board), a thinking time
 // (how long it takes between moves) and a temperament layered on one of the three base styles.
 // Portraits are drawn as ink-wash SVG so they match the board.
 
@@ -8,27 +8,30 @@ export const OPPONENTS = [
   { id: 'dongi', name: '동이', role: '동자승', level: 1, think: [3.2, 5.2], style: 'builder',
     sty: { line: 1.2 },
     about: '절 마당에서 바둑돌을 줍다 배운 꼬마 스님. 천천히, 생각나는 대로 집을 짓습니다.',
-    hello: '스님이 그러셨어요. 천천히 두면 진다고요.', win: '어, 제가 이겼어요?', lose: '다음엔 더 빨리 둘게요.' },
+    hello: '스님이 그러셨어요. 천천히 두면 진다고요.', win: '어, 제가 이겼어요?', lose: '다음엔 더 빨리 둘게요.',
+    capture: '와, 잡았다!', kinghit: '왕님, 거기 계셨어요?', danger: '스님, 살려 주세요!' },
   { id: 'dolsoe', name: '돌쇠', role: '나무꾼', level: 2, think: [2.2, 3.4], style: 'raider',
     sty: { charge: 0.9, deep: 0.6, guard: 6 },
     about: '힘이 장사인 나무꾼. 손이 생각보다 먼저 나가 왕을 향해 곧장 달려옵니다. 집 단속은 허술합니다.',
-    hello: '도끼질이나 바둑이나 세게 내리치면 그만이오.', win: '허허, 왕부터 잡으면 되는 것을.', lose: '집 짓는 것도 배워야겠소.' },
+    hello: '도끼질이나 바둑이나 세게 내리치면 그만이오.', win: '허허, 왕부터 잡으면 되는 것을.', lose: '집 짓는 것도 배워야겠소.',
+    capture: '한 번에 쓸어 담았소!', kinghit: '왕 목덜미가 보이는구려!', danger: '이크, 우리 왕이!' },
   { id: 'hunjang', name: '박 훈장', role: '서당 훈장', level: 3, think: [1.1, 1.9], style: 'builder',
     sty: { guard: 28, reserve: 22, charge: 0.25, chargeMin: 70 },
     about: '서당에서 바둑을 가르치는 훈장님. 강과 가장자리에 기대 단단한 집을 짓고 서두르지 않습니다.',
-    hello: '집은 가장자리부터, 싸움은 두 눈을 만든 뒤에.', win: '기본이 단단해야 하느니라.', lose: '허, 제자에게 배우는구나.' },
-  { id: 'maehwa', name: '매화', role: '떠돌이 검객', level: 4, think: [0.7, 1.3], style: 'balanced',
-    sty: { invade: 0.4, deep: 0.5, charge: 0.65, guard: 16 },
-    about: '빈틈을 찾아 상대 땅 깊숙이 파고드는 검객. 반쯤 갇힌 무리는 놓치지 않습니다.',
-    hello: '빈틈은 언제나 있습니다. 보이지 않을 뿐.', win: '칼끝이 먼저 닿았군요.', lose: '좋은 수비였습니다.' },
-  { id: 'janggun', name: '강 장군', role: '변방 장수', level: 4, think: [0.5, 1.0], style: 'balanced',
-    sty: { guard: 26, charge: 0.6, chargeMin: 70, reserve: 22 },
-    about: '왕을 겹겹이 지키며 진을 밀고 나오는 장수. 공격을 받아 낸 뒤 한꺼번에 반격합니다.',
-    hello: '성을 먼저 쌓고, 그다음에 문을 연다.', win: '진은 무너지지 않았다.', lose: '훌륭한 용병이다.' },
-  { id: 'guksu', name: '국수', role: '바둑의 고수', level: 5, think: [0.3, 0.6], style: 'balanced',
-    sty: {},
-    about: '팔도에 이름난 노국수. 형세를 읽어 앞서면 지키고 뒤지면 몰아칩니다. 마지막 상대입니다.',
-    hello: '수담이라, 손으로 나누는 이야기지.', win: '오늘은 내 이야기가 길었네.', lose: '좋은 이야기를 들었네.' }
+    hello: '집은 가장자리부터, 싸움은 두 눈을 만든 뒤에.', win: '기본이 단단해야 하느니라.', lose: '허, 제자에게 배우는구나.',
+    capture: '사활을 모르면 이리 되느니라.', kinghit: '왕 곁이 허술하구나.', danger: '허허, 내가 방심했구나.' },
+  { id: 'guksu', name: '국수', role: '바둑의 고수', level: 5, think: [0.4, 0.8], style: 'balanced',
+    sty: { guard: 18 },
+    about: '팔도에 이름난 노국수. 형세를 읽어 앞서면 지키고 뒤지면 몰아칩니다.',
+    hello: '수담이라, 손으로 나누는 이야기지.', win: '오늘은 내 이야기가 길었네.', lose: '좋은 이야기를 들었네.',
+    capture: '한 무리를 거두었네.', kinghit: '왕을 지키는 손이 늦었군.', danger: '제법이로군.' },
+  // the hidden last rival, shown only once the four above are beaten. He thinks the longest:
+  // a slow, deliberate hand that weighs two to three times as many candidate moves as anyone else.
+  { id: 'gisin', name: '기신', role: '바둑의 신', level: 5, label: 6, think: [0.9, 1.6], deep: 4.0, hidden: true, style: 'balanced',
+    sty: { guard: 20 },
+    about: '바둑의 신. 한 수마다 누구보다 오래 생각하고 누구보다 많은 수를 읽습니다. 네 명을 모두 이긴 이에게만 모습을 드러냅니다.',
+    hello: '네가 둘 수는 이미 다 읽었다.', win: '판은 넓으나 길은 하나뿐이다.', lose: '이토록 즐거운 수담은 오랜만이구나.',
+    capture: '이미 정해진 일이다.', kinghit: '네 왕의 숨이 짧구나.', danger: '…흥미롭구나.' }
 ];
 
 // shared filters for a brush edge and a soft wash; inserted once into the page
@@ -108,6 +111,17 @@ const ART = {
     L('M42 60 q8 -4 16 0', 1.8) +
     `<g opacity=".8"><rect x="66" y="80" width="22" height="18" fill="#d9c08f" stroke="${INK}" stroke-width="1.2"/>` + L('M66 86 h22 M66 92 h22 M73 80 v18 M80 80 v18', 0.7) + `<circle cx="73" cy="86" r="2.4" fill="${INK}"/><circle cx="80" cy="92" r="2.4" fill="#f4efe4" stroke="${INK}" stroke-width=".8"/></g>`
 };
+
+ART.gisin = () =>
+  `<circle cx="50" cy="40" r="30" fill="#b8892f" opacity=".16" filter="url(#wash)"/><circle cx="50" cy="40" r="27" fill="none" stroke="#b8892f" stroke-width="1.6" opacity=".7"/>` +
+  F('M8 100 Q10 70 50 66 Q90 70 92 100 Z', '#e9e1cf', 0.95, 'filter="url(#wash)"') + L('M10 100 Q12 71 50 67 Q88 71 90 100', 2) +
+  [[24, 84], [36, 92], [62, 90], [76, 82], [50, 96]].map(([x, y], k) => `<circle cx="${x}" cy="${y}" r="3.2" fill="${k % 2 ? '#f6f1e6' : INK}" stroke="${INK}" stroke-width=".8"/>`).join('') +
+  F('M26 40 Q24 70 30 92 L36 92 Q32 70 34 44 Z', INK, 0.8, 'filter="url(#brush)"') + F('M74 40 Q76 70 70 92 L64 92 Q68 70 66 44 Z', INK, 0.8, 'filter="url(#brush)"') +
+  face(50, 44, 16, 18, '#f1e9d8') +
+  F('M34 40 Q34 22 50 21 Q66 22 66 40 Q60 30 50 30 Q40 30 34 40 Z', INK, 0.9) + `<circle cx="50" cy="19" r="4.5" fill="${INK}"/>` + L('M42 18 L58 20', 1.6, 'stroke="#b8892f"') +
+  L('M40 44 q4 -2 8 0', 1.5) + L('M52 44 q4 -2 8 0', 1.5) + `<circle cx="44" cy="45.5" r="1.3" fill="#b8892f"/><circle cx="56" cy="45.5" r="1.3" fill="#b8892f"/>` +
+  F('M40 54 Q42 68 50 80 Q58 68 60 54 Q55 59 50 58 Q45 59 40 54 Z', '#f6f1e6', 1) + L('M40 54 Q42 68 50 80 Q58 68 60 54', 1.4) + L('M46 60 Q48 70 50 76 M54 60 Q52 70 50 76', 0.8, 'opacity=".5"') +
+  L('M6 70 q8 -6 16 0 q8 6 16 0 M66 72 q8 -6 16 0 q8 6 14 0', 1.4, 'opacity=".55"');
 
 export function portrait(id) {
   return `<svg viewBox="0 0 100 100" class="por" role="img" aria-hidden="true"><circle cx="50" cy="52" r="47" fill="url(#halo)"/>`

@@ -1,6 +1,6 @@
 // SUDAM (수담): real-time Go painted in ink wash. Game rules, drawing, input and the computer opponent.
 import * as THREE from 'three';
-import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, cellIndex, tIndex, walkableT, genMap, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
+import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, cellIndex, tIndex, walkableT, genMap, buildMap, mapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
 import { AU } from './audio.js';
 import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
@@ -12,7 +12,8 @@ const sn = (sc, f) => tx(`sc.${sc.id}.${f}`, sc[f]); // scenario text
 
 const Q = new URLSearchParams(location.search);
 const AUTOPLAY = Q.has('autoplay');
-const PILOT = { on: false }; // test hook: the computer plays our side too
+const PILOT = { on: false };
+const SWEEP = +Q.get('sweep') || SWEEP_STEPS; // sixteenths per golden-line pass (?sweep= for tuning) // test hook: the computer plays our side too
 const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
 const $ = (id) => document.getElementById(id);
 const show = (id) => $(id).classList.remove('hidden');
@@ -21,8 +22,8 @@ const hide = (id) => $(id).classList.add('hidden');
 // ===================================================================== pigments and teams
 const PIGMENTS = [
   { name: '쪽빛', hex: '#2f4b8c' }, { name: '주홍', hex: '#d04a2c' }, { name: '송화', hex: '#d6a72b' }, { name: '청록', hex: '#2a8a78' },
-  { name: '자주', hex: '#7b3a7d' }, { name: '대자', hex: '#8f5a33' }, { name: '연지', hex: '#c83a6b' }, { name: '하늘', hex: '#4f93c9' }
-];
+  { name: '자주', hex: '#7b3a7d' }, { name: '대자', hex: '#8f5a33' }
+]; // each pigment names its army: 청군, 홍군, 황군, 녹군, 자군, 갈군
 function hexToLab(hex) {
   const n = parseInt(hex.slice(1), 16); let r = (n >> 16 & 255) / 255, g = (n >> 8 & 255) / 255, b = (n & 255) / 255;
   const lin = (c) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; r = lin(r); g = lin(g); b = lin(b);
@@ -32,14 +33,14 @@ function hexToLab(hex) {
 }
 const tooSimilar = (a, b) => { const p = hexToLab(PIGMENTS[a].hex), q = hexToLab(PIGMENTS[b].hex); return a === b || Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 42; };
 let pick = [1, 0]; // 홍군 on the left in vermilion, 청군 on the right in indigo
-try { const s = JSON.parse(localStorage.getItem('sudam.colors2') || 'null'); if (Array.isArray(s) && s.length === 2 && !tooSimilar(s[0], s[1])) pick = s; } catch (_) { /* storage unavailable */ }
+try { const s = JSON.parse(localStorage.getItem('sudam.colors2') || 'null'); if (Array.isArray(s) && s.length === 2 && s.every((v) => v >= 0 && v < PIGMENTS.length) && !tooSimilar(s[0], s[1])) pick = s; } catch (_) { /* storage unavailable */ }
 
 const PAPER = new THREE.Color('#efe7d6'), INK = new THREE.Color('#201f23'), GOLD = new THREE.Color('#c89a3a');
 const TEAMS = [{}, {}];
 function setTeams() {
   pick.forEach((pi, tm) => {
     const P = PIGMENTS[pi], c = new THREE.Color(P.hex);
-    Object.assign(TEAMS[tm], { name: t('team' + tm), short: t('team' + tm)[0], css: P.hex, col: c, light: c.clone().lerp(PAPER, 0.55), dark: c.clone().lerp(INK, 0.45) });
+    Object.assign(TEAMS[tm], { name: t('tn' + pi), short: t('tn' + pi)[0], css: P.hex, col: c, light: c.clone().lerp(PAPER, 0.55), dark: c.clone().lerp(INK, 0.45) });
   });
   document.documentElement.style.setProperty('--c0', TEAMS[0].css); document.documentElement.style.setProperty('--c1', TEAMS[1].css);
 }
@@ -479,14 +480,25 @@ function splash(x, y, color, n, spread, size) { const gy = groundY(x, y); for (l
 // ===================================================================== game state
 let G = null;
 let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
+// which board to play on: null means a random map from mapSeed; a spec (from maps/ or the editor) means that exact map.
+// A future map picker only has to set mapChoice.
+let mapChoice = null;
+const mapKey = () => mapChoice ? 'spec:' + (mapChoice.name || '') + ':' + JSON.stringify(mapChoice).length : 'seed:' + mapSeed;
+function makeMap() { const m = mapChoice ? buildMap(mapChoice) : genMap(mapSeed); m.key = mapKey(); return m; }
+async function loadMapChoice(id) {
+  try {
+    if (id === 'draft') return JSON.parse(localStorage.getItem('sudam.mapdraft') || 'null');
+    const r = await fetch(`./maps/${encodeURIComponent(id)}.json`); return r.ok ? await r.json() : null;
+  } catch (_) { return null; }
+}
 const objMeshes = [];
 const KERN = []; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const d = Math.hypot(dx, dy); if (d <= 3.2) KERN.push([dx, dy, 1 - d / 3.4]); }
 
 function newGame(mode, keepMap, opts) {
   opts = opts || {};
   const sc = opts.scenario || null;
-  if (sc) { if (!MAP || MAP.seed0 !== sc.seed) { MAP = genMap(sc.seed); MAP.seed0 = sc.seed; buildWorld(); } }
-  else if (!keepMap || !MAP || MAP.seed0 !== mapSeed) { MAP = genMap(mapSeed); MAP.seed0 = mapSeed; buildWorld(); }
+  if (sc) { if (!MAP || MAP.key !== 'scen:' + sc.seed) { MAP = genMap(sc.seed); MAP.key = 'scen:' + sc.seed; buildWorld(); } }
+  else if (!keepMap || !MAP || MAP.key !== mapKey()) { MAP = makeMap(); buildWorld(); }
   clearGame();
   setTeams(); buildTeamTextures();
   const sides = [0, 1].map((tm) => {
@@ -501,7 +513,7 @@ function newGame(mode, keepMap, opts) {
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
     infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1,
-    flags: [], groupT: 0, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
+    flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
     ai: [{ t: 0, next: 1.5, cmdT: 12 }, { t: 0, next: 1.0, cmdT: 10 }]
   };
   const keys = Object.keys(STYLES);
@@ -514,14 +526,14 @@ function newGame(mode, keepMap, opts) {
     a.lvN = clamp(+Q.get('lv' + tm) || (tm === 1 ? (sc && sc.ai ? sc.ai.level : opp ? opp.level : opts.level) : 0) || 3, 1, 5); a.lv = LEVELS[a.lvN];
     // an opponent is a level, a thinking time and a temperament on top of a base style
     const o = Q.get('opp' + tm) ? OPPONENTS.find((x) => x.id === Q.get('opp' + tm)) : tm === 1 && !Q.get('ai1') ? opp : null;
-    if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }); }
+    if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }, o.deep ? { sample: o.deep } : {}); }
     if (Q.has('nosq' + tm)) a.lv = Object.assign({}, a.lv, { squads: false });
   });
   G.opp = opp;
   G.aiOn = mode === 'ai' && (!sc || !!sc.ai);
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); }
-  else if (opp && !AUTOPLAY) setTimeout(() => toast(`${opp.name}: “${opp.hello}”`), 900);
+  else if (opp && !AUTOPLAY) { loadOppVoice(opp); setTimeout(() => oppSays('hello'), 900); }
   setTimeout(() => AU.say('battle-start'), 300);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
@@ -587,12 +599,13 @@ function endHold(id, light) {
   if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
   // a flick at the very end is a pale seal, not the start of a line
   const flickLine = light && h.line && (h.path.length <= 4 || performance.now() - h.lineAt < 400);
-  if (h.line && h.path.length >= 3 && !flickLine) { scene.remove(h.mesh); h.mesh.material.dispose(); placeLine(h.team, h.path, h.count, false, h.stroke); return; }
+  if (h.line && h.path.length >= 3 && !flickLine) { scene.remove(h.mesh); h.mesh.material.dispose(); placeLine(h.team, h.path, h.count, false, h.stroke); if (h.team === 0) G.stats.line++; return; }
   if (h.stroke) scene.remove(h.stroke);
   const U = h.mesh.material.uniforms;
   if (light) { U.alpha.value = 0.42; U.col.value.lerp(new THREE.Color(0xf4efe4), 0.35); AU.swish(panOf(h.x)); }
   else U.col.value.multiplyScalar(0.8);
   placePoint(h.team, h.x, h.y, h.count, false, h.mesh, light ? 'free' : 'hold');
+  if (h.team === 0) G.stats[light ? 'pale' : 'dark']++;
   if (h.team === 0 || G.mode === '2p') {
     if (light) hintOnce('pale', t('hint.pale'));
     else hintOnce('dark', t('hint.dark'), 2);
@@ -668,9 +681,14 @@ function endCmd(team) {
 }
 
 // double-tap on the far side: soldiers near the tap stop holding and charge the enemy king
+// double tap: the soldiers near the tap become one squad sworn to the king; the squad finds its way and closes in from several sides
 function chargeOrder(team, x, y) {
-  let n = 0;
-  for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && s.mode !== 'charge' && dist(s.x, s.y, x, y) < CFG.cmdR) { s.mode = 'charge'; s.flash = 0.35; n++; }
+  let n = 0, sx = 0, sy = 0; const pick = [];
+  for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && s.mode !== 'charge' && dist(s.x, s.y, x, y) < CFG.cmdR) { pick.push(s); sx += s.x; sy += s.y; n++; }
+  if (n) {
+    const sq = newSquad(team, sx / n, sy / n); sq.force = 'king';
+    for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; }
+  }
   if (G.cmds[team]) { scene.remove(G.cmds[team].ring); disposeGroup(G.cmds[team].ring); G.cmds[team] = null; }
   if (n) { AU.charge(team, panOf(x)); splash(x, y, TEAMS[team].col, 16, 4, 1.2); if (team === 0 || G.mode === '2p') toast(t('charge', { n })); }
   return n;
@@ -993,6 +1011,7 @@ function checkGroups() {
     for (const s of gp) { cx += s.x; cy += s.y; splash(s.x, s.y, INK, 4, 2.5, 1.1); splash(s.x, s.y, TEAMS[tm].col, 2, 2, 0.9); }
     G.soldiers = G.soldiers.filter((s) => !set.has(s)); G.kos += gp.length; G.captured += gp.length;
     // captured soldiers are prisoners: a point each for the captor, as in Go, plus ki
+    if (1 - tm === 1 && gp.length >= 6) oppSays('capture');
     G.prisoners[1 - tm] += gp.length; G.sides[1 - tm].ki = Math.min(CFG.kiMax, G.sides[1 - tm].ki + gp.length * 1.2);
     AU.capture(gp.length, panOf(cx / gp.length), AU.isFoe(1 - tm));
     toast(t('captured', { team: TEAMS[1 - tm].name, n: gp.length }));
@@ -1000,7 +1019,34 @@ function checkGroups() {
 }
 
 // ===================================================================== simulation step
+// rivals speak: a line on screen always, and a recorded voice when assets/voice/opp has one for this language
+const OPPV = {}; let voiceIndex = null;
+fetch('./assets/voice/opp/index.json').then((r) => r.ok ? r.json() : []).then((a) => { voiceIndex = new Set(a); }).catch(() => { voiceIndex = new Set(); });
+function loadOppVoice(opp) {
+  for (const k in OPPV) delete OPPV[k];
+  if (!opp || !AU.ctx || !voiceIndex) return;
+  for (const line of ['hello', 'win', 'lose', 'capture', 'kinghit', 'danger']) {
+    const f = `${opp.id}-${line}-${getLang()}.mp3`; if (!voiceIndex.has(f)) continue;
+    fetch('./assets/voice/opp/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { OPPV[line] = buf; }).catch(() => {});
+  }
+}
+function playOppVoice(line) {
+  const b = OPPV[line]; if (!b || !AU.ctx || !AU.on) return;
+  const src = AU.ctx.createBufferSource(), g = AU.ctx.createGain(); src.buffer = b; g.gain.value = 0.9; src.connect(g); g.connect(AU.sfx); src.start(AU.ctx.currentTime + 0.05);
+}
+function oppSays(line) {
+  if (!G || !G.opp || AUTOPLAY || G.mode !== 'ai') return;
+  const said = G.oppSaid || (G.oppSaid = {});
+  if (line !== 'hello' && G.time - (said.any === undefined ? -99 : said.any) < 12) return;
+  said.any = G.time; said[line] = (said[line] || 0) + 1;
+  toast(`${on(G.opp, 'name')}: “${on(G.opp, line)}”`); playOppVoice(line);
+}
 function update(dt) {
+  if (G && G.opp && !G.over) { // the rival reacts to the king fights
+    const said = G.oppSaid || {};
+    if (G.sides[0].king.hp < 70 && !said.kinghit) oppSays('kinghit');
+    if (G.sides[1].king.hp < 40 && !said.danger) oppSays('danger');
+  }
   G.time += dt;
   if (G.over) return;
   G.timeLeft -= dt;
@@ -1009,7 +1055,7 @@ function update(dt) {
   const step = Math.floor(G.clock / SIXTEENTH);
   if (G.lastStep < 0 || step < G.lastStep || step - G.lastStep > 64) G.lastStep = step;
   if (step > G.lastStep) { const n = Math.min(step - G.lastStep, 4); for (let i = 0; i < n; i++) tick16(G.lastStep + i + 1); G.lastStep = step; }
-  const sweepU = (G.clock / (SIXTEENTH * SWEEP_STEPS)) % 1, col = Math.min(TW - 1, Math.floor(sweepU * TW));
+  const sweepU = (G.clock / (SIXTEENTH * SWEEP)) % 1, col = Math.min(TW - 1, Math.floor(sweepU * TW));
   if (G.sweepCol < 0) G.sweepCol = col;
   let guard = 0;
   while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sweepCol); if (G.sweepCol === TW - 1) updateFlags(); }
@@ -1065,7 +1111,10 @@ function update(dt) {
         k.vx = (nx - k.x) / dt; k.vy = (ny - k.y) / dt; k.x = nx; k.y = ny; break;
       }
     } else { k.vx *= 0.8; k.vy *= 0.8; }
-    k.mask = sectorMask(k.x, k.y, CFG.kingR, 1 - sd.team); k.sectors = bits(k.mask);
+    k.mask = sectorMask(k.x, k.y, CFG.kingR, 1 - sd.team);
+    // as with stones in Go, the river and the edge of the board also take away the king's liberties
+    let wall = 0; for (let j = 0; j < 8; j++) { const a = -Math.PI + (j + 0.5) * Math.PI / 4; if (!walkable(k.x + Math.cos(a) * CFG.kingR * 0.8, k.y + Math.sin(a) * CFG.kingR * 0.8)) wall |= 1 << j; }
+    k.sectors = bits(k.mask); k.blocked = bits(k.mask | wall);
   }
 
   // soldiers
@@ -1158,8 +1207,10 @@ function update(dt) {
   for (const sd of G.sides) {
     const k = sd.king; let att = 0, def = 0;
     // pressure: enemies inside the ring outnumbering the defenders; touching soldiers count double
-    forNear(k.x, k.y, CFG.kingR, (s) => { const d = dist(s.x, s.y, k.x, k.y); if (d > CFG.kingR) return; if (s.team !== sd.team) { att += d < 27 ? 2 : 1; if (d < 27 && Math.random() < 0.1 * dt) kos.push(s); } else def++; });
-    const eff = Math.max(0, att - def * 0.8), mul = k.sectors >= 6 ? 2.6 : k.sectors >= 4 ? 1.4 : k.sectors >= 3 ? 0.6 : 0.25;
+    // an enemy standing inside the king's own territory has jumped into a framework: it presses at half strength
+    forNear(k.x, k.y, CFG.kingR, (s) => { const d = dist(s.x, s.y, k.x, k.y); if (d > CFG.kingR) return; if (s.team !== sd.team) { att += (d < 27 ? 2 : 1) * (G.settled[tIndex(s.x, s.y)] === sd.team ? 0.5 : 1); if (d < 27 && Math.random() < 0.1 * dt) kos.push(s); } else def++; });
+    // the king is a stone with eight liberties: no harm until half of them are taken, fastest when fully surrounded (atari)
+    const B = k.blocked || 0, eff = k.sectors >= 3 ? Math.max(0, att - def * 0.8) : 0, mul = B >= 8 ? 2.6 : B >= 6 ? 1.2 : B >= 4 ? 0.45 : 0;
     k.dps = Math.min(CFG.kingDpsMax, eff * 0.5 * mul); // even a full ring needs several seconds, so the defender can answer
     if (k.dps > 0) {
       k.hp = Math.max(0, k.hp - k.dps * dt); k.hitT = 0.15; AU.kingHit(!AU.isFoe(sd.team), panOf(k.x));
@@ -1220,6 +1271,7 @@ function endGame(winner, how) {
   AU.countdown = false; AU.climax = false;
   const won = winner >= 0 && (G.mode === '2p' || winner === 0);
   AU.sting(won); setTimeout(() => AU.say(won ? 'victory' : 'defeat'), 700);
+  if (G.opp && winner >= 0) setTimeout(() => playOppVoice(winner === 1 ? 'win' : 'lose'), 1900);
   if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
   const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === 0;
@@ -1249,7 +1301,7 @@ function endScenario(result, how) {
   AU.sting(win); setTimeout(() => AU.say(win ? 'victory' : 'defeat'), 700);
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
   const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
-  fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: win ? stars : null, starRule: sn(sc, 'starRule'), table: sc.id === 'comeback' || sc.id === 'master', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
+  fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: win ? stars : null, starRule: sn(sc, 'starRule'), note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
   setTimeout(() => showScreen('over'), 1400);
 }
 
@@ -1269,6 +1321,11 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
     spot: (fx, fy) => snap(fx * W, fy * H),
+    W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
+    // the nearest spot where the player may place a seal, searching outward from a point
+    near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
+    open(fx, fy) { return this.near(fx * W, fy * H); },
+    across: (team) => { let n = 0; for (const s of G.soldiers) if (s.team === team && sideOf(s.x, s.y) !== team) n++; return n; },
     group(team, x, y, n, mode, tag) { for (let i = 0; i < n; i++) { const rr = 9 * Math.sqrt(i), a = i * 2.39996; addSoldier(team, x + Math.cos(a) * rr, y + Math.sin(a) * rr, mode || 'hold', tag); } },
     ring(team, cx, cy, r, a0, a1, n, mode, tag) { for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * (n > 1 ? i / (n - 1) : 0); addSoldier(team, cx + Math.cos(a) * r, cy + Math.sin(a) * r, mode || 'wall', tag); } },
     settle() { rebuildHash(); computeTerritory(); for (let c = 0; c < TN; c++) { const L = G.live[c]; if (L === 0 || L === 1) { G.settled[c] = L; G.str[c] = 4; } } },
@@ -1291,6 +1348,46 @@ function drawSquadMarks() {
     m.scale.setScalar((l[5] === 'king' ? 2.6 : l[5] === 'defend' ? 2.0 : 1.5) * (1 + 0.06 * Math.sin(t * 3 + i)));
     m.material.color.set(l[5] === 'king' || l[5] === 'hunt' ? TEAMS[l[0]].css : '#201f23');
   });
+}
+// 익히기 guide marks: an ink ring where to press, an arrow to flick, a dotted line to draw, a double pulse to tap twice
+const gcv = $('guideCv'), gx = gcv.getContext('2d'), gv = new THREE.Vector3();
+let guideShown = '';
+function scr(x, y) { gv.set(toX(x), groundY(x, y), toZ(y)).project(camera); return [(gv.x + 1) / 2 * innerWidth, (1 - gv.y) / 2 * innerHeight]; }
+function drawGuide(now) {
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  if (gcv.width !== Math.round(innerWidth * dpr) || gcv.height !== Math.round(innerHeight * dpr)) { gcv.width = Math.round(innerWidth * dpr); gcv.height = Math.round(innerHeight * dpr); }
+  gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, innerWidth, innerHeight);
+  const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() ? sc.guide(scenarioAPI()) : null;
+  const txt = g ? sn(sc, g.text) : '';
+  if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
+  if (!g || g.kind === 'note') return;
+  const t = now / 1000, red = 'rgba(179,53,42,', ink = 'rgba(32,31,35,';
+  const ring = (x, y, r, a, w) => { gx.beginPath(); gx.arc(x, y, r, 0, Math.PI * 2); gx.strokeStyle = red + a + ')'; gx.lineWidth = w; gx.stroke(); };
+  if (g.kind === 'path' && g.pts && g.pts.length > 1) {
+    const P = g.pts.map(([x, y]) => scr(x, y));
+    gx.setLineDash([7, 7]); gx.lineDashOffset = -t * 30; gx.lineCap = 'round';
+    gx.beginPath(); P.forEach(([x, y], i) => i ? gx.lineTo(x, y) : gx.moveTo(x, y)); gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3.5; gx.stroke(); gx.setLineDash([]);
+    ring(P[0][0], P[0][1], 14 + 4 * Math.sin(t * 4), 0.7, 2.5);
+    // a finger dot travelling the path
+    let L = 0; const seg = []; for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); L += l; }
+    let d = ((t * 0.45) % 1.3) / 1.0 * L; if (d <= L) { let i = 0; while (i < seg.length - 1 && d > seg[i]) { d -= seg[i]; i++; } const u = d / (seg[i] || 1), x = P[i][0] + (P[i + 1][0] - P[i][0]) * u, y = P[i][1] + (P[i + 1][1] - P[i][1]) * u; gx.beginPath(); gx.arc(x, y, 9, 0, 7); gx.fillStyle = ink + '0.55)'; gx.fill(); }
+    return;
+  }
+  if (!g.at) return;
+  const [x, y] = scr(g.at.x, g.at.y);
+  if (g.kind === 'press' || g.kind === 'flick') {
+    const ph = (t * 0.8) % 1; ring(x, y, 12 + ph * 34, 0.75 * (1 - ph), 3); ring(x, y, 16, 0.9, 3);
+    gx.beginPath(); gx.arc(x, y, 7, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill();
+    if (g.kind === 'flick') {
+      const k = (t * 1.2) % 1, len = 30 + k * 40;
+      gx.beginPath(); gx.moveTo(x + 18, y - 6); gx.quadraticCurveTo(x + 18 + len * 0.5, y - 18 - len * 0.2, x + 18 + len, y - 30); gx.strokeStyle = ink + (0.85 * (1 - k * 0.6)) + ')'; gx.lineWidth = 3; gx.stroke();
+      const ex = x + 18 + len, ey = y - 30; gx.beginPath(); gx.moveTo(ex, ey); gx.lineTo(ex - 10, ey - 1); gx.lineTo(ex - 5, ey + 8); gx.closePath(); gx.fillStyle = ink + '0.85)'; gx.fill();
+    }
+  } else if (g.kind === 'tap2') {
+    const k = (t * 1.1) % 1; ring(x, y, 16, 0.9, 3);
+    for (const o of [0, 0.18]) { const q = k - o; if (q > 0 && q < 0.35) ring(x, y, 16 + q * 80, 0.8 * (1 - q / 0.35), 3); }
+    gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText('×2', x + 22, y - 14);
+  }
 }
 function drawFrame(dt) {
   drawSquadMarks();
@@ -1346,7 +1443,7 @@ function drawFrame(dt) {
     const inner = km.userData.inner; inner.position.y = Math.abs(Math.sin(t * (sp > 3 ? 9 : 2.5) + k.ph)) * (sp > 3 ? 0.45 : 0.12); inner.rotation.x = sp > 3 ? 0.18 : 0;
     km.userData.body.material.color.copy(TEAMS[sd.team].col).lerp(WHITE, k.hitT > 0 ? 0.4 * (0.5 + 0.5 * Math.sin(t * 40)) : 0);
     waveCloth(km.userData.cloth, t + sd.team, 1);
-    const ru = k.ring.material.uniforms; k.ring.position.set(toX(k.x), gy + 0.25, toZ(k.y)); ru.mask.value = k.mask; ru.pulse.value = k.sectors >= 6 ? 0.6 * (0.5 + 0.5 * Math.sin(t * 12)) : 0;
+    const ru = k.ring.material.uniforms; k.ring.position.set(toX(k.x), gy + 0.25, toZ(k.y)); ru.mask.value = k.mask; ru.pulse.value = (k.blocked || 0) >= 6 ? 0.6 * (0.5 + 0.5 * Math.sin(t * 12)) : 0;
     // HP bar above the king
     const el = $('hpOver' + sd.team); p3.set(toX(k.x), gy + 13, toZ(k.y)).project(camera);
     el.style.display = 'block'; el.style.left = ((p3.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - p3.y) / 2 * innerHeight) + 'px';
@@ -1491,6 +1588,8 @@ function refreshTitle() {
   $('mPlaySub').textContent = t(beat ? 'title.playBeat' : 'title.play', { total: OPPONENTS.length, beat });
   let st = 0; for (const sc of SCENARIOS) st += SCEN[sc.id] || 0;
   $('mScenSub').textContent = `★ ${st} / ${SCENARIOS.length * 3}`;
+  // new players are pointed at 익히기 until they have cleared command and charge; then 혼자서 takes the lead
+  const learned = (SCEN['castle'] || 0) > 0; $('mScen').classList.toggle('primary', !learned); $('mPlay').classList.toggle('primary', learned);
 }
 
 // title
@@ -1498,6 +1597,22 @@ $('mPlay').onclick = () => { renderRoster(); go('roster'); };
 $('m2P').onclick = () => openSetup('2p');
 $('mScen').onclick = () => { renderScen(); go('scen'); };
 $('mRules').onclick = () => openRules(0);
+
+// build label, offline play and fresh updates (service worker), and one interface scale for every screen size
+const VERSION = 'v6';
+$('ver').textContent = VERSION;
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !Q.has('nosw')) {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* plain page still works */ });
+  // a newer version took over: reload once, but only on the title screen and never on the first visit
+  const had = !!navigator.serviceWorker.controller; let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded && !G) { reloaded = true; location.reload(); } });
+}
+function uiScale() {
+  // phones in landscape are the design size (844 x 390); bigger screens scale the panels up, very small ones down a little
+  const v = clamp(Math.min(innerWidth / 844, innerHeight / 390), 0.86, 1.9);
+  document.documentElement.style.setProperty('--ui', v.toFixed(3));
+}
+uiScale(); addEventListener('resize', uiScale);
 
 // language: page text, then the buttons on the title screen
 applyDom(); AU.voice = getLang() === 'ko';
@@ -1520,15 +1635,22 @@ function renderRoster() {
   const box = $('oppCards'); box.innerHTML = ''; let beat = 0;
   OPPONENTS.forEach((o, i) => {
     const r = OPP[o.id] || { w: 0, l: 0 }, open = oppOpen(i); if (r.w) beat++;
+    if (o.hidden && !open) { // the last rival stays a blank page until the four are beaten
+      const b = document.createElement('button'); b.className = 'ocard locked hidden-opp';
+      b.innerHTML = `<svg viewBox="0 0 100 100" class="por" aria-hidden="true"><circle cx="50" cy="52" r="47" fill="url(#halo)"/><path d="M84 30 A40 40 0 1 0 90 52" fill="none" stroke="#201f23" stroke-width="6.5" stroke-linecap="round" opacity=".16" filter="url(#enso)"/><text x="50" y="64" text-anchor="middle" font-size="40" fill="#201f23" opacity=".28" font-family="serif">?</text></svg><span class="nm">???</span><span class="rl">${t('ros.hiddenRole')}</span>`;
+      b.onclick = b.onmouseenter = () => { $('oppAbout').textContent = t('ros.hiddenAbout'); };
+      box.appendChild(b); return;
+    }
     const b = document.createElement('button'); b.className = 'ocard' + (open ? '' : ' locked');
     b.innerHTML = portrait(o.id) + `<span class="nm">${open ? on(o, 'name') : '???'}</span><span class="rl">${open ? on(o, 'role') : t('ros.lockRole')}</span>`
-      + `<span class="lv">${t('lv' + o.level)}</span>` + (r.w ? `<span class="wins">${'<i>勝</i>'.repeat(Math.min(3, r.w))}</span>` : '') + (open ? '' : '<span class="lock">✕</span>');
+      + `<span class="lv">${t('lv' + (o.label || o.level))}</span>` + (r.w ? `<span class="wins">${'<i>勝</i>'.repeat(Math.min(3, r.w))}</span>` : '') + (open ? '' : '<span class="lock">✕</span>');
     const about = () => { $('oppAbout').textContent = open ? t('ros.about', { name: on(o, 'name'), role: on(o, 'role'), about: on(o, 'about'), w: r.w, l: r.l }) : t('ros.lockAbout', { name: on(OPPONENTS[i - 1], 'name') }); };
     b.onmouseenter = about; b.onfocus = about;
     if (open) b.onclick = () => openSetup('ai', o); else b.onclick = about;
     box.appendChild(b);
   });
   $('rosterWins').textContent = t('ros.wins', { beat, total: OPPONENTS.length });
+  box.style.gridTemplateColumns = `repeat(${OPPONENTS.length}, 1fr)`;
   const first = OPPONENTS.findIndex((o, i) => oppOpen(i) && !(OPP[o.id] || {}).w); const o = OPPONENTS[first < 0 ? OPPONENTS.length - 1 : first];
   $('oppAbout').textContent = t('ros.aboutNew', { name: on(o, 'name'), role: on(o, 'role'), about: on(o, 'about') });
 }
@@ -1542,25 +1664,25 @@ function openSetup(mode, opp) {
   $('pickALabel').textContent = t(mode === 'ai' ? 'set.me' : 'set.left');
   $('pickBLabel').textContent = t(mode === 'ai' ? 'set.opp' : 'set.right');
   $('rowOpp').style.display = mode === 'ai' ? '' : 'none';
-  if (setupOpp) { $('oppMini').innerHTML = portrait(setupOpp.id); $('oppName').textContent = on(setupOpp, 'name'); $('oppRole').textContent = `${on(setupOpp, 'role')} · ${t('lv' + setupOpp.level)}`; $('oppHello').textContent = on(setupOpp, 'hello'); $('setupTitle').textContent = t('set.vs', { name: on(setupOpp, 'name') }); }
-  buildPicker(); $('mapHint').textContent = t('set.map', { seed: mapSeed });
+  if (setupOpp) { $('oppMini').innerHTML = portrait(setupOpp.id); $('oppName').textContent = on(setupOpp, 'name'); $('oppRole').textContent = `${on(setupOpp, 'role')} · ${t('lv' + (setupOpp.label || setupOpp.level))}`; $('oppHello').textContent = on(setupOpp, 'hello'); $('setupTitle').textContent = t('set.vs', { name: on(setupOpp, 'name') }); }
+  buildPicker(); $('mapHint').textContent = mapChoice ? mapChoice.name || '' : t('set.map', { seed: mapSeed });
   go('setup');
 }
 function buildPicker() {
   for (const [who, el] of [[0, $('pickA')], [1, $('pickB')]]) {
     el.innerHTML = '';
     PIGMENTS.forEach((P, i) => {
-      const b = document.createElement('button'); b.className = 'chip'; b.style.background = P.hex; b.title = t('pig' + i); b.setAttribute('aria-label', t('pig' + i));
+      const b = document.createElement('button'); b.className = 'chip'; b.style.background = P.hex; b.title = t('tn' + i); b.setAttribute('aria-label', t('tn' + i));
       const other = pick[1 - who];
-      if (i === pick[who]) b.classList.add('on'); else if (tooSimilar(i, other)) { b.classList.add('off'); b.disabled = true; b.title = t('set.similar', { a: t('pig' + i), b: t('pig' + other) }); }
+      if (i === pick[who]) b.classList.add('on'); else if (tooSimilar(i, other)) { b.classList.add('off'); b.disabled = true; b.title = t('set.similar', { a: t('tn' + i), b: t('tn' + other) }); }
       b.onclick = () => { pick[who] = i; try { localStorage.setItem('sudam.colors2', JSON.stringify(pick)); } catch (_) { /* ignore */ } setTeams(); buildPicker(); };
       el.appendChild(b);
     });
   }
-  $('pickAName').textContent = t('pig' + pick[0]); $('pickAName').style.color = PIGMENTS[pick[0]].hex;
-  $('pickBName').textContent = t('pig' + pick[1]); $('pickBName').style.color = PIGMENTS[pick[1]].hex;
+  $('pickAName').textContent = t('tn' + pick[0]); $('pickAName').style.color = PIGMENTS[pick[0]].hex;
+  $('pickBName').textContent = t('tn' + pick[1]); $('pickBName').style.color = PIGMENTS[pick[1]].hex;
 }
-$('btnNewMap').onclick = () => { mapSeed = (mapSeed * 31 + 7) & 0xffff || 1; clearGame(); MAP = genMap(mapSeed); MAP.seed0 = mapSeed; buildWorld(); $('mapHint').textContent = t('set.map', { seed: mapSeed }); };
+$('btnNewMap').onclick = () => { mapChoice = null; mapSeed = (mapSeed * 31 + 7) & 0xffff || 1; clearGame(); MAP = makeMap(); buildWorld(); $('mapHint').textContent = t('set.map', { seed: mapSeed }); };
 $('btnStart').onclick = () => startMatch(setupMode);
 function startMatch(mode) {
   AU.init(); AU.startMusic();
@@ -1670,14 +1792,14 @@ canvas.addEventListener('pointerdown', (e) => {
   const p = pickGround(e); if (!p) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
   trail.delete(e.pointerId); pushTrail(e);
-  if (G.mode === '2p') { beginHold(e.pointerId, sideOf(p.x, p.y), p.x, p.y); return; }
+  if (G.mode === '2p') { beginHold(e.pointerId, sideOf(p.x, p.y), p.x, p.y); const h = G.holds.get(e.pointerId); if (h) h.pale = e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey); return; }
   const now = performance.now();
-  if (now - lastFarTap.t < 380 && Math.hypot(e.clientX - lastFarTap.x, e.clientY - lastFarTap.y) < 60) { lastFarTap.t = 0; chargeOrder(0, p.x, p.y); return; }
+  if (now - lastFarTap.t < 380 && Math.hypot(e.clientX - lastFarTap.x, e.clientY - lastFarTap.y) < 60) { lastFarTap.t = 0; if (chargeOrder(0, p.x, p.y)) G.stats.dtap++; return; }
   lastFarTap = { t: now, x: e.clientX, y: e.clientY };
   // empty ground takes a seal; ground the enemy holds is where you lead your soldiers instead
   const why = placeWhy(0, p.x, p.y), enemyHeld = why && enemyBlock(0, p.x, p.y) !== '';
-  if (!why || !enemyHeld) { beginHold(e.pointerId, 0, p.x, p.y); return; }
-  beginCmd(0, p.x, p.y); cmdPointer.set(e.pointerId, 0);
+  if (!why || !enemyHeld) { beginHold(e.pointerId, 0, p.x, p.y); const h = G.holds.get(e.pointerId); if (h) h.pale = e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey); return; }
+  beginCmd(0, p.x, p.y); cmdPointer.set(e.pointerId, 0); G.stats.cmd++;
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!G || G.over) return;
@@ -1687,7 +1809,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (hold) moveHold(e.pointerId, p.x, p.y);
   if (cm) { const c = G.cmds[cmdPointer.get(e.pointerId)]; if (c) { c.x = p.x; c.y = p.y; } }
 });
-const release = (e) => { if (!G) return; pushTrail(e); endHold(e.pointerId, e.type === 'pointerup' && isFlick(e)); if (cmdPointer.has(e.pointerId)) { endCmd(cmdPointer.get(e.pointerId)); cmdPointer.delete(e.pointerId); } };
+const release = (e) => { if (!G) return; pushTrail(e); const h = G.holds.get(e.pointerId); endHold(e.pointerId, e.type === 'pointerup' && (isFlick(e) || (h && h.pale) || (e.pointerType === 'mouse' && e.shiftKey))); if (cmdPointer.has(e.pointerId)) { endCmd(cmdPointer.get(e.pointerId)); cmdPointer.delete(e.pointerId); } };
 canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -1720,7 +1842,8 @@ async function boot() {
   TREES = treeAtlas(); FAR = farRangeTex(); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
   buildTeamTextures();
   window.addEventListener('resize', fitCamera);
-  MAP = genMap(mapSeed); buildWorld(); fitCamera(); uploadTerritory();
+  if (Q.get('map')) { mapChoice = await loadMapChoice(Q.get('map')); if (!mapChoice) toast('map not found: ' + Q.get('map')); }
+  MAP = makeMap(); buildWorld(); fitCamera(); uploadTerritory();
   let last = performance.now();
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
@@ -1730,7 +1853,7 @@ async function boot() {
     drawFrame(dt);
     const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
     const b = camera.userData.base; if (b) { const tt = now / 1000; camera.position.set(b.x + Math.sin(tt * 0.11) * 1.0, b.y + Math.sin(tt * 0.17) * 0.35, b.z); camera.lookAt(camTarget); }
-    renderFrame();
+    renderFrame(); drawGuide(now);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
