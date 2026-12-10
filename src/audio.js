@@ -70,13 +70,30 @@ export const AU = {
       fetch(`./assets/voice/${k}-ko.wav`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.voices[k] = buf; }).catch(() => {});
     }
   },
+  // every voice clip is played at the same loudness: Gemini's clips range from -16 to -23 dB RMS
+  voiceGain(buf) {
+    const d = buf.getChannelData(0); let sq = 0, pk = 0;
+    for (let i = 0; i < d.length; i++) { const v = d[i]; sq += v * v; if (v > pk) pk = v; else if (-v > pk) pk = -v; }
+    const rms = Math.sqrt(sq / d.length) || 1e-4;
+    return Math.min(0.12 / rms, 0.95 / (pk || 1), 2.4); // -18 dB RMS, without clipping
+  },
+  // the music steps back while someone speaks
+  duck(sec) {
+    if (!this.ctx) return; const t = this.ctx.currentTime, g = this.music.gain;
+    g.cancelScheduledValues(t); g.setTargetAtTime(0.3, t, 0.08); g.setTargetAtTime(0.55, t + sec + 0.1, 0.35);
+  },
+  speak(buf, gain, wet) {
+    if (!buf || !this.ctx || !this.on) return;
+    const t = this.ctx.currentTime + 0.03, s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    s.buffer = buf; g.gain.value = gain * (buf.lv || (buf.lv = this.voiceGain(buf)));
+    s.connect(g); g.connect(this.sfx); if (wet) { const v = this.ctx.createGain(); v.gain.value = wet; g.connect(v).connect(this.verb); }
+    s.start(t); this.duck(buf.duration);
+  },
   sayAt: {},
   say(k, gap) {
     const b = this.voices[k]; if (!b || !this.ctx || this.voice === false) return; // the voice lines are Korean
     const now = this.ctx.currentTime; if (gap && now - (this.sayAt[k] || -99) < gap) return; this.sayAt[k] = now;
-    const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = b; g.gain.value = 0.85;
-    s.connect(g); g.connect(this.sfx); const v = this.ctx.createGain(); v.gain.value = 0.15; g.connect(v).connect(this.verb);
-    s.start(now + 0.03);
+    this.speak(b, 0.85, 0.15);
   },
   // Karplus-Strong gayageum strings, one buffer per pentatonic note
   buildStrings() {
