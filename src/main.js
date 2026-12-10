@@ -479,6 +479,7 @@ function newGame(mode, keepMap) {
   G.ai.forEach((a, tm) => { const q = Q.get('ai' + tm); a.sty = STYLES[q] || (tm === 1 && mode === 'ai' && !AUTOPLAY ? STYLES[keys[(Math.random() * keys.length) | 0]] : STYLES.balanced); a.styKey = Object.keys(STYLES).find((k) => STYLES[k] === a.sty); });
   if (mode === 'ai' && !AUTOPLAY) setTimeout(() => toast(`상대는 ${G.ai[1].sty.name}으로 둡니다`), 900);
   setTimeout(() => AU.say('battle-start'), 300);
+  AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
   hide('menu'); hide('over');
   AU.climax = false; AU.countdown = false;
@@ -718,7 +719,7 @@ function tick16(step) {
       b.queue--; G.sides[b.team].pending--;
       if (b.anchors) splash(x, y, TEAMS[b.team].col, 2, 1.5, 0.7);
     }
-    if (G.budget.pop-- > 0) AU.pop(b.team, panOf(b.x));
+    AU.spawn(b.team, panOf(b.x));
   }
 }
 
@@ -997,7 +998,7 @@ function update(dt) {
   }
   if (kos.length) {
     const gone = new Set(kos);
-    for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); if (G.budget.fade-- > 0) AU.fade(s.team, panOf(s.x)); }
+    for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); AU.die(s.team, panOf(s.x)); }
     G.soldiers = G.soldiers.filter((s) => !gone.has(s)); G.kos += gone.size;
   }
   G.fightRate += (fights - G.fightRate) * Math.min(1, dt * 1.2);
