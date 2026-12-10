@@ -46,6 +46,7 @@ const KO = {
   "sente.lost": "지난 판에 진 {team}이 선을 잡습니다.",
   "sente.test": "{team}이 선입니다.",
   "sente.komi": "{other}은 덤 {komi}집을 받습니다.",
+  "map.cloud-peaks": "운해",
   charge: '{n}명 돌격', atari: '단수! {n}명이 둘러싸였습니다', captured: '{team}이 {n}명을 통째로 잡았습니다',
   minLeft: '{m}분 남았습니다', sec30: '30초 남았습니다',
   'opp.draw': '비겼구려. 한 판 더 두세.', 'opp.next': '다음 상대: {name} ({role})', 'opp.play': '{name}에게 도전',
