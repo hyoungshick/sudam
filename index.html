@@ -5,7 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>수담 SUDAM | HERSOFT</title>
 <meta name="claude:search" content="SUDAM (수담), a real-time Go strategy game painted in East Asian ink wash. Stamp seals anywhere on empty ground to raise tiny soldiers, draw lines to set formations, enclose ground so a golden sweep line dyes it into territory, capture surrounded groups as prisoners, and wear down the enemy king. Includes an illustrated rulebook, eight scenarios and five computer levels. Gayageum, daegeum and janggu music follows the beat.">
-<link rel="icon" href="data:,">
+<link rel="icon" href="./assets/icon/icon-192.png">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./assets/icon/icon-192.png">
+<meta name="theme-color" content="#201f23">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="./vendor/fonts.css">
 <link rel="stylesheet" href="./vendor/fonts-ink.css">
 <style>
@@ -44,6 +48,18 @@
   :lang(ja) svg .tb, :lang(zh) svg .tb { font-size: 10.5px; }
   :lang(ja) table.tally tr.sum td, :lang(zh) table.tally tr.sum td { font-size: 16px; }
   :lang(en) svg .tb { font-size: 14px; }
+  /* one scale for the whole interface: phones stay at 1, tablets and desktops grow (set from main.js) */
+  .screen, #hud { zoom: var(--ui, 1); }
+  /* scrollbars drawn as a scroll rod: a thin rail and a lacquered roller with brass ends */
+  .sheet, .page, .pages, .book, #oppAbout { scrollbar-width: thin; scrollbar-color: #6b5644 rgba(107,86,68,0.12); }
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track { background: linear-gradient(90deg, transparent 5px, rgba(107,86,68,0.22) 5px, rgba(107,86,68,0.22) 7px, transparent 7px); margin: 8px 0; }
+  ::-webkit-scrollbar-thumb { border-radius: 6px; border: 2px solid transparent; background-clip: padding-box;
+    background-image: linear-gradient(#b8892f, #b8892f), linear-gradient(90deg, #4a3828, #8a6b4c 45%, #5a4634);
+    background-size: 100% 4px, 100% 100%; background-repeat: no-repeat; background-position: top, center; box-shadow: inset 0 -4px 0 #b8892f; }
+  ::-webkit-scrollbar-thumb:hover { background-image: linear-gradient(#cfa24a, #cfa24a), linear-gradient(90deg, #5a4634, #9c7a57 45%, #6b5644); }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  .sheet { overscroll-behavior: contain; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
   /* ---------- shared pieces */
@@ -191,6 +207,8 @@
   .ibtn.muted svg .wave { display: none; }
   .ibtn.muted svg .mute { display: inline; }
   .ibtn svg .mute { display: none; }
+  #guideCv { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+  #guideText { position: absolute; left: 50%; bottom: max(52px, calc(env(safe-area-inset-bottom) + 50px)); transform: translateX(-50%); max-width: min(560px, 86vw); background: rgba(247,241,228,0.94); border-left: 3px solid var(--seal); padding: 7px 12px; font-size: 13px; line-height: 1.45; box-shadow: var(--sh); border-radius: 3px; display: none; word-break: keep-all; }
   #toast { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgba(32,31,35,0.82); color: var(--paper2); font-size: 12px; font-weight: 700;
     padding: 7px 14px; border-radius: 4px; opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
   #holdLabel { position: absolute; transform: translate(-50%, -110%); font-size: 30px; color: var(--ink); text-shadow: 0 0 6px var(--paper), 0 0 2px var(--paper); display: none; }
@@ -230,6 +248,7 @@
 <div id="vignette"></div>
 
 <!-- ======================= in-game HUD -->
+<canvas id="guideCv"></canvas>
 <div id="hud">
   <div class="side" id="sideL">
     <span data-t="k000" class="tname brush" id="nameL">홍군</span><span data-t="k001" class="score brush" id="scoreL">0<small>집</small></span>
@@ -249,6 +268,7 @@
   </div>
   <div id="holdLabel" class="brush"></div>
   <div class="hp" id="hpOver0"><i></i></div><div class="hp" id="hpOver1"><i></i></div>
+  <div id="guideText"></div>
   <div id="toast"></div>
 </div>
 
@@ -258,13 +278,13 @@
     <div class="logo"><h1 data-t="k006" class="brush">수담</h1><div class="seal stones" aria-hidden="true"><svg viewBox="0 0 34 34" width="30" height="30"><circle cx="13.5" cy="14" r="7.2" fill="#f7f1e4"/><circle cx="21" cy="21.5" r="6.4" fill="none" stroke="#f7f1e4" stroke-width="2.2"/></svg></div></div>
     <div data-t="k008" class="tagline">실시간 바둑 · REAL-TIME GO</div>
     <nav class="mlist">
-      <button class="mbtn primary" id="mPlay"><b data-t="k009">혼자서</b><small data-t="k010" id="mPlaySub">여섯 상대와 겨루기</small></button>
-      <button class="mbtn" id="mScen"><b data-t="k011">시나리오</b><small data-t="k012" id="mScenSub">상황을 풀며 익히기</small></button>
+      <button class="mbtn primary" id="mScen"><b data-t="k011">익히기</b><small data-t="k012" id="mScenSub">한 동작씩 배우기</small></button>
+      <button class="mbtn" id="mPlay"><b data-t="k009">혼자서</b><small data-t="k010" id="mPlaySub">여섯 상대와 겨루기</small></button>
       <button data-t="k013" class="mbtn" id="m2P"><b>둘이서</b><small>한 기기로 마주 앉아</small></button>
       <button data-t="k014" class="mbtn" id="mRules"><b>규칙</b><small>그림으로 보는 규칙서</small></button>
     </nav>
     <div class="langs" id="langs"></div>
-    <div class="tfoot" id="tfoot">© HERSOFT</div>
+    <div class="tfoot" id="tfoot">© HERSOFT · <span id="ver"></span></div>
   </div>
 </div>
 
@@ -295,7 +315,7 @@
 <div class="screen hidden scrim" id="scen">
   <div class="panel sheet" style="width:min(760px,100%)">
     <button data-ta="a08" class="x" data-back aria-label="닫기">×</button>
-    <div class="sheet-head"><div><div data-t="k026" class="eyebrow">시나리오</div><h2 data-t="k027" class="sheet-title brush">상황을 풀며 익히기</h2></div><div class="eyebrow" id="scenStars" style="margin-left:auto"></div></div>
+    <div class="sheet-head"><div><div data-t="k026" class="eyebrow">익히기</div><h2 data-t="k027" class="sheet-title brush">한 동작씩 배우기</h2></div><div class="eyebrow" id="scenStars" style="margin-left:auto"></div></div>
     <div class="cards" id="scenCards"></div>
   </div>
 </div>
@@ -346,7 +366,7 @@
         </svg>
         <div><div data-t="k048" class="eyebrow">02 · 낙관 찍기</div><h3 data-t="k049">꾹 눌러 내고, 떼는 법으로 명한다</h3>
           <p data-t="k050" class="lead">빈 땅을 꾹 누르면 낙관이 찍히고, 누르는 동안 박자에 맞춰 병사가 늘어납니다. 손을 어떻게 떼느냐에 따라 병사들이 할 일이 정해집니다.</p>
-          <ul><li data-t="k051"><b>진한 낙관</b>: 손가락을 멈춘 채 떼면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다.</li><li data-t="k052"><b>옅은 낙관</b>: 튕기듯 떼면 병사들이 분대를 이뤄 스스로 판단합니다. 왕 돌격, 상대 무리 포위, 상대 집 허물기, 내 왕 수비 가운데 가장 나은 것을 골라 무리 지어 움직입니다.</li><li data-t="k053">병사 한 명에 <b>기(氣) 1</b>이 들고 강 건너편은 1.5배입니다. 상대의 집, 상대 병사 바로 옆, 상대 왕 근처에는 찍을 수 없습니다.</li></ul></div>
+          <ul><li data-t="k051"><b>진한 낙관</b>: 손가락을 멈춘 채 떼면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다.</li><li data-t="k052"><b>옅은 낙관</b>: 튕기듯 떼면 병사들이 분대를 이뤄 스스로 판단합니다. 왕 돌격, 상대 무리 포위, 상대 집 허물기, 내 왕 수비 가운데 가장 나은 것을 골라 무리 지어 움직입니다.</li><li data-t="k053">병사 한 명에 <b>기(氣) 1</b>이 들고 강 건너편은 1.5배입니다. 상대의 집, 상대 병사 바로 옆, 상대 왕 근처에는 찍을 수 없습니다.</li><li data-t="k169">PC에서는 마우스 <b>오른쪽 단추</b>로 찍거나 <b>Shift</b>를 누른 채 떼어도 옅은 낙관이 됩니다.</li></ul></div>
       </section>
 
       <section class="page">
@@ -375,7 +395,7 @@
         </svg>
         <div><div data-t="k063" class="eyebrow">04 · 지휘와 돌격</div><h3 data-t="k064">모이게 하고, 달려들게 하고</h3>
           <p data-t="k065" class="lead">상대가 차지한 땅을 누르고 있으면 손가락 둘레의 내 병사들이 그곳으로 모입니다. 손을 떼면 그 자리를 지킵니다.</p>
-          <ul><li data-t="k066">너무 멀리 있는 병사는 따라오지 않습니다.</li><li data-t="k067">같은 곳을 <b>두 번 두드리면</b> 근처 병사들이 상대 왕을 향해 <b>돌격</b>합니다.</li></ul></div>
+          <ul><li data-t="k066">너무 멀리 있는 병사는 따라오지 않습니다.</li><li data-t="k067">같은 곳을 <b>두 번 두드리면</b> 근처 병사들이 분대를 이뤄 여러 방향에서 상대 왕을 에워싸며 <b>돌격</b>합니다.</li></ul></div>
       </section>
 
       <section class="page">
@@ -390,7 +410,7 @@
         </svg>
         <div><div data-t="k070" class="eyebrow">05 · 집과 금빛 선</div><h3 data-t="k071">둘러싸면 물들고, 금빛 선이 확정한다</h3>
           <p data-t="k072" class="lead">병사 둘레는 내 세력이 되고, 내 병사와 강, 판 가장자리로만 둘러싸인 빈 땅은 내 집이 됩니다.</p>
-          <ul><li data-t="k073">두 마디마다 <b>금빛 선</b>이 판을 가로지르며 집을 확정합니다. 안료가 종이에 스며들 듯 물듭니다.</li><li data-t="k074">지키는 병사가 떠난 집은 선이 몇 번 지나가면 사라집니다.</li><li data-t="k075">넓은 집에는 깃발이 꽂히고, 집이 넓을수록 기가 빨리 찹니다.</li></ul></div>
+          <ul><li data-t="k073">두 마디(약 5초)마다 <b>금빛 선</b>이 판을 가로지르며 집을 확정합니다. 안료가 종이에 스며들 듯 물듭니다.</li><li data-t="k074">지키는 병사가 떠난 집은 선이 몇 번 지나가면 사라집니다.</li><li data-t="k075">넓은 집에는 깃발이 꽂히고, 집이 넓을수록 기가 빨리 찹니다.</li></ul></div>
       </section>
 
       <section class="page">
@@ -417,20 +437,18 @@
           <text data-t="k084" class="t" x="160" y="76">6방향 포위</text><text data-t="k085" class="t" x="160" y="90">빨리 닳음</text>
         </svg>
         <div><div data-t="k086" class="eyebrow">07 · 왕</div><h3 data-t="k087">여러 방향에서 둘러싸라</h3>
-          <p data-t="k088" class="lead">상대 병사가 왕 둘레에서 지키는 병사보다 많으면 왕의 기력이 닳습니다. 왕 둘레의 고리 여덟 칸 중 적이 들어온 칸이 물듭니다.</p>
-          <ul><li data-t="k089">네 방향 이상이면 더 빨리, 여섯 방향 이상이면 훨씬 빨리 닳습니다.</li><li data-t="k090">한두 방향에서만 붙으면 거의 닳지 않습니다.</li><li data-t="k091">왕은 스스로 적을 피해 움직이고, 기력은 저절로 차지 않습니다.</li></ul></div>
+          <p data-t="k088" class="lead">상대 병사가 왕 둘레에서 지키는 병사보다 많고, 왕의 <b>활로</b>가 막히면 기력이 닳습니다. 왕도 바둑돌처럼 여덟 방향의 활로를 가지며, 적이 들어온 칸이 물듭니다.</p>
+          <ul><li data-t="k089">네 방향 이상 막히면 닳기 시작하고, 여섯 방향이면 빨리, 여덟 방향을 모두 에워싸면(<b>단수</b>) 가장 빨리 닳습니다. 강과 판 가장자리도 막힌 방향입니다.</li><li data-t="k090"><b>집이 성벽입니다</b>: 왕 둘레의 내 집 안에 들어온 적은 절반의 힘밖에 쓰지 못합니다.</li><li data-t="k091">왕은 스스로 적을 피해 움직이고, 기력은 저절로 차지 않습니다.</li></ul></div>
       </section>
 
       <section class="page">
-        <svg data-ta="a18" viewBox="0 0 240 160" role="img" aria-label="지형 다섯 가지"><rect class="pap" width="240" height="160" rx="4"/>
-          <g transform="translate(30 50)"><path d="M-18 20 L0 -16 L18 20 Z" fill="#9a9a94" stroke="#201f23"/><text data-t="k092" class="t" x="-6" y="38">산</text></g>
-          <g transform="translate(84 50)"><g stroke="#201f23" fill="#5e6b5f"><path d="M-10 20 v-8"/><path d="M-18 12 L-10 -14 L-2 12 Z"/><path d="M8 20 v-6"/><path d="M0 14 L8 -8 L16 14 Z"/></g><text data-t="k093" class="t" x="-6" y="38">숲</text></g>
-          <g transform="translate(138 50)"><rect x="-20" y="-8" width="40" height="26" fill="#8ea3ad" opacity=".5"/><circle cx="-10" cy="4" r="4" fill="#77736b"/><circle cx="2" cy="8" r="4" fill="#77736b"/><circle cx="13" cy="2" r="4" fill="#77736b"/><text data-t="k094" class="t" x="-10" y="38">여울</text></g>
-          <g transform="translate(192 50)"><g fill="#201f23" opacity=".6"><circle cx="-12" cy="0" r="1.6"/><circle cx="-4" cy="8" r="1.6"/><circle cx="6" cy="-4" r="1.6"/><circle cx="12" cy="10" r="1.6"/><circle cx="0" cy="-10" r="1.6"/><circle cx="-14" cy="14" r="1.6"/></g><text data-t="k095" class="t" x="-10" y="38">돌밭</text></g>
-          <g transform="translate(120 122)"><rect x="-40" y="-6" width="80" height="12" fill="#8ea3ad" opacity=".5"/><path d="M-28 4 Q0 -12 28 4" stroke="#6b5644" stroke-width="5" fill="none"/><text data-t="k096" class="t" x="-8" y="24">다리</text></g>
+        <svg viewBox="0 0 240 160" role="img" data-ta="a18" aria-label="땅의 지형 세 가지"><rect class="pap" width="240" height="160" rx="4"/>
+          <g transform="translate(48 78)"><path d="M-26 28 L0 -24 L26 28 Z" fill="#9a9a94" stroke="#201f23"/><path d="M-8 -8 L0 -24 L8 -8" fill="none" stroke="#201f23" stroke-width="1.5" opacity=".5"/><text data-t="k092" class="t" x="-6" y="48">산</text></g>
+          <g transform="translate(120 78)"><g stroke="#201f23" fill="#5e6b5f"><path d="M-12 28 v-10"/><path d="M-22 18 L-12 -16 L-2 18 Z"/><path d="M10 28 v-8"/><path d="M0 20 L10 -10 L20 20 Z"/></g><text data-t="k093" class="t" x="-6" y="48">숲</text></g>
+          <g transform="translate(192 78)"><g fill="#201f23" opacity=".6"><circle cx="-14" cy="0" r="2"/><circle cx="-4" cy="10" r="2"/><circle cx="8" cy="-6" r="2"/><circle cx="14" cy="12" r="2"/><circle cx="0" cy="-14" r="2"/><circle cx="-16" cy="18" r="2"/><circle cx="6" cy="22" r="2"/></g><text data-t="k095" class="t" x="-10" y="48">돌밭</text></g>
         </svg>
         <div><div data-t="k097" class="eyebrow">08 · 지형</div><h3 data-t="k098">땅의 생김새를 읽어라</h3>
-          <ul><li data-t="k099"><b>산</b>: 지나갈 수 있지만 느립니다. 높은 곳에 선 쪽이 싸움에 유리합니다. 낙관은 찍을 수 없습니다.</li><li data-t="k100"><b>숲</b>: 조금 느리고, 숲에서 싸우는 쪽이 덜 쓰러집니다.</li><li data-t="k101"><b>여울</b>: 강을 걸어서 건너는 곳입니다. 느리고 싸움에 불리합니다.</li><li data-t="k102"><b>돌밭</b>: 걸을 수 있지만 낙관을 찍을 수 없습니다.</li><li data-t="k103"><b>강</b>은 걸어서 건널 수 없습니다. 다리와 여울은 다음 쪽에서 설명합니다.</li></ul></div>
+          <ul><li data-t="k099"><b>산</b>: 지나갈 수 있지만 느립니다. 높은 곳에 선 쪽이 싸움에 유리합니다. 낙관은 찍을 수 없습니다.</li><li data-t="k100"><b>숲</b>: 조금 느리고, 숲에서 싸우는 쪽이 덜 쓰러집니다.</li><li data-t="k102"><b>돌밭</b>: 걸을 수 있지만 낙관을 찍을 수 없습니다.</li><li data-t="k103"><b>강</b>은 다리와 여울로만 건넙니다. 다음 쪽에서 설명합니다.</li></ul></div>
       </section>
 
       <section class="page">

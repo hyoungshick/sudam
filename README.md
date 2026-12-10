@@ -10,7 +10,7 @@ A real-time territory strategy game by HERSOFT. Engrave barracks with your finge
 
     npx serve . -l 8080
 
-Debug options: `?opp0=hunjang&opp1=guksu` puts rivals on either side, `?nosq1` turns squads off for one side, `?notitle` skips the HERSOFT ident, `?autoplay` lets two computer players fight, `?speed=4` runs the simulation faster, `?seed=4242` fixes the map, `?ai0=builder&ai1=raider` sets computer styles (balanced, builder, raider), `?lv0=5&lv1=3` sets computer levels (1 to 5), `?lowfx` turns off the ink post-process.
+Debug options: `?map=draft` plays the editor's draft and `?map=river-bend` a map from maps/, `?sweep=48` changes the golden-line period, `?nosw` skips the service worker, `?opp0=hunjang&opp1=guksu` puts rivals on either side, `?nosq1` turns squads off for one side, `?notitle` skips the HERSOFT ident, `?autoplay` lets two computer players fight, `?speed=4` runs the simulation faster, `?seed=4242` fixes the map, `?ai0=builder&ai1=raider` sets computer styles (balanced, builder, raider), `?lv0=5&lv1=3` sets computer levels (1 to 5), `?lowfx` turns off the ink post-process.
 
 The title screen offers Solo (six ink-portrait rivals, each a computer level plus a thinking time and a temperament, unlocked one after another), eight scenarios that teach one idea each, a two-player mode on one device, and an illustrated eleven-page rulebook. The interface is in Korean, English, Japanese and Chinese (`?lang=en`, or the buttons on the title screen; the device language is used first). Progress and settings are kept in localStorage (`sudam.opp`, `sudam.scen`, `sudam.colors2`, `sudam.lang`, `sudam.hints`).
 
@@ -26,6 +26,8 @@ Controls: press and hold to raise soldiers; lift a still finger for a dark seal 
     src/opponents.js  the six rivals and their ink-wash portraits
     src/squads.js     pale-seal squads: objective scoring, shared path fields, formation and encirclement
     src/i18n.js       language switch; translations in src/lang/{en,ja,zh}.js
+    editor.html       internal map editor (not linked from the game); maps/ holds saved maps
+    sw.js, manifest.webmanifest   offline play and install as an app
     vendor/           three.js r160, fonts (Nanum Brush Script, Gowun Batang, Black Han Sans), offline
     assets/           concept art, textures, music, voice (added by pull request)
     docs/             design and briefs

@@ -1,0 +1,16 @@
+{
+  "name": "수담 SUDAM · Real-time Go",
+  "short_name": "수담",
+  "description": "A real-time Go strategy game painted in ink wash, by HERSOFT.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#efe7d6",
+  "theme_color": "#201f23",
+  "icons": [
+    { "src": "assets/icon/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "assets/icon/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "assets/icon/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
