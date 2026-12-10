@@ -11,6 +11,11 @@ const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
 // PC or touch: the last input decides; before any input, a coarse pointer means touch
 let lastPointer = null;
 addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; document.body.classList.toggle('pc', e.pointerType === 'mouse'); if (!AU.ctx && !Q.has('autoplay')) { AU.init(); AU.startMusic(); AU.setMenu(!G || !!G.over); } }, true); // the first touch anywhere starts the sound
+// choosing on the menus sounds like a go stone set on the board: firm for the big menu choices and confirmations, lighter for the rest
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b || b.disabled || (G && !G.over && curScreen === null)) return;
+  AU.init(); AU.stone(b.classList.contains('mbtn') || b.classList.contains('ocard') || (b.classList.contains('btn') && !b.classList.contains('ghost')));
+}, true);
 const isPC = () => (lastPointer ? lastPointer === 'mouse' : !matchMedia('(pointer: coarse)').matches);
 // scenario text, with a PC wording where the step explains a control
 const sn = (sc, f) => (isPC() && sc[f + '_pc'] !== undefined ? tx(`sc.${sc.id}.${f}.pc`, sc[f + '_pc']) : tx(`sc.${sc.id}.${f}`, sc[f]));
@@ -400,7 +405,13 @@ function buildWorld() {
   }
   // stepping stones across the ford
   const stoneM = toonM(0x77736b);
-  for (let i = 0; i < 9; i++) { const y = MAP.ford + (i % 3 - 1) * 16, x = riverX(MAP, y) - CFG.riverHalf + 6 + Math.floor(i / 3) * 18 + (i % 2) * 4; const st = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.5, 7), stoneM); st.position.set(toX(x), -0.55, toZ(y)); st.rotation.y = i; group.add(st); }
+  // stepping stones across the whole width of the ford, a few rows deep, so the crossing reads at a glance
+  const fr = mulberry32(31);
+  const fordM = toonM(0xa29d92);
+  for (let row = -1; row <= 1; row++) for (let k = 0; k < 5; k++) {
+    const y = MAP.ford + row * 14 + (fr() - 0.5) * 5, x = riverX(MAP, y) - CFG.riverHalf + 1 + k * 13 + (fr() - 0.5) * 5, s = 0.5 + fr() * 0.35;
+    const st = new THREE.Mesh(new THREE.CylinderGeometry(0.9 * s, 1.1 * s, 0.4, 7), fordM); st.position.set(toX(x), -0.42, toZ(y)); st.rotation.y = fr() * 6; group.add(st);
+  }
 
   // ink trees: dense in forests, scattered on mountain flanks and along the rim
   const rnd = mulberry32(MAP.seed + 99), spots = [];

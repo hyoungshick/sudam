@@ -354,6 +354,17 @@ export const AU = {
     g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.001, t + dec); o.connect(g); g.connect(this.music); g.connect(this.verb); o.start(t); o.stop(t + dec + 0.02);
     if (noiseA) { const n = ctx.createBufferSource(); n.buffer = this.noise; const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = nf; f.Q.value = 0.8; const ng = ctx.createGain(); ng.gain.setValueAtTime(noiseA, t); ng.gain.exponentialRampToValueAtTime(0.0005, t + 0.06); n.connect(f).connect(ng).connect(this.music); n.start(t, Math.random()); n.stop(t + 0.08); }
   },
+  // a go stone set down on a wooden board: a hard click of stone on wood, then the board's short hollow ring.
+  // 'firm' is a decisive move (opening a screen), otherwise a lighter touch; pitch varies a little each time
+  stone(firm) {
+    if (!this.ok()) return; const ctx = this.ctx, t = this.now(), v = 0.94 + Math.random() * 0.12, a = firm ? 1 : 0.65;
+    const n = ctx.createBufferSource(); n.buffer = this.noise; const hp = ctx.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 3400 * v; hp.Q.value = 1.1;
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.32 * a, t); ng.gain.exponentialRampToValueAtTime(0.0005, t + 0.018); n.connect(hp).connect(ng).connect(this.sfx); n.start(t, Math.random()); n.stop(t + 0.03);
+    for (const [f, d, g] of [[1180, 0.05, 0.12], [620, 0.09, 0.1], [212, 0.14, 0.14]]) {
+      const o = ctx.createOscillator(), og = ctx.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f * v * 1.04, t); o.frequency.exponentialRampToValueAtTime(f * v, t + 0.02);
+      og.gain.setValueAtTime(g * a, t); og.gain.exponentialRampToValueAtTime(0.0004, t + d * (firm ? 1.3 : 1)); o.connect(og); og.connect(this.sfx); og.connect(this.verb); o.start(t); o.stop(t + d * 1.4 + 0.02);
+    }
+  },
   deong(t, a) { this.drum(t, 110, 62, 0.42, a, a * 0.5, 900); },
   kung(t, a) { this.drum(t, 80, 48, 0.55, a, 0, 0); },
   deok(t, a) { this.drum(t, 900, 700, 0.04, a * 0.6, a * 1.4, 3200); },
