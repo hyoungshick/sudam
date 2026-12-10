@@ -112,7 +112,7 @@ export default {
     tn0: '青陣', tn1: '紅陣', tn2: '黄陣', tn3: '緑陣', tn4: '紫陣', tn5: '茶陣',
     pig0: '藍', pig1: '朱', pig2: '松花色', pig3: '青緑', pig4: '紫', pig5: '代赭', pig6: '臙脂', pig7: '空色',
     lv1: '入門', lv2: '初級', lv3: '中級', lv4: '上級', lv5: '名人', lv6: '神',
-    'scp.terr': '地 {a} / {b}', 'scp.pri': 'アゲハマ {a} / {b}', 'scp.moves': "残り {n} 手", 'scp.alive': '生き残った兵 {n} / {b}', 'scp.hp': '王の気力 {n}、最後まで守る', 'scp.ehp': '相手の王の気力 {n}、50以下へ', 'scp.score': '点数 {a} 対 {b}',
+    'scp.terr': '地 {a} / {b}', 'scp.pri': 'アゲハマ {a} / {b}', 'scp.left': "残りの敵 {n}", 'scp.moves': "残り {n} 手", 'scp.alive': '生き残った兵 {n} / {b}', 'scp.hp': '王の気力 {n}、最後まで守る', 'scp.ehp': '相手の王の気力 {n}、50以下へ', 'scp.score': '点数 {a} 対 {b}',
     'sq.king': '王へ突撃', 'sq.hunt': '包囲', 'sq.raid': '切り崩し', 'sq.defend': '王を守る', 'sq.join': '合流', 'sq.rally': '集結', 'sc.first-seal.tag': '基本', 'sc.first-seal.starRule': '30秒以内で★★★、50秒以内で★★', 'sc.line.tag': '基本', 'sc.line.starRule': '35秒以内で★★★、55秒以内で★★', 'sc.atari.tag': '取る', 'sc.atari.starRule': '15秒以内で★★★、28秒以内で★★', 'sc.two-eyes.tag': '生きる', 'sc.two-eyes.starRule': '16人以上で★★★、13人以上で★★', 'sc.guard-king.tag': '守り', 'sc.guard-king.starRule': '王の気力70以上で★★★、40以上で★★', 'sc.castle.tag': '攻め', 'sc.castle.starRule': '70秒以内で★★★、95秒以内で★★',
 
     'sc.tip': "コツ：{tip}",
@@ -189,7 +189,7 @@ export default {
     'sc.atari.title': "アタリ",
     'sc.atari.tag': "取る",
     'sc.atari.brief': "自分の土地に入ってきた敵の一団を兵が囲みましたが、一方が開いています。四方をふさがれた一団は少しの後まるごと取られてアゲハマになります。開いた側を線でふさぎましょう。",
-    'sc.atari.goal': "敵兵18人をアゲハマに",
+    'sc.atari.goal': "入ってきた敵の二群をどちらも取る",
     'sc.atari.starRule': "20秒以内で★★★、35秒以内で★★",
     'sc.atari.g1': "開いた側を、点線のように短く引いてふさいでください",
     'sc.atari.g2': "四方がふさがりました。少しの後まるごと取れます",

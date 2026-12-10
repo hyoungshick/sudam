@@ -113,7 +113,7 @@ export default {
     tn0: 'Blue', tn1: 'Red', tn2: 'Yellow', tn3: 'Green', tn4: 'Purple', tn5: 'Brown',
     pig0: 'Indigo', pig1: 'Vermilion', pig2: 'Pine yellow', pig3: 'Jade', pig4: 'Purple', pig5: 'Ochre', pig6: 'Rouge', pig7: 'Sky',
     lv1: 'Novice', lv2: 'Beginner', lv3: 'Intermediate', lv4: 'Advanced', lv5: 'Master', lv6: 'Divine',
-    'scp.terr': 'Territory {a} / {b}', 'scp.pri': 'Prisoners {a} / {b}', 'scp.moves': "Moves left {n}", 'scp.alive': 'Still standing {n} / {b}', 'scp.hp': 'King {n}, hold to the end', 'scp.ehp': 'Enemy king {n}, down to 50', 'scp.score': 'Score {a} to {b}',
+    'scp.terr': 'Territory {a} / {b}', 'scp.pri': 'Prisoners {a} / {b}', 'scp.left': "Enemies left {n}", 'scp.moves': "Moves left {n}", 'scp.alive': 'Still standing {n} / {b}', 'scp.hp': 'King {n}, hold to the end', 'scp.ehp': 'Enemy king {n}, down to 50', 'scp.score': 'Score {a} to {b}',
     'sq.king': 'Storm', 'sq.hunt': 'Net', 'sq.raid': 'Raid', 'sq.defend': 'Defend', 'sq.join': 'Join', 'sq.rally': 'Rally', 'sc.first-seal.tag': 'Basics', 'sc.first-seal.starRule': '★★★ within 30 s, ★★ within 50 s', 'sc.line.tag': 'Basics', 'sc.line.starRule': '★★★ within 35 s, ★★ within 55 s', 'sc.atari.tag': 'Capture', 'sc.atari.starRule': '★★★ within 15 s, ★★ within 28 s', 'sc.two-eyes.tag': 'Survive', 'sc.two-eyes.starRule': '★★★ with 16 or more, ★★ with 13 or more', 'sc.guard-king.tag': 'Defence', 'sc.guard-king.starRule': '★★★ with 70 or more strength, ★★ with 40 or more', 'sc.castle.tag': 'Attack', 'sc.castle.starRule': '★★★ within 70 s, ★★ within 95 s',
 
     'sc.tip': "Tip: {tip}",
@@ -190,7 +190,7 @@ export default {
     'sc.atari.title': "Atari",
     'sc.atari.tag': "Capture",
     'sc.atari.brief': "Your soldiers surround an enemy band that crossed into our land, but one side is open. A group blocked on every side is captured whole after a moment and becomes prisoners. Close the open side with a wall.",
-    'sc.atari.goal': "Take 18 prisoners",
+    'sc.atari.goal': "Take both bands that came in",
     'sc.atari.starRule': "★★★ within 20 s, ★★ within 35 s",
     'sc.atari.g1': "Draw a short wall across the open side, along the dotted line",
     'sc.atari.g2': "Every side is blocked. In a moment the group is taken whole",

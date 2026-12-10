@@ -112,7 +112,7 @@ export default {
     tn0: '蓝方', tn1: '红方', tn2: '黄方', tn3: '绿方', tn4: '紫方', tn5: '棕方',
     pig0: '靛青', pig1: '朱红', pig2: '松花黄', pig3: '青绿', pig4: '紫', pig5: '赭石', pig6: '胭脂', pig7: '天蓝',
     lv1: '入门', lv2: '初级', lv3: '中级', lv4: '高级', lv5: '高手', lv6: '神',
-    'scp.terr': '地 {a} / {b}', 'scp.pri': '提子 {a} / {b}', 'scp.moves': "剩余 {n} 手", 'scp.alive': '存活士兵 {n} / {b}', 'scp.hp': '王的气力 {n}，守到最后', 'scp.ehp': '对方王的气力 {n}，降到50以下', 'scp.score': '得分 {a} 比 {b}',
+    'scp.terr': '地 {a} / {b}', 'scp.pri': '提子 {a} / {b}', 'scp.left': "剩余敌兵 {n}", 'scp.moves': "剩余 {n} 手", 'scp.alive': '存活士兵 {n} / {b}', 'scp.hp': '王的气力 {n}，守到最后', 'scp.ehp': '对方王的气力 {n}，降到50以下', 'scp.score': '得分 {a} 比 {b}',
     'sq.king': '冲王', 'sq.hunt': '包围', 'sq.raid': '破地', 'sq.defend': '护王', 'sq.join': '会合', 'sq.rally': '集结', 'sc.first-seal.tag': '基础', 'sc.first-seal.starRule': '30秒内★★★，50秒内★★', 'sc.line.tag': '基础', 'sc.line.starRule': '35秒内★★★，55秒内★★', 'sc.atari.tag': '吃子', 'sc.atari.starRule': '15秒内★★★，28秒内★★', 'sc.two-eyes.tag': '做活', 'sc.two-eyes.starRule': '16人以上★★★，13人以上★★', 'sc.guard-king.tag': '防守', 'sc.guard-king.starRule': '王的气力70以上★★★，40以上★★', 'sc.castle.tag': '进攻', 'sc.castle.starRule': '70秒内★★★，95秒内★★',
 
     'sc.tip': "要领：{tip}",
@@ -189,7 +189,7 @@ export default {
     'sc.atari.title': "叫吃",
     'sc.atari.tag': "吃子",
     'sc.atari.brief': "己方士兵包围了闯入我方土地的一群敌兵，但有一侧开着。四面被堵的棋块片刻后会被整块提走，成为提子。用线封住开口。",
-    'sc.atari.goal': "提取18名敌兵",
+    'sc.atari.goal': "把闯进来的两群敌兵都吃掉",
     'sc.atari.starRule': "20秒内★★★，35秒内★★",
     'sc.atari.g1': "沿着虚线，在开着的一侧画一道短线封住",
     'sc.atari.g2': "四面都堵住了，片刻后整块提走",

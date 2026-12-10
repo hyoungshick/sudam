@@ -1823,8 +1823,10 @@ function drawFrame(dt) {
     waveCloth(km.userData.cloth, t + sd.team, 1);
     const ru = k.ring.material.uniforms; k.ring.position.set(toX(k.x), gy + 0.25, toZ(k.y)); ru.mask.value = k.mask; ru.pulse.value = (k.blocked || 0) >= 6 ? 0.6 * (0.5 + 0.5 * Math.sin(t * 12)) : 0;
     // HP bar above the king
-    const el = $('hpOver' + sd.team); p3.set(toX(k.x), gy + 13, toZ(k.y)).project(camera);
-    el.style.display = 'block'; el.style.left = ((p3.x + 1) / 2 * innerWidth) + 'px'; el.style.top = ((1 - p3.y) / 2 * innerHeight) + 'px';
+    // straight above the king's head: x from the king's feet (a raised point drifts sideways under the tilted camera), height from a point over the head
+    const el = $('hpOver' + sd.team); p3.set(toX(k.x), gy, toZ(k.y)).project(camera); const bx = (p3.x + 1) / 2 * innerWidth;
+    p3.set(toX(k.x), gy + 10, toZ(k.y)).project(camera);
+    el.style.display = 'block'; el.style.left = bx / UIZ + 'px'; el.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px';
     const bar = el.firstChild; bar.style.width = (k.hp / CFG.kingHP * 100) + '%'; bar.style.background = k.hp < 35 ? '#a5281c' : TEAMS[sd.team].css;
   }
   for (const fl of G.flags) { fl.mesh.scale.set(1, Math.max(0.01, smooth(0, 1, fl.rise)), 1); waveCloth(fl.mesh.userData.cloth, t, 0.8); }
@@ -1836,7 +1838,7 @@ function drawFrame(dt) {
   for (const h of G.holds.values()) {
     const u = h.mesh.material.uniforms; u.total.value = Math.max(1, h.count); u.filled.value = h.count; u.t.value = t; u.alpha.value = h.line ? 0.5 : 1;
     h.mesh.scale.setScalar((2.4 + Math.sqrt(Math.max(1, h.count)) * 0.5) * (1 + Math.sin(t * 16) * 0.03));
-    if (!shown) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) + 'px'; lab.textContent = h.count; lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
+    if (!shown) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) / UIZ + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px'; lab.textContent = h.count; lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
   }
   if (!shown) lab.style.display = 'none';
   for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }
@@ -2012,10 +2014,12 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   const had = !!navigator.serviceWorker.controller; let reloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded && !G) { reloaded = true; location.reload(); } });
 }
+// the HUD is CSS-zoomed by --ui, so anything placed over the board inside it divides screen pixels by that zoom
+let UIZ = 1;
 function uiScale() {
   // phones in landscape are the design size (844 x 390); bigger screens scale the panels up, very small ones down a little
   const v = clamp(Math.min(innerWidth / 844, innerHeight / 390), 0.86, 1.9);
-  document.documentElement.style.setProperty('--ui', v.toFixed(3));
+  document.documentElement.style.setProperty('--ui', v.toFixed(3)); UIZ = +v.toFixed(3);
 }
 uiScale(); addEventListener('resize', uiScale);
 
