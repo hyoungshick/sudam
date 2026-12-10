@@ -10,7 +10,7 @@ const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
 // PC or touch: the last input decides; before any input, a coarse pointer means touch
 let lastPointer = null;
-addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; if (!AU.ctx && !Q.has('autoplay')) { AU.init(); AU.startMusic(); AU.setMenu(!G || !!G.over); } }, true); // the first touch anywhere starts the sound
+addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; document.body.classList.toggle('pc', e.pointerType === 'mouse'); if (!AU.ctx && !Q.has('autoplay')) { AU.init(); AU.startMusic(); AU.setMenu(!G || !!G.over); } }, true); // the first touch anywhere starts the sound
 const isPC = () => (lastPointer ? lastPointer === 'mouse' : !matchMedia('(pointer: coarse)').matches);
 // scenario text, with a PC wording where the step explains a control
 const sn = (sc, f) => (isPC() && sc[f + '_pc'] !== undefined ? tx(`sc.${sc.id}.${f}.pc`, sc[f + '_pc']) : tx(`sc.${sc.id}.${f}`, sc[f]));
@@ -2125,7 +2125,7 @@ function setPage(n) {
   $('pageNo').textContent = `${page + 1} / ${pageEls.length}`;
   $('pgPrev').disabled = page === 0; $('pgNext').textContent = page === pageEls.length - 1 ? t('rules.close') : t('rules.next');
 }
-function openRules(n) { setPage(n || 0); go('rules'); }
+function openRules(n) { document.body.classList.toggle('pc', isPC()); setPage(n || 0); go('rules'); }
 $('pgPrev').onclick = () => setPage(page - 1);
 $('pgNext').onclick = () => { if (page === pageEls.length - 1) showScreen(back.rules === undefined ? 'title' : back.rules); else setPage(page + 1); };
 // turning pages by swiping left or right: touch events on phones (a pointer is cancelled once the browser starts panning),
