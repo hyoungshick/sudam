@@ -165,13 +165,13 @@ function sealTex(tm) {
 // ===================================================================== shaders
 const terrTex = new THREE.DataTexture(new Uint8Array(TN * 4), TW, TH, THREE.RGBAFormat);
 terrTex.minFilter = terrTex.magFilter = THREE.LinearFilter; terrTex.needsUpdate = true;
-const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uSweepDir: { value: 1 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
+const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uSweepDir: { value: 1 }, uMyst: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
 const terrainMat = new THREE.ShaderMaterial({
   uniforms: terrainU,
   vertexShader: `attribute float aForest; attribute float aStone; attribute float aWet; attribute float aMt;
     varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
     void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix)*normal); vF = aForest; vS = aStone; vWet = aWet; vMt = aMt; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; uniform vec3 uLight; uniform float uT;
+  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; uniform float uMyst; uniform vec3 uLight; uniform float uT;
     varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
     ${NOISE_GLSL}
     void main(){
@@ -200,7 +200,13 @@ const terrainMat = new THREE.ShaderMaterial({
       col = mix(col, uInk, clamp(ink, 0.0, 0.9));
       // clouds of mist wrap the feet of the mountains so the peaks float, as in a landscape scroll
       float mist = smoothstep(0.15, 0.6, vMt) * smoothstep(0.8, 2.0, h) * (1.0 - smoothstep(3.2, 5.5, h)) * smoothstep(0.4, 0.75, fbm(p*0.12 + vec2(uT*0.015, 0.0)));
-      col = mix(col, uPaper, mist*0.7);
+      col = mix(col, uPaper, mist*(0.7 + 0.25*uMyst));
+      // 기신's board: pale cool ink and a low fog that drifts across the whole field
+      if (uMyst > 0.0) {
+        col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(0.96, 0.99, 1.03), 0.45*uMyst);
+        float fog = smoothstep(0.38, 0.78, fbm(p*0.05 + vec2(uT*0.022, uT*0.008))) * (0.55 + 0.45*smoothstep(1.5, -1.0, h));
+        col = mix(col, uPaper*vec3(0.98, 0.99, 1.01), fog*0.7*uMyst);
+      }
       // territory: pigment soaks into the paper with ragged, pooled edges
       vec2 tuv = vec2(vW.x/180.0 + 0.5, vW.z/84.0 + 0.5) + (vec2(vnoise(p*0.45), vnoise(p*0.45 + 7.0)) - 0.5)*0.012;
       vec4 tt = texture2D(uTerr, tuv);
@@ -503,10 +509,11 @@ let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
 // A future map picker only has to set mapChoice.
 let mapChoice = null;
 // a chosen hand-made map is varied a little every game (mapVar); ?seed= keeps tests reproducible
+let mapForce = null; // a rival with its own board (기신) plays there whatever map was chosen
 let mapVar = Q.has('seed') ? +Q.get('seed') : (Math.random() * 1e9) | 0;
 const rerollMap = () => { if (!Q.has('seed')) mapVar = (Math.random() * 1e9) | 0; };
-const mapKey = () => mapChoice ? 'spec:' + (mapChoice.id || mapChoice.name || '') + ':' + JSON.stringify(mapChoice).length + (mapChoice.id ? ':' + mapVar : '') : 'seed:' + mapSeed;
-function makeMap() { const m = mapChoice ? buildMap(mapChoice.id ? varySpec(mapChoice, mapVar) : mapChoice) : genMap(mapSeed); m.key = mapKey(); return m; }
+const mapKey = () => { const c = mapForce || mapChoice; return c ? 'spec:' + (c.id || c.name || '') + ':' + JSON.stringify(c).length + (c.id ? ':' + mapVar : '') : 'seed:' + mapSeed; };
+function makeMap() { const c = mapForce || mapChoice; const m = c ? buildMap(c.id ? varySpec(c, mapVar) : c) : genMap(mapSeed); m.key = mapKey(); return m; }
 async function loadMapChoice(id) {
   try {
     if (id === 'draft') return JSON.parse(localStorage.getItem('sudam.mapdraft') || 'null');
@@ -559,6 +566,7 @@ function newGame(mode, keepMap, opts) {
     if (Q.has('nosq' + tm)) a.lv = Object.assign({}, a.lv, { squads: false });
   });
   G.opp = opp;
+  setRealm(!!(opp && opp.realm && !sc));
   G.aiOn = mode === 'ai' && (!sc || !!sc.ai);
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); }
@@ -570,7 +578,21 @@ function newGame(mode, keepMap, opts) {
   showScreen(null);
   AU.climax = false; AU.countdown = false;
 }
+// 기신's realm: thick drifting mist over the board and quiet, open music
+function setRealm(on) {
+  terrainU.uMyst.value = on ? 1 : 0; AU.setMystic(on);
+  if (!world) return;
+  if (world.realm) { for (const m of world.realm) { world.group.remove(m); m.material.dispose(); } world.realm = null; }
+  if (!on) return;
+  const rnd = mulberry32(99); world.realm = [];
+  for (let i = 0; i < 26; i++) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: MIST, transparent: true, depthWrite: false, opacity: 0.3 + rnd() * 0.22, color: 0xf4f2ec }));
+    s.position.set((rnd() - 0.5) * 190, 1.6 + rnd() * 3.5, (rnd() - 0.5) * 88); s.scale.set(34 + rnd() * 30, 7 + rnd() * 5, 1); s.userData.v = (rnd() - 0.5) * 0.9;
+    world.realm.push(s); world.group.add(s);
+  }
+}
 function clearGame() {
+  if (terrainU.uMyst.value) setRealm(false);
   objMeshes.forEach((o) => { scene.remove(o); disposeGroup(o); }); objMeshes.length = 0;
   if (!G) return;
   for (const b of G.barracks) { scene.remove(b.mesh); if (b.stroke) scene.remove(b.stroke); }
@@ -1601,6 +1623,7 @@ function drawFrame(dt) {
   drawSquadMarks();
   const t = performance.now() / 1000;
   waterU.uT.value = t; terrainU.uT.value = t;
+  if (world && world.realm) for (const s of world.realm) { s.position.x += s.userData.v * dt; if (s.position.x > 105) s.position.x = -105; if (s.position.x < -105) s.position.x = 105; }
   if (world) for (const s of world.mists) { s.position.x += s.userData.v * dt; if (s.position.x > 110) s.position.x = -110; if (s.position.x < -110) s.position.x = 110; }
   // ink drops
   for (let i = 0; i < PMAX; i++) {
@@ -1886,6 +1909,7 @@ function renderRoster() {
   box.style.gridTemplateColumns = `repeat(${shown}, 1fr)`;
   const first = OPPONENTS.findIndex((o, i) => oppOpen(i) && !(OPP[o.id] || {}).w && (!o.hidden || OPP._revealed)); const o = OPPONENTS[first < 0 ? 0 : first];
   $('oppAbout').textContent = t('ros.aboutNew', { name: on(o, 'name'), role: on(o, 'role'), about: on(o, 'about') });
+  if (beat >= 3 && !OPP._revealed) new Image().src = 'assets/art/reveal-landscape.webp'; // ready before the scene is needed
   // the four are beaten but the fifth has not appeared yet: the scene plays now
   if (!OPP._revealed && OPPONENTS.some((x, k) => x.hidden && oppOpen(k))) setTimeout(() => showReveal(), 300);
 }
@@ -1922,7 +1946,10 @@ function landscapeSVG() {
 function showReveal() {
   const g = OPPONENTS.find((o) => o.hidden);
   OPP._revealed = true; saveOpp();
-  $('rvArtBox').innerHTML = landscapeSVG(); $('rvPor').innerHTML = portrait(g.id);
+  // the painted landscape spreads like ink on wet paper; the drawn one stays as a fallback
+  $('rvArtBox').innerHTML = `<img class="rv-img" src="assets/art/reveal-landscape.webp" alt=""><svg viewBox="0 0 1600 700" preserveAspectRatio="xMidYMid slice" class="rv-art"><defs><filter id="rvMist"><feGaussianBlur stdDeviation="22"/></filter></defs><g class="rv-mist" filter="url(#rvMist)"><ellipse cx="420" cy="600" rx="460" ry="50" fill="#f3ecdc" opacity=".8"/><ellipse cx="1180" cy="630" rx="480" ry="54" fill="#f3ecdc" opacity=".75"/><ellipse cx="800" cy="520" rx="380" ry="34" fill="#f3ecdc" opacity=".5"/></g></svg>`;
+  $('rvArtBox').querySelector('.rv-img').onerror = () => { $('rvArtBox').innerHTML = landscapeSVG(); };
+  $('rvPor').innerHTML = portrait(g.id);
   $('rv1').textContent = t('rv.1'); $('rv2').textContent = t('rv.2'); $('rv3').textContent = on(g, 'name'); $('rv3s').textContent = on(g, 'role'); $('rv4').textContent = `“${on(g, 'hello')}”`;
   $('rvGo').textContent = t('rv.go'); $('rvLater').textContent = t('rv.later');
   $('reveal').classList.remove('play'); void $('reveal').offsetWidth; $('reveal').classList.add('play');
@@ -1942,6 +1969,7 @@ function openSetup(mode, opp) {
   $('pickBLabel').textContent = t(mode === 'ai' ? 'set.opp' : 'set.right');
   $('rowOpp').style.display = mode === 'ai' ? '' : 'none';
   if (setupOpp) { $('oppMini').innerHTML = portrait(setupOpp.id); $('oppName').textContent = on(setupOpp, 'name'); $('oppRole').textContent = `${on(setupOpp, 'role')} · ${t('lv' + (setupOpp.label || setupOpp.level))}`; $('oppHello').textContent = on(setupOpp, 'hello'); $('setupTitle').textContent = t('set.vs', { name: on(setupOpp, 'name') }); }
+  mapForce = mode === 'ai' && opp && opp.map && MAPSPEC[opp.map] ? MAPSPEC[opp.map] : null; $('btnNewMap').style.display = mapForce ? 'none' : '';
   rerollMap(); if (!MAP || MAP.key !== mapKey()) { clearGame(); MAP = makeMap(); buildWorld(); }
   buildPicker(); showMapLine();
   go('setup');
@@ -1967,6 +1995,7 @@ async function loadMaps() {
   try { MAPS = await (await fetch('./maps/index.json')).json(); } catch (_) { MAPS = []; }
   await Promise.all(MAPS.map(async (e) => { try { MAPSPEC[e.id] = await (await fetch(`./maps/${e.id}.json`)).json(); } catch (_) { /* skip */ } }));
   MAPS = MAPS.filter((e) => MAPSPEC[e.id]);
+  for (const o of OPPONENTS) if (o.map) try { MAPSPEC[o.map] = await (await fetch(`./maps/${o.map}.json`)).json(); MAPSPEC[o.map].id = o.map; } catch (_) { /* the rival plays on the chosen map */ }
   let id = null; try { id = localStorage.getItem('sudam.map'); } catch (_) { /* ignore */ }
   const e = MAPS.find((x) => x.id === id) || MAPS[0];
   if (e && !Q.has('seed') && !Q.get('map')) { mapChoice = MAPSPEC[e.id]; mapChoice.id = e.id; }
@@ -1979,9 +2008,9 @@ function drawMini(cv, spec) {
   spec.home.forEach((k, tm) => { x.fillStyle = TEAMS[tm].css; x.beginPath(); x.arc(k.x / CELL, k.y / CELL, 4, 0, 7); x.fill(); x.strokeStyle = '#201f23'; x.lineWidth = 1; x.stroke(); });
 }
 function showMapLine() {
-  const e = mapChoice && MAPS.find((x) => x.id === mapChoice.id);
-  $('mapName').textContent = e ? mapName(e) : mapChoice ? mapChoice.name || '' : t('set.map', { seed: mapSeed });
-  if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (mapChoice) drawMini($('mapMini'), mapChoice); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
+  const c = mapForce || mapChoice, e = c && MAPS.find((x) => x.id === c.id);
+  $('mapName').textContent = e ? mapName(e) : mapForce ? t('map.' + mapForce.id) : mapChoice ? mapChoice.name || '' : t('set.map', { seed: mapSeed });
+  if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (mapForce || mapChoice) drawMini($('mapMini'), mapForce || mapChoice); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
 }
 function openMaps() {
   $('mapsEye').textContent = t('map.eye'); $('mapsTitle').textContent = t('map.title');
@@ -2029,7 +2058,7 @@ function openBrief(i) {
   go('brief');
 }
 $('bStart').onclick = () => startScenario(curScen);
-function startScenario(i) { AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts); }
+function startScenario(i) { mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts); }
 
 // rulebook: pages, dots, swipe and arrow keys
 const pageEls = [...document.querySelectorAll('#pages .page')];

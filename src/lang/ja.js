@@ -232,6 +232,7 @@ export default {
     "sente.lost": "前の対局で負けた{team}が先番です。",
     "sente.test": "{team}が先番です。",
     "sente.komi": "{other}はコミ{komi}目を受け取ります。",
+    "map.cloud-peaks": "雲海",
     'op.dongi.capture': "わあ、取った！", 'op.dongi.kinghit': "あれ、王さまそこにいたの？", 'op.dongi.danger': "お師匠さま、助けて！",
     'op.dolsoe.capture': "一気にかっさらったぞ！", 'op.dolsoe.kinghit': "王の首筋が見えるぞ！", 'op.dolsoe.danger': "うわっ、うちの王が！",
     'op.hunjang.capture': "死活を知らぬとこうなる。", 'op.hunjang.kinghit': "王のそばが手薄じゃな。", 'op.hunjang.danger': "ほう、油断したわい。",

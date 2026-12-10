@@ -27,7 +27,7 @@ export const OPPONENTS = [
     capture: '한 무리를 거두었네.', kinghit: '왕을 지키는 손이 늦었군.', danger: '제법이로군.' },
   // the hidden last rival, shown only once the four above are beaten. He thinks the longest:
   // a slow, deliberate hand that weighs two to three times as many candidate moves as anyone else.
-  { id: 'gisin', name: '기신', role: '바둑의 신', level: 5, label: 6, think: [0.45, 0.85], deep: 3.0, reads: 16, hidden: true, style: 'balanced',
+  { id: 'gisin', name: '기신', role: '바둑의 신', level: 5, label: 6, think: [0.45, 0.85], deep: 3.0, reads: 16, hidden: true, map: 'cloud-peaks', realm: 'mist', style: 'balanced',
     sty: { guard: 20 },
     about: '바둑의 신. 한 수마다 누구보다 오래 생각하고 누구보다 많은 수를 읽습니다. 네 명을 모두 이긴 이에게만 모습을 드러냅니다.',
     hello: '네가 둘 수는 이미 다 읽었다.', win: '판은 넓으나 길은 하나뿐이다.', lose: '이토록 즐거운 수담은 오랜만이구나.',

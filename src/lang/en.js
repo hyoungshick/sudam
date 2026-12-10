@@ -233,6 +233,7 @@ export default {
     "sente.lost": "{team} lost the last game and moves first.",
     "sente.test": "{team} moves first.",
     "sente.komi": "{other} receives {komi} komi.",
+    "map.cloud-peaks": "Sea of Clouds",
     'op.dongi.capture': "Wow, got them!", 'op.dongi.kinghit': "Oh, is the king over there?", 'op.dongi.danger': "Master, help!",
     'op.dolsoe.capture': "Swept them all up in one go!", 'op.dolsoe.kinghit': "I can see your king’s neck!", 'op.dolsoe.danger': "Whoa, my king!",
     'op.hunjang.capture': "This is what comes of not knowing life and death.", 'op.hunjang.kinghit': "Your king is poorly guarded.", 'op.hunjang.danger': "Hm, I grew careless.",

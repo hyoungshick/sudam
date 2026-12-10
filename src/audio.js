@@ -71,7 +71,7 @@ export const AU = {
   ambience() {
     const ctx = this.ctx;
     const mk = (f, q, gain) => { const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = ctx.createGain(); g.gain.value = gain; n.connect(bp).connect(g).connect(this.music); n.start(); return { bp, g }; };
-    const wind = mk(420, 0.6, 0.022), water = mk(2600, 3, 0.006);
+    const wind = mk(420, 0.6, 0.022), water = mk(2600, 3, 0.006), air = mk(5200, 0.9, 0); this.amb = { wind, water, air };
     const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.05; lg.gain.value = 240; lfo.connect(lg).connect(wind.bp.frequency); lfo.start();
     const lfo2 = ctx.createOscillator(), lg2 = ctx.createGain(); lfo2.frequency.value = 2.7; lg2.gain.value = 800; lfo2.connect(lg2).connect(water.bp.frequency); lfo2.start();
   },
@@ -88,11 +88,20 @@ export const AU = {
     { name: '중모리', chords: [[43, 50, 55, 59, 64], [50, 57, 62, 64, 69], [47, 54, 59, 64, 66], [45, 52, 57, 62, 64]], scale: [62, 64, 66, 69, 71, 74, 76, 78, 81, 83, 86], lead: 'daegeum', jang: 'D...d.K.D...d.K.', arp: [4, 2, 0, 2, 3, 1, 0, 1] }
   ],
   DARK: { name: '계면', chords: [[40, 52, 55, 59, 62], [45, 52, 57, 60, 64], [43, 50, 55, 59, 62], [47, 54, 59, 62, 66]], scale: [64, 67, 69, 71, 74, 76, 79, 81, 83, 86, 88], lead: 'haegeum', jang: 'D.dKd.K.D.dKd.Kd', arp: [0, 2, 1, 3, 2, 4, 3, 5] },
-  section(step) { return this.tension > 0.5 ? this.DARK : this.SECTIONS[Math.floor((step === undefined ? this.step : step) / 128) % this.SECTIONS.length]; },
+  // 기신's realm: open fourths and fifths, a pentatonic without leading tones, played sparsely over wind and a temple bell
+  MYSTIC: { name: '선계', chords: [[38, 45, 50, 57, 64], [41, 48, 53, 60, 67], [36, 43, 50, 57, 62], [40, 47, 52, 59, 64]], scale: [62, 65, 67, 69, 72, 74, 77, 79, 81, 84, 86], lead: 'daegeum', jang: '................', arp: [0, 3, 5, 7, 6, 4, 2, 1] },
+  mystic: false,
+  setMystic(on) {
+    this.mystic = on; if (!this.amb) return; const t = this.ctx.currentTime;
+    this.amb.wind.g.gain.setTargetAtTime(on ? 0.05 : 0.022, t, 1.5); this.amb.wind.bp.Q.setTargetAtTime(on ? 0.9 : 0.6, t, 1.5);
+    this.amb.air.g.gain.setTargetAtTime(on ? 0.006 : 0, t, 1.5); this.amb.water.g.gain.setTargetAtTime(on ? 0.003 : 0.006, t, 1.5);
+  },
+  section(step) { if (this.mystic) return this.MYSTIC; return this.tension > 0.5 ? this.DARK : this.SECTIONS[Math.floor((step === undefined ? this.step : step) / 128) % this.SECTIONS.length]; },
   get CHORDS() { return this.section().chords; },
   get PENTA() { return this.section().scale; },
   schedule() { while (this.nextTime < this.ctx.currentTime + 0.12) { this.playStep(this.step, this.nextTime); this.step++; this.nextTime += SIXTEENTH; } },
   playStep(s, t) {
+    if (this.mystic) { this.playMystic(s, t); return; }
     const I = this.intensity, bar = Math.floor(s / 16) % 4, st = s % 16, sec = this.section(s), ch = sec.chords[bar];
     if (st === 0) this.pad(ch, t, SIXTEENTH * 16, I);
     // a section change is marked by a gong and a soft buk roll
@@ -120,6 +129,22 @@ export const AU = {
     }
     // territory settled by the sweep line sounds on the grid, two notes per step at most
     for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); this.voiceAt(q.team, q.n, t + k * 0.012, 0.075, q.pan); }
+    if (this.settleQ.length > 12) this.settleQ.length = 12;
+    this.playFx(t, ch);
+  },
+  // the quiet music of 기신's board: long pads, a temple bell every four bars, a slow flute, scattered high bells, and drums only at the end
+  playMystic(s, t) {
+    const I = this.intensity, bar = Math.floor(s / 16) % 4, st = s % 16, sec = this.MYSTIC, ch = sec.chords[bar], S = SIXTEENTH;
+    if (st === 0) this.pad(ch, t, S * 16, I * 0.4);
+    if (s % 64 === 0) { this.bell(38, t, 0.05, 7, 0, this.music); this.gong(t, 0.035, 55); }
+    if (s % 64 === 32 && Math.random() < 0.85) { let deg = 4 + ((Math.random() * 3) | 0), at = 0; for (const d of [12, 4, 16, 12, 20]) { if (at + d > 64) break; deg = clamp(deg + [-2, -1, 1, 2, 0][(Math.random() * 5) | 0], 0, sec.scale.length - 1); this.daegeum(sec.scale[deg] - 12, t + at * S, d * S * 0.95, 0.04); at += d; } }
+    if (st % 4 === 0 && Math.random() < 0.35 + I * 0.3) { const deg = (sec.arp[(s / 4 | 0) % 8] + bar) % sec.scale.length; this.pluck(sec.scale[deg], t, 0.045, (Math.random() - 0.5) * 0.6, this.music, true); }
+    if (Math.random() < 0.012) this.bell(sec.scale[(Math.random() * sec.scale.length) | 0] + 12, t, 0.012, 3.5, (Math.random() - 0.5) * 0.8, this.music);
+    if (st === 0 && bar % 2 === 0) this.kung(t, 0.05 + I * 0.06); // a slow heartbeat under the mist
+    if (this.climax && st % 4 === 0) this.deong(t, 0.12);
+    if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
+    if (this.countdown && st % 4 === 2) this.kung(t, 0.12);
+    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); this.voiceAt(q.team, q.n, t + k * 0.012, 0.05, q.pan); }
     if (this.settleQ.length > 12) this.settleQ.length = 12;
     this.playFx(t, ch);
   },
