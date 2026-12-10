@@ -770,6 +770,8 @@ function chargeOrder(team, x, y) {
 const STYLES = {
   balanced: { name: '균형형', line: 1.1, charge: 0.5, chargeMin: 45, cmd: 1, dtapMin: 120, guard: 16, invade: 0.25, deep: 0.3, home: 0.8, reserve: 18, adapt: true },
   builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18, invade: 0.15, deep: 0, home: 1, reserve: 12 },
+  // 익히기 practice opponent: builds slowly on its own back ground, never attacks, invades, commands or rushes to defend
+  tutor: { name: '연습 상대', line: 1.3, charge: 0, chargeMin: 999, cmd: 99, dtapMin: 999, guard: 0, invade: 0, deep: 0, home: 0, reserve: 0, passive: true, backline: true },
   raider: { name: '공격 위주', line: 0.65, charge: 0.9, chargeMin: 30, cmd: 1.4, dtapMin: 50, guard: 8, invade: 0.3, deep: 0.7, home: 0 }
 };
 // five levels: how fast the computer thinks, how widely it looks, how surely it defends, which tactics it uses
@@ -804,7 +806,7 @@ function aiThink(tm, dt) {
   // a careful player keeps some ki back while enemies are on the way to the king
   const threat = lv.keep && foes.some((s) => s.mode === 'charge' && dist(s.x, s.y, K.x, K.y) < lv.watch * 1.8);
   const guards = mine.filter((s) => s.mode === 'guard').length + G.barracks.filter((b) => b.team === tm && b.mode === 'guard').reduce((a, b) => a + b.queue, 0);
-  if (near.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6 && Math.random() < lv.react) {
+  if (!st.sty.passive && near.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6 && Math.random() < lv.react) {
     const cx = near.reduce((a, s) => a + s.x, 0) / near.length, cy = near.reduce((a, s) => a + s.y, 0) / near.length;
     const p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
     if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, Math.round(near.length * 1.4 + 6)), true); did('defend'); return; }
@@ -847,7 +849,7 @@ function aiThink(tm, dt) {
     for (const s of mine) { if (s.mode === 'guard' || sideOf(s.x, s.y) === tm || Math.random() < 0.7) continue; let n = 0; for (const o of mine) if (o.mode !== 'guard' && o.mode !== 'charge' && dist(o.x, o.y, s.x, s.y) < CFG.cmdR) n++; if (n > bn) { bn = n; best = s; } }
     if (best && bn >= 15 && chargeOrder(tm, best.x, best.y) && did('dtap')) return;
   }
-  if (!c && st.cmdT <= 0 && mine.length > 40) {
+  if (!sty.passive && !c && st.cmdT <= 0 && mine.length > 40) {
     // pick a spot on the far side that many of our soldiers can reach and few enemies hold; late in the game, lean toward the enemy king
     const full = left < 20 || sd.ki > CFG.kiMax * 0.8;
     st.cmdT = (full ? 3 + Math.random() * 3 : 6 + Math.random() * 5) * sty.cmd;
@@ -1005,8 +1007,9 @@ function longestRun(tm, pts) {
 function aiLine(tm, n) {
   const ek = G.sides[1 - tm].king, K = G.sides[tm].king, home = G.ai[tm].sty.home || 0; let best = null, bs = -1e9;
   for (let i = 0; i < (n || 36); i++) {
-    const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), x = tm ? rx + 90 + Math.random() * (W - rx - 180) : 90 + Math.random() * (rx - 180);
+    const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), back = G.ai[tm].sty.backline ? 260 : 90, x = tm ? rx + back + Math.random() * (W - rx - back - 90) : 90 + Math.random() * (rx - back - 90);
     if (!canPlace(tm, x, y)) continue;
+    if (G.ai[tm].sty.backline && dist(x, y, K.x, K.y) < 320) continue; // the practice opponent leaves its castle open
     const ti = tIndex(x, y);
     const castleNeed = home && G.settled[tIndex(K.x, K.y)] !== tm ? Math.max(0, 1 - dist(x, y, K.x, K.y) / 350) * 40 * home : 0;
     const sc = (G.settled[ti] === tm ? -45 : 0) - G.infl[tm][ti] * 14 + (1 - Math.abs(x - rx) / 700) * 26 - G.infl[1 - tm][ti] * 6 + castleNeed + Math.random() * 22;
