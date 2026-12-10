@@ -66,7 +66,7 @@ export default {
     k122: 'When time runs out the board is counted, as at the end of a game of Go.',
     k123: '<b>Dead stones</b>: soldiers still standing inside enemy territory are treated as dead and become the enemy’s prisoners.',
     k124: 'Each side scores <b>territory + prisoners</b>; the higher score wins.',
-    k124s: '<b>First move</b>: the golden line counts from the side that moves first. In Solo the challenger (you) moves first; in Two Players, stones are drawn for the first game and after that the loser of a game moves first.',
+    k124s: '<b>First move</b>: the golden line counts from the side that moves first. In Solo the challenger (you) moves first, with no komi.',
     k125: 'The music quickens for the last 30 seconds and counts the beat from 10.',
     k126: '11 · At a glance', k127: 'Quick reference',
     k128: 'Press, lift still', k129: 'Dark seal: hold this spot (1 ki per soldier)', k130: 'Press, flick off', k131: 'Pale seal: a squad that decides for itself',
