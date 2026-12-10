@@ -307,9 +307,12 @@ function enemyBlock(team, x, y) {
   if (G.mode === '2p' && sideOf(x, y) !== team) return '내 쪽에만 놓을 수 있어요';
   const c = tIndex(x, y), foe = 1 - team;
   if (G.settled[c] === foe) return '상대의 집에는 놓을 수 없어요';
-  if (G.infl[foe][c] > 0.6) return '상대 세력이 강한 곳이에요';
-  const k = G.sides[foe].king; if (dist(x, y, k.x, k.y) < 230) return '상대 왕 가까이에는 놓을 수 없어요';
-  let near = false; forNear(x, y, 55, (s) => { if (!near && s.team === foe && (s.x - x) ** 2 + (s.y - y) ** 2 < 55 * 55) near = true; });
+  // your own territory and the ground around your own king are always yours to play on, as in Go
+  const home = G.settled[c] === team || dist(x, y, G.sides[team].king.x, G.sides[team].king.y) < 200;
+  if (!home && G.infl[foe][c] > 0.6) return '상대 세력이 강한 곳이에요';
+  const k = G.sides[foe].king; if (dist(x, y, k.x, k.y) < CFG.kingNoSeal) return '상대 왕 가까이에는 놓을 수 없어요';
+  const gap = home ? 25 : 55;
+  let near = false; forNear(x, y, gap, (s) => { if (!near && s.team === foe && (s.x - x) ** 2 + (s.y - y) ** 2 < gap * gap) near = true; });
   return near ? '적 병사와 너무 가까워요' : '';
 }
 function placeWhy(team, x, y) {
@@ -638,8 +641,8 @@ function chargeOrder(team, x, y) {
 // ===================================================================== computer opponent
 // three playing styles so that different plans meet: territory first, raids on the king, or a mix
 const STYLES = {
-  balanced: { name: '균형형', line: 1, charge: 0.6, chargeMin: 40, cmd: 1, dtapMin: 120, guard: 14, invade: 0.3, deep: 0.4, home: 0.5 },
-  builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18, invade: 0.15, deep: 0, home: 1 },
+  balanced: { name: '균형형', line: 1.1, charge: 0.5, chargeMin: 45, cmd: 1, dtapMin: 120, guard: 16, invade: 0.25, deep: 0.3, home: 0.8, reserve: 18, adapt: true },
+  builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18, invade: 0.15, deep: 0, home: 1, reserve: 12 },
   raider: { name: '공격 위주', line: 0.65, charge: 0.9, chargeMin: 30, cmd: 1.4, dtapMin: 50, guard: 8, invade: 0.3, deep: 0.7, home: 0 }
 };
 function findSpot(tm, x, y, spread, test) { for (let i = 0; i < 60; i++) { const k = 1 + i / 10, px = x + (Math.random() - 0.5) * spread * k, py = y + (Math.random() - 0.5) * spread * k; if ((test || canPlace)(tm, px, py)) return { x: px, y: py }; } return null; }
@@ -661,7 +664,14 @@ function aiThink(tm, dt) {
     const p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
     if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, Math.round(near.length * 1.4 + 6)), true); return; }
   }
-  const sty = st.sty;
+  // reading the position: a balanced player behind on points late in the game goes for the king, ahead it holds
+  let sty = st.sty;
+  if (sty.adapt && G.timeLeft < 100) {
+    const lead = G.score[tm] - G.score[1 - tm];
+    if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
+    else if (lead > 40) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 });
+  }
+  const spare = Math.min(Math.floor(Math.max(0, sd.ki - (sty.reserve || 0)) / CFG.kiCost), left, CFG.maxBatch);
   if (guards < sty.guard && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, 14, true); return; } }
   // 2. push soldiers on the near bank across to claim ground on the far side
   // at full strength, send the most advanced soldiers at the king
@@ -688,7 +698,7 @@ function aiThink(tm, dt) {
     if (best) { beginCmd(tm, best.x, best.y, true); return; }
   }
   // 3. invade: drop a small ring of soldiers into empty ground inside the opponent's framework
-  if (canN >= 12 && mine.length > 30 && Math.random() < sty.invade) {
+  if (spare >= 12 && mine.length > 30 && Math.random() < sty.invade) {
     let best = null, bs = -1e9;
     for (let i = 0; i < 30; i++) {
       const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), x = tm ? 90 + Math.random() * (rx - 150) : rx + 60 + Math.random() * (W - rx - 150);
@@ -700,24 +710,24 @@ function aiThink(tm, dt) {
     }
     if (best && bs > 8) {
       const ring = []; for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI * 1.6, x = best.x + Math.cos(a) * 45, y = best.y + Math.sin(a) * 45; if (lineOK(tm, x, y)) ring.push([x, y]); }
-      if (ring.length >= 5 && placeLine(tm, ring, Math.min(canN, 14 + ((Math.random() * 8) | 0)), true)) return;
+      if (ring.length >= 5 && placeLine(tm, ring, Math.min(spare, 14 + ((Math.random() * 8) | 0)), true)) return;
     }
   }
   // 4. lines that wall off ground, leaning on the river and the rim like stones on the edge of the board
   const lineChance = Math.min(0.95, (mine.length < 90 ? 0.75 : 0.4) * sty.line);
-  if (canN >= 10 && Math.random() < lineChance) { const L = aiLine(tm); if (L) { placeLine(tm, L, Math.min(canN, 12 + ((Math.random() * 12) | 0)), true); return; } }
+  if (spare >= 10 && Math.random() < lineChance) { const L = aiLine(tm); if (L) { placeLine(tm, L, Math.min(spare, 12 + ((Math.random() * 12) | 0)), true); return; } }
   // 5. a charge at the king: stamped deep on the far bank, or from the crossing with the fewest defenders
-  if (mine.length >= sty.chargeMin && canN >= 16 && Math.random() < sty.charge) {
+  if (mine.length >= sty.chargeMin && spare >= 16 && Math.random() < sty.charge) {
     const ek = G.sides[1 - tm].king;
     if (Math.random() < sty.deep) {
       let p = null, pd = 1e9;
       for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, r = 240 + Math.random() * 220, x = ek.x + Math.cos(a) * r, y = ek.y + Math.sin(a) * r; if (canPlace(tm, x, y) && G.infl[1 - tm][tIndex(x, y)] < 0.3) { const d = dist(x, y, ek.x, ek.y); if (d < pd) { pd = d; p = { x, y }; } } }
-      if (p && placePoint(tm, p.x, p.y, Math.min(Math.floor(sd.ki / (CFG.kiCost * 1.5)), left, CFG.maxBatch, 18 + ((Math.random() * 14) | 0)), true)) return;
+      if (p && placePoint(tm, p.x, p.y, Math.min(Math.floor(spare / 1.5), 18 + ((Math.random() * 14) | 0)), true)) return;
     }
     let best = null, bs = 1e9;
     for (const by of MAP.bridges.concat([MAP.ford])) { const sc = foes.filter((s) => dist(s.x, s.y, riverX(MAP, by), by) < 280).length + Math.random() * 4; if (sc < bs) { bs = sc; best = by; } }
     const p = findSpot(tm, riverX(MAP, best) + (tm ? 1 : -1) * (90 + Math.random() * 120), best + (Math.random() - 0.5) * 140, 100);
-    if (p) placePoint(tm, p.x, p.y, Math.min(canN, 16 + ((Math.random() * 16) | 0)), true);
+    if (p) placePoint(tm, p.x, p.y, Math.min(spare, 16 + ((Math.random() * 16) | 0)), true);
   }
 }
 function aiLine(tm) {
@@ -1048,8 +1058,8 @@ function update(dt) {
     const k = sd.king; let att = 0, def = 0;
     // pressure: enemies inside the ring outnumbering the defenders; touching soldiers count double
     forNear(k.x, k.y, CFG.kingR, (s) => { const d = dist(s.x, s.y, k.x, k.y); if (d > CFG.kingR) return; if (s.team !== sd.team) { att += d < 27 ? 2 : 1; if (d < 27 && Math.random() < 0.1 * dt) kos.push(s); } else def++; });
-    const eff = Math.max(0, att - def * 0.8), mul = k.sectors >= 6 ? 2.6 : k.sectors >= 4 ? 1.4 : 0.5;
-    k.dps = Math.min(28, eff * 0.6 * mul);
+    const eff = Math.max(0, att - def * 0.8), mul = k.sectors >= 6 ? 2.6 : k.sectors >= 4 ? 1.4 : k.sectors >= 3 ? 0.6 : 0.25;
+    k.dps = Math.min(CFG.kingDpsMax, eff * 0.5 * mul); // even a full ring needs several seconds, so the defender can answer
     if (k.dps > 0) {
       k.hp = Math.max(0, k.hp - k.dps * dt); k.hitT = 0.15; AU.kingHit(!AU.isFoe(sd.team), panOf(k.x));
       if (Math.random() < dt * 6) splash(k.x, k.y, TEAMS[sd.team].col, 1, 2, 0.6);
