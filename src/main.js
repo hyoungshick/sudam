@@ -2128,9 +2128,15 @@ function setPage(n) {
 function openRules(n) { setPage(n || 0); go('rules'); }
 $('pgPrev').onclick = () => setPage(page - 1);
 $('pgNext').onclick = () => { if (page === pageEls.length - 1) showScreen(back.rules === undefined ? 'title' : back.rules); else setPage(page + 1); };
-let swipeX = null;
-$('pages').addEventListener('pointerdown', (e) => { swipeX = e.clientX; });
-$('pages').addEventListener('pointerup', (e) => { if (swipeX === null) return; const d = e.clientX - swipeX; swipeX = null; if (Math.abs(d) > 40) setPage(page + (d < 0 ? 1 : -1)); });
+// turning pages by swiping left or right: touch events on phones (a pointer is cancelled once the browser starts panning),
+// the mouse on a PC; a mostly vertical drag is left to scrolling
+let swipe = null;
+const swipeEnd = (x, y) => { if (!swipe) return; const dx = x - swipe.x, dy = y - swipe.y; swipe = null; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) setPage(page + (dx < 0 ? 1 : -1)); };
+$('pages').addEventListener('touchstart', (e) => { const t0 = e.changedTouches[0]; swipe = { x: t0.clientX, y: t0.clientY }; }, { passive: true });
+$('pages').addEventListener('touchend', (e) => { const t0 = e.changedTouches[0]; swipeEnd(t0.clientX, t0.clientY); }, { passive: true });
+$('pages').addEventListener('touchcancel', () => { swipe = null; }, { passive: true });
+$('pages').addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') swipe = { x: e.clientX, y: e.clientY }; });
+$('pages').addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') swipeEnd(e.clientX, e.clientY); });
 window.addEventListener('keydown', (e) => {
   if (curScreen === 'rules') { if (e.key === 'ArrowRight') setPage(page + 1); if (e.key === 'ArrowLeft') setPage(page - 1); }
   if (e.key === 'Escape') { if (curScreen === null && G && !G.over) go('pause'); else if (curScreen && curScreen !== 'title' && curScreen !== 'over') showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); }

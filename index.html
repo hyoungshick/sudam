@@ -154,6 +154,8 @@
   .book-head { display: flex; align-items: center; gap: 10px; padding-right: 40px; }
   .book-head .eyebrow { margin-left: auto; }
   .pages { position: relative; overflow: hidden; margin-top: 8px; }
+  #pages { touch-action: pan-y; }
+  html, body { overscroll-behavior: none; } /* no swipe-back or pull-to-refresh inside the game */
   .page { position: absolute; inset: 0; display: grid; grid-template-columns: 44% 1fr; gap: 18px; align-items: center; opacity: 0; transform: translateX(16px); transition: opacity 0.25s, transform 0.25s; pointer-events: none; overflow: auto; }
   .page.on { opacity: 1; transform: none; pointer-events: auto; }
   .page svg { width: 100%; height: auto; max-height: 100%; }
