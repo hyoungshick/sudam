@@ -243,6 +243,7 @@ export default {
     "mapn.6": "雪中寒林",
     "mapn.7": "白雲深処",
     "deny.short": "ここには置けません",
+    "map.use": "この地図で",
     'op.dongi.capture': "わあ、取った！", 'op.dongi.kinghit': "あれ、王さまそこにいたの？", 'op.dongi.danger': "お師匠さま、助けて！",
     'op.dolsoe.capture': "一気にかっさらったぞ！", 'op.dolsoe.kinghit': "王の首筋が見えるぞ！", 'op.dolsoe.danger': "うわっ、うちの王が！",
     'op.hunjang.capture': "死活を知らぬとこうなる。", 'op.hunjang.kinghit': "王のそばが手薄じゃな。", 'op.hunjang.danger': "ほう、油断したわい。",

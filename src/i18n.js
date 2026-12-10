@@ -57,6 +57,7 @@ const KO = {
   "mapn.6": "설중한림",
   "mapn.7": "백운심처",
   "deny.short": "여기에는 놓을 수 없어요",
+  "map.use": "이 지도로",
   charge: '{n}명 돌격', atari: '단수! {n}명이 둘러싸였습니다', captured: '{team}이 {n}명을 통째로 잡았습니다',
   minLeft: '{m}분 남았습니다', sec30: '30초 남았습니다',
   'opp.draw': '비겼구려. 한 판 더 두세.', 'opp.next': '다음 상대: {name} ({role})', 'opp.play': '{name}에게 도전',
