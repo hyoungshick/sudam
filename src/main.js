@@ -650,8 +650,11 @@ function moveHold(id, x, y) {
   const h = G.holds.get(id); if (!h) return;
   const last = h.path[h.path.length - 1];
   if (!h.line && dist(x, y, h.x, h.y) > 26) { h.line = true; h.lineAt = performance.now(); }
-  if (h.line && dist(x, y, last[0], last[1]) >= 12 && !lineOK(h.team, x, y) && (!G.denyFx || performance.now() - G.denyFx.t0 > 900)) { showDeny(h.team, x, y, 'place'); AU.deny(); }
-  if (!h.line || h.len > Math.min(460, 40 + h.count * CFG.lineGap) || dist(x, y, last[0], last[1]) < 12 || !lineOK(h.team, x, y)) return;
+  if (!h.line || h.cut || h.len > Math.min(460, 40 + h.count * CFG.lineGap) || dist(x, y, last[0], last[1]) < 12) return;
+  // a line ends where it first meets ground it cannot stand on (a river, a mountain, the enemy's land): it never jumps across
+  const d = dist(x, y, last[0], last[1]), n = Math.ceil(d / 6); let ok = [last[0], last[1]], blocked = false;
+  for (let i = 1; i <= n; i++) { const px = last[0] + (x - last[0]) * i / n, py = last[1] + (y - last[1]) * i / n; if (!lineOK(h.team, px, py)) { blocked = true; break; } ok = [px, py]; }
+  if (blocked) { h.cut = true; showDeny(h.team, x, y, 'place'); AU.deny(); if (dist(ok[0], ok[1], last[0], last[1]) < 4) return; x = ok[0]; y = ok[1]; }
   h.len += dist(x, y, last[0], last[1]); h.path.push([x, y]);
   if (h.stroke) { scene.remove(h.stroke); h.stroke.geometry.dispose(); }
   h.stroke = strokeMesh(h.team, h.path, 1.6); scene.add(h.stroke);
@@ -877,8 +880,9 @@ function aiThink(tm, dt) {
       if (sc > bs) { bs = sc; best = { x, y }; }
     }
     if (best && bs > 8) {
-      const ring = []; for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI * 1.6, x = best.x + Math.cos(a) * 45, y = best.y + Math.sin(a) * 45; if (lineOK(tm, x, y)) ring.push([x, y]); }
-      if (ring.length >= 5 && placeLine(tm, ring, Math.min(spare, Math.round((14 + ((Math.random() * 8) | 0)) * lv.batch)), true) && did('invade')) return;
+      const raw = []; for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI * 1.6; raw.push([best.x + Math.cos(a) * 45, best.y + Math.sin(a) * 45]); }
+      const ring = longestRun(tm, raw);
+      if (ring && placeLine(tm, ring, Math.min(spare, Math.round((14 + ((Math.random() * 8) | 0)) * lv.batch)), true) && did('invade')) return;
     }
   }
   // 4. lines that wall off ground, leaning on the river and the rim like stones on the edge of the board
@@ -974,8 +978,8 @@ function wallCand(tm) {
   else if (k < 0.75) { const y = rnd(140, H - 140), r = rnd(80, 110); raw = arcPts(tm ? W - 34 : 34, y, r, tm ? Math.PI * 0.52 : -Math.PI * 0.48, tm ? Math.PI * 1.48 : Math.PI * 0.48, 12); }
   else raw = aiLine(tm, 12);
   if (!raw) return null;
-  const path = raw.filter(([x, y]) => x > 20 && y > 20 && x < W - 20 && y < H - 20), L = pathLen(path);
-  if (path.length < 5 || L > 520) return null;
+  const path = longestRun(tm, raw.filter(([x, y]) => x > 20 && y > 20 && x < W - 20 && y < H - 20)); if (!path) return null;
+  const L = pathLen(path); if (L > 520) return null;
   path.need = Math.ceil(L / 12) + 2; return path;
 }
 function aiReadLine(tm, n) {
@@ -986,6 +990,17 @@ function aiReadLine(tm, n) {
     if (g >= 10 && sc > bs) { bs = sc; best = path; }
   }
   return best;
+}
+// the longest stretch of a path that can be drawn without crossing closed ground (checked between the points too)
+function longestRun(tm, pts) {
+  let best = [], cur = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [x, y] = pts[i]; let ok = lineOK(tm, x, y);
+    if (ok && cur.length) { const [px, py] = cur[cur.length - 1], n = Math.ceil(dist(x, y, px, py) / 6); for (let k = 1; k < n && ok; k++) ok = lineOK(tm, px + (x - px) * k / n, py + (y - py) * k / n); }
+    if (ok) cur.push([x, y]); else { if (cur.length > best.length) best = cur; cur = ok ? [] : (lineOK(tm, x, y) ? [[x, y]] : []); }
+  }
+  if (cur.length > best.length) best = cur;
+  return best.length >= 5 ? best : null;
 }
 function aiLine(tm, n) {
   const ek = G.sides[1 - tm].king, K = G.sides[tm].king, home = G.ai[tm].sty.home || 0; let best = null, bs = -1e9;
@@ -1000,8 +1015,8 @@ function aiLine(tm, n) {
   if (!best) return null;
   const a = Math.atan2(ek.y - best.y, ek.x - best.x) + Math.PI / 2 + (Math.random() - 0.5) * 0.9, len = 150 + Math.random() * 100, bend = (Math.random() - 0.5) * 0.9;
   const pts = [];
-  for (let i = 0; i <= 12; i++) { const u = i / 12 - 0.5, ang = a + bend * u; const x = best.x + Math.cos(ang) * u * len, y = best.y + Math.sin(ang) * u * len; if (lineOK(tm, x, y)) pts.push([x, y]); }
-  return pts.length >= 5 ? pts : null;
+  for (let i = 0; i <= 12; i++) { const u = i / 12 - 0.5, ang = a + bend * u; pts.push([best.x + Math.cos(ang) * u * len, best.y + Math.sin(ang) * u * len]); }
+  return longestRun(tm, pts);
 }
 
 // ===================================================================== spatial hash
