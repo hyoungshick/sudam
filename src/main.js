@@ -638,9 +638,9 @@ function chargeOrder(team, x, y) {
 // ===================================================================== computer opponent
 // three playing styles so that different plans meet: territory first, raids on the king, or a mix
 const STYLES = {
-  balanced: { name: '균형형', line: 1, charge: 0.6, chargeMin: 40, cmd: 1, dtapMin: 120, guard: 14, invade: 0.3, deep: 0.4 },
-  builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18, invade: 0.15, deep: 0 },
-  raider: { name: '공격 위주', line: 0.65, charge: 0.9, chargeMin: 30, cmd: 1.4, dtapMin: 50, guard: 8, invade: 0.3, deep: 0.7 }
+  balanced: { name: '균형형', line: 1, charge: 0.6, chargeMin: 40, cmd: 1, dtapMin: 120, guard: 14, invade: 0.3, deep: 0.4, home: 0.5 },
+  builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18, invade: 0.15, deep: 0, home: 1 },
+  raider: { name: '공격 위주', line: 0.65, charge: 0.9, chargeMin: 30, cmd: 1.4, dtapMin: 50, guard: 8, invade: 0.3, deep: 0.7, home: 0 }
 };
 function findSpot(tm, x, y, spread, test) { for (let i = 0; i < 60; i++) { const k = 1 + i / 10, px = x + (Math.random() - 0.5) * spread * k, py = y + (Math.random() - 0.5) * spread * k; if ((test || canPlace)(tm, px, py)) return { x: px, y: py }; } return null; }
 function aiThink(tm, dt) {
@@ -721,12 +721,13 @@ function aiThink(tm, dt) {
   }
 }
 function aiLine(tm) {
-  const ek = G.sides[1 - tm].king; let best = null, bs = -1e9;
+  const ek = G.sides[1 - tm].king, K = G.sides[tm].king, home = G.ai[tm].sty.home || 0; let best = null, bs = -1e9;
   for (let i = 0; i < 36; i++) {
     const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), x = tm ? rx + 90 + Math.random() * (W - rx - 180) : 90 + Math.random() * (rx - 180);
     if (!canPlace(tm, x, y)) continue;
     const ti = tIndex(x, y);
-    const sc = (G.settled[ti] === tm ? -45 : 0) - G.infl[tm][ti] * 14 + (1 - Math.abs(x - rx) / 700) * 26 - G.infl[1 - tm][ti] * 6 + Math.random() * 22;
+    const castleNeed = home && G.settled[tIndex(K.x, K.y)] !== tm ? Math.max(0, 1 - dist(x, y, K.x, K.y) / 350) * 40 * home : 0;
+    const sc = (G.settled[ti] === tm ? -45 : 0) - G.infl[tm][ti] * 14 + (1 - Math.abs(x - rx) / 700) * 26 - G.infl[1 - tm][ti] * 6 + castleNeed + Math.random() * 22;
     if (sc > bs) { bs = sc; best = { x, y }; }
   }
   if (!best) return null;
@@ -871,6 +872,10 @@ function checkGroups() {
     if (gp.length > CFG.groupMax) { for (const s of gp) s.atari = 0; continue; }
     let cx = 0, cy = 0; for (const s of gp) { cx += s.x; cy += s.y; } cx /= gp.length; cy /= gp.length;
     let r = 0; for (const s of gp) r = Math.max(r, dist(s.x, s.y, cx, cy));
+    // eye space: a group that holds enough of its own territory around it is alive, as in Go
+    let eye = 0; const R = r + 30, t0x = Math.floor((cx - R) / TC), t1x = Math.floor((cx + R) / TC), t0y = Math.floor((cy - R) / TC), t1y = Math.floor((cy + R) / TC);
+    for (let ty = Math.max(0, t0y); ty <= Math.min(TH - 1, t1y); ty++) for (let tx = Math.max(0, t0x); tx <= Math.min(TW - 1, t1x); tx++) if (G.settled[ty * TW + tx] === tm && (tx * TC + TC / 2 - cx) ** 2 + (ty * TC + TC / 2 - cy) ** 2 < R * R) eye++;
+    if (eye >= CFG.eyeCells) { for (const s of gp) s.atari = 0; continue; }
     let enemy = 0;
     forNear(cx, cy, r + 70, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d < r * 0.5 || d > r + 70) return; enemy |= 1 << ((((Math.atan2(o.y - cy, o.x - cx) + Math.PI) / (Math.PI / 4)) | 0) % 8); });
     let blocked = enemy;
@@ -1078,7 +1083,14 @@ function update(dt) {
   G.barracks = G.barracks.filter((b) => { if (b.fade < 2.5) return true; scene.remove(b.mesh); disposeGroup(b.mesh); if (b.stroke) { scene.remove(b.stroke); disposeGroup(b.stroke); } return false; });
   for (const fl of G.flags) { if (fl.dying) fl.rise -= dt * 1.5; else fl.rise = Math.min(1, fl.rise + dt * 1.6); }
   G.flags = G.flags.filter((fl) => { if (!fl.dying || fl.rise > 0) return true; scene.remove(fl.mesh); disposeGroup(fl.mesh); return false; });
-  if (G.timeLeft <= 0 && !G.over) endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
+  if (G.timeLeft <= 0 && !G.over) {
+    // removing dead stones, as at the end of a Go game: soldiers left inside the opponent's territory are their prisoners
+    G.dead = [0, 0];
+    for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { G.dead[1 - s.team]++; G.prisoners[1 - s.team]++; splash(s.x, s.y, INK, 3, 2, 0.8); }
+    G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
+    G.score = [G.terr[0] + G.prisoners[0], G.terr[1] + G.prisoners[1]];
+    endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
+  }
   updateHud();
 }
 // commanded soldiers far from the finger walk the cheapest way there using a quick local steer
@@ -1101,7 +1113,7 @@ function endGame(winner, how) {
   $('overTitle').className = won0 === null ? 'brush' : 'hz';
   $('overTitle').textContent = won0 === null ? '무승부' : won0 ? '勝' : '敗';
   $('overKo').textContent = won0 === null ? '' : G.mode === '2p' ? `${who} 승리` : won0 ? '승리' : '패배';
-  const tally = (tm) => `${G.score[tm]}` + (G.prisoners[tm] ? ` (집 ${G.terr[tm]}, 포로 ${G.prisoners[tm]})` : '');
+  const tally = (tm) => `${G.score[tm]}` + (G.prisoners[tm] ? ` (집 ${G.terr[tm]}, 포로 ${G.prisoners[tm]}${G.dead && G.dead[tm] ? `, 그중 사석 ${G.dead[tm]}` : ''})` : '');
   $('overSub').textContent = how === 'king' ? `${who}이 ${loser} 왕의 기력을 모두 꺾었습니다` : `${TEAMS[0].name} ${tally(0)} 대 ${TEAMS[1].name} ${tally(1)}`;
   setTimeout(() => show('over'), 1600);
 }
