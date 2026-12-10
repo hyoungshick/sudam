@@ -10,9 +10,11 @@ A real-time territory strategy game by HERSOFT. Engrave barracks with your finge
 
     npx serve . -l 8080
 
-Debug options: `?notitle` skips the HERSOFT ident, `?autoplay` lets two computer players fight, `?speed=4` runs the simulation faster, `?seed=4242` fixes the map, `?ai0=builder&ai1=raider` sets computer styles (balanced, builder, raider), `?lv0=5&lv1=3` sets computer levels (1 to 5), `?lowfx` turns off the ink post-process.
+Debug options: `?opp0=hunjang&opp1=guksu` puts rivals on either side, `?nosq1` turns squads off for one side, `?notitle` skips the HERSOFT ident, `?autoplay` lets two computer players fight, `?speed=4` runs the simulation faster, `?seed=4242` fixes the map, `?ai0=builder&ai1=raider` sets computer styles (balanced, builder, raider), `?lv0=5&lv1=3` sets computer levels (1 to 5), `?lowfx` turns off the ink post-process.
 
-The title screen offers a match against the computer (five levels, or automatic levels that move up after a win and down after a loss), eight scenarios that teach one idea each, a two-player mode on one device, and an illustrated ten-page rulebook. Progress and settings are kept in localStorage (`sudam.pref`, `sudam.scen`, `sudam.colors`).
+The title screen offers Solo (six ink-portrait rivals, each a computer level plus a thinking time and a temperament, unlocked one after another), eight scenarios that teach one idea each, a two-player mode on one device, and an illustrated eleven-page rulebook. The interface is in Korean, English, Japanese and Chinese (`?lang=en`, or the buttons on the title screen; the device language is used first). Progress and settings are kept in localStorage (`sudam.opp`, `sudam.scen`, `sudam.colors2`, `sudam.lang`, `sudam.hints`).
+
+Controls: press and hold to raise soldiers; lift a still finger for a dark seal (they hold the spot) or flick it off for a pale seal (they form a squad that decides for itself); drag to draw a wall; press on enemy land to gather soldiers; double tap to charge.
 
 ## Layout
 
@@ -21,6 +23,9 @@ The title screen offers a match against the computer (five levels, or automatic 
     src/audio.js      synthesised gayageum, janggu, bells and gong on one beat clock
     src/main.js       rules, territory, AI levels, ink-wash rendering, input, screens
     src/scenarios.js  the eight scenarios (setup, goal, check, stars)
+    src/opponents.js  the six rivals and their ink-wash portraits
+    src/squads.js     pale-seal squads: objective scoring, shared path fields, formation and encirclement
+    src/i18n.js       language switch; translations in src/lang/{en,ja,zh}.js
     vendor/           three.js r160, fonts (Nanum Brush Script, Gowun Batang, Black Han Sans), offline
     assets/           concept art, textures, music, voice (added by pull request)
     docs/             design and briefs
