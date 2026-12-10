@@ -45,7 +45,7 @@ export const AU = {
   },
   sayAt: {},
   say(k, gap) {
-    const b = this.voices[k]; if (!b || !this.ctx) return;
+    const b = this.voices[k]; if (!b || !this.ctx || this.voice === false) return; // the voice lines are Korean
     const now = this.ctx.currentTime; if (gap && now - (this.sayAt[k] || -99) < gap) return; this.sayAt[k] = now;
     const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = b; g.gain.value = 0.85;
     s.connect(g); g.connect(this.sfx); const v = this.ctx.createGain(); v.gain.value = 0.15; g.connect(v).connect(this.verb);

@@ -1,3 +1,4 @@
+import { t } from './i18n.js';
 // SUDAM scenarios: short problems in the spirit of a Go problem book.
 // Each one sets up the board, states a goal, and is judged by check() every frame and timeout() when time runs out.
 // Positions are given as fractions of the board (team 0 plays on the left) and snapped to walkable ground.
@@ -8,7 +9,7 @@ export const SCENARIOS = [
     brief: '내 땅 아무 곳이나 꾹 누르세요. 누르는 동안 병사가 늘어나고, 손을 떼면 낙관이 찍힙니다. 병사들이 선 둘레는 금빛 선이 지나갈 때 내 집으로 물듭니다.',
     goal: '집 150 만들기', time: 75, seed: 1101, ai: null, ki: [120, 0],
     setup() {},
-    progress: (A) => `집 ${A.G.terr[0]} / 150`,
+    progress: (A) => t('scp.terr', { a: A.G.terr[0], b: 150 }),
     check: (A) => A.G.terr[0] >= 150 ? 'win' : null,
     timeout: () => 'lose',
     stars: (A) => A.used <= 30 ? 3 : A.used <= 50 ? 2 : 1,
@@ -19,7 +20,7 @@ export const SCENARIOS = [
     brief: '누른 채 손가락을 그으면 그 선을 따라 진을 칩니다. 강과 판 가장자리에 기대어 둘러싸면 적은 병사로도 넓은 집이 생깁니다.',
     goal: '집 320 만들기', time: 90, seed: 1202, ai: null, ki: [120, 0],
     setup() {},
-    progress: (A) => `집 ${A.G.terr[0]} / 320`,
+    progress: (A) => t('scp.terr', { a: A.G.terr[0], b: 320 }),
     check: (A) => A.G.terr[0] >= 320 ? 'win' : null,
     timeout: () => 'lose',
     stars: (A) => A.used <= 35 ? 3 : A.used <= 55 ? 2 : 1,
@@ -34,7 +35,7 @@ export const SCENARIOS = [
       A.group(1, c.x, c.y, 12, 'wall');
       A.ring(0, c.x, c.y, 62, 0.35 * Math.PI, 1.65 * Math.PI, 22);
     },
-    progress: (A) => `포로 ${A.G.prisoners[0]} / 8`,
+    progress: (A) => t('scp.pri', { a: A.G.prisoners[0], b: 8 }),
     check: (A) => A.G.prisoners[0] >= 8 ? 'win' : null,
     timeout: () => 'lose',
     stars: (A) => A.used <= 15 ? 3 : A.used <= 28 ? 2 : 1,
@@ -54,7 +55,7 @@ export const SCENARIOS = [
       // the opponent tries to close the gap twice
       for (const at of [10, 24]) if (A.t >= at && !A.state['closed' + at]) { A.state['closed' + at] = true; A.ring(1, A.state.c.x, A.state.c.y, 96, at === 10 ? 1.35 * Math.PI : 1.65 * Math.PI, at === 10 ? 1.6 * Math.PI : 1.88 * Math.PI, 6); }
     },
-    progress: (A) => `무리 ${A.tagged('core')}명 생존`,
+    progress: (A) => t('scp.alive', { n: A.tagged('core') }),
     check: (A) => A.tagged('core') < 10 ? 'lose' : null,
     timeout: (A) => A.tagged('core') >= 10 ? 'win' : 'lose',
     stars: (A) => A.tagged('core') >= 16 ? 3 : A.tagged('core') >= 13 ? 2 : 1,
@@ -70,7 +71,7 @@ export const SCENARIOS = [
       const c = A.spot(0.58, 0.5);
       A.group(1, c.x, c.y, 40, 'charge');
     },
-    progress: (A) => `왕 기력 ${Math.ceil(A.G.sides[0].king.hp)}`,
+    progress: (A) => t('scp.hp', { n: Math.ceil(A.G.sides[0].king.hp) }),
     check: () => null,
     timeout: () => 'win',
     stars: (A) => A.G.sides[0].king.hp >= 70 ? 3 : A.G.sides[0].king.hp >= 40 ? 2 : 1,
@@ -90,7 +91,7 @@ export const SCENARIOS = [
       const m = A.G.sides[0].king; A.ring(0, m.x, m.y, 45, 0, Math.PI * 2, 12, 'guard');
       A.settle();
     },
-    progress: (A) => `상대 왕 기력 ${Math.ceil(A.G.sides[1].king.hp)}`,
+    progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
     check: (A) => A.G.sides[1].king.hp <= 0 ? 'win' : null,
     timeout: () => 'lose',
     stars: (A) => A.used <= 70 ? 3 : A.used <= 95 ? 2 : 1,
@@ -105,7 +106,7 @@ export const SCENARIOS = [
       for (const [fx, fy] of [[0.62, 0.2], [0.75, 0.42], [0.65, 0.72], [0.82, 0.84]]) { const c = A.spot(fx, fy); A.ring(1, c.x, c.y, 65, 0, Math.PI * 1.5, 14); }
       A.settle();
     },
-    progress: (A) => `점수 ${A.G.score[0]} 대 ${A.G.score[1]}`,
+    progress: (A) => t('scp.score', { a: A.G.score[0], b: A.G.score[1] }),
     check: () => null,
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose',
     stars: (A) => A.G.score[0] - A.G.score[1] >= 60 ? 3 : A.G.score[0] - A.G.score[1] >= 25 ? 2 : 1,
@@ -116,7 +117,7 @@ export const SCENARIOS = [
     brief: '고수와의 정식 대국입니다. 집을 넓히고, 상대의 얇은 곳을 찌르고, 왕을 지키세요. 3분 동안 모든 것을 걸어 보세요.',
     goal: '고수에게 이기기', time: 180, dead: true, seed: 1808, ai: { level: 5, style: 'random' }, ki: null,
     setup() {},
-    progress: (A) => `점수 ${A.G.score[0]} 대 ${A.G.score[1]}`,
+    progress: (A) => t('scp.score', { a: A.G.score[0], b: A.G.score[1] }),
     check: (A) => A.G.sides[1].king.hp <= 0 ? 'win' : A.G.sides[0].king.hp <= 0 ? 'lose' : null,
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose',
     stars: (A) => A.G.sides[1].king.hp <= 0 || A.G.score[0] - A.G.score[1] >= 80 ? 3 : A.G.score[0] - A.G.score[1] >= 30 ? 2 : 1,

@@ -1,0 +1,68 @@
+// Languages: Korean is the source. Page text carries data-t keys (index.html), code text uses t('key').
+// Translations live in src/lang/<code>.js as { html, attr, js }.
+import en from './lang/en.js';
+import ja from './lang/ja.js';
+import zh from './lang/zh.js';
+
+export const LANGS = [['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh', '中文']];
+const PACKS = { en, ja, zh };
+
+// Korean source for text made in code
+const KO = {
+  'deny.side': '내 쪽에만 놓을 수 있어요', 'deny.foeLand': '상대의 집에는 놓을 수 없어요', 'deny.foeInfl': '상대 세력이 강한 곳이에요',
+  'deny.king': '상대 왕 가까이에는 놓을 수 없어요', 'deny.near': '적 병사와 너무 가까워요', 'deny.here': '여기에는 놓을 수 없어요',
+  'deny.mount': '산에는 낙관을 찍을 수 없어요', 'deny.stone': '돌밭에는 낙관을 찍을 수 없어요',
+  cool: '붓을 고르는 중', cap: '병력 한도에 도달했어요', noki: '기가 부족해요', far: '원정: 기가 1.5배 듭니다',
+  'hint.pale': '옅은 낙관: 병사들이 분대를 이뤄 스스로 판단합니다. 공격, 포위, 집 허물기, 왕 수비 중 가장 나은 것을 고릅니다',
+  'hint.dark': '진한 낙관: 병사들이 이 자리를 지킵니다. 손을 튕기듯 떼면 옅은 낙관이 됩니다',
+  charge: '{n}명 돌격', atari: '단수! {n}명이 둘러싸였습니다', captured: '{team}이 {n}명을 통째로 잡았습니다',
+  minLeft: '{m}분 남았습니다', sec30: '30초 남았습니다',
+  'opp.draw': '비겼구려. 한 판 더 두세.', 'opp.next': '다음 상대: {name} ({role})', 'opp.play': '{name}에게 도전',
+  'res.draw': '두 나라의 점수가 같습니다', 'res.win2p': '{who} 승리', 'res.win': '승리', 'res.lose': '패배', 'res.drawBig': '무승부',
+  'res.king': '{who}이 {loser} 왕의 기력을 모두 꺾었습니다', 'res.time': '3분이 지나 집과 포로를 셉니다',
+  'sc.ok': '{title} 성공', 'sc.fail': '{title} 실패', 'sc.goal': '목표: {goal}', 'sc.next': '다음 시나리오',
+  'hud.terr': '집', 'hud.meta': '병사 {n}/{cap}', 'hud.pri': '포로 {n}', 'hud.flag': '깃발 {n}', 'hud.goal': '목표',
+  'title.play': '상대 {total}명과 겨루기', 'title.playBeat': '상대 {total}명 중 {beat}명을 이김',
+  'ros.lockRole': '앞 상대를 이기면', 'ros.about': '{name} · {role}  {about}  (전적 {w}승 {l}패)', 'ros.aboutNew': '{name} · {role}  {about}',
+  'ros.lockAbout': '{name}을(를) 이기면 만날 수 있습니다.', 'ros.wins': '이긴 상대 {beat} / {total}',
+  'set.eyeAi': '대국 준비', 'set.eye2p': '둘이서 대국 준비', 'set.titleAi': '컴퓨터와 대국', 'set.title2p': '한 기기로 마주 앉아', 'set.vs': '{name}에게 도전',
+  'set.me': '나', 'set.opp': '상대', 'set.left': '왼쪽', 'set.right': '오른쪽', 'set.map': '지도 {seed}', 'set.similar': '{a}: {b}과 비슷해서 고를 수 없어요',
+  'scen.locked': '앞 시나리오를 풀면 열립니다', 'scen.no': '시나리오 {i} · {tag}', 'scen.goal': '목표 · {goal}', 'scen.time': '제한 시간 {time}',
+  'rules.page': '{n}쪽', 'rules.close': '덮기', 'rules.next': '다음 ›', 'snd.off': '소리 끄기', 'snd.on': '소리 켜기',
+  'tbl.terr': '집', 'tbl.pri': '포로', 'tbl.score': '점수', 'tbl.dead': '사석 {n}',
+  team0: '홍군', team1: '청군', seal: '진', logo: '수담', doctitle: '수담 · 실시간 바둑',
+  pig0: '쪽빛', pig1: '주홍', pig2: '송화', pig3: '청록', pig4: '자주', pig5: '대자', pig6: '연지', pig7: '하늘',
+  lv1: '입문', lv2: '초급', lv3: '중급', lv4: '상급', lv5: '고수',
+  'scp.terr': '집 {a} / {b}', 'scp.pri': '포로 {a} / {b}', 'scp.alive': '무리 {n}명 생존', 'scp.hp': '왕 기력 {n}', 'scp.ehp': '상대 왕 기력 {n}', 'scp.score': '점수 {a} 대 {b}',
+  'sq.king': '왕 돌격', 'sq.hunt': '포위', 'sq.raid': '집 허물기', 'sq.defend': '왕 수비', 'sq.join': '합류', 'sq.rally': '집결'
+};
+
+const pick = () => {
+  try { const s = localStorage.getItem('sudam.lang'); if (s && (s === 'ko' || PACKS[s])) return s; } catch (_) { /* storage unavailable */ }
+  const q = new URLSearchParams(location.search).get('lang'); if (q && (q === 'ko' || PACKS[q])) return q;
+  for (const l of navigator.languages || [navigator.language || 'ko']) { const c = (l || '').slice(0, 2).toLowerCase(); if (c === 'ko' || PACKS[c]) return c; }
+  return 'en';
+};
+let lang = pick();
+export const getLang = () => lang;
+
+const fill = (s, v) => v ? s.replace(/\{(\w+)\}/g, (_, k) => (v[k] === undefined ? '' : v[k])) : s;
+export function t(key, v) { const P = PACKS[lang]; const s = (P && P.js[key]) || KO[key] || key; return fill(s, v); }
+// text that lives in data files (scenarios, opponents): Korean in the file, translations in the packs
+export function tx(key, ko, v) { const P = PACKS[lang]; return fill((P && P.js[key]) || ko, v); }
+
+export function applyDom() {
+  document.documentElement.lang = lang;
+  const P = PACKS[lang];
+  document.querySelectorAll('[data-t]').forEach((el) => {
+    if (el.dataset.ko === undefined) el.dataset.ko = el.innerHTML;
+    el.innerHTML = (P && P.html[el.dataset.t]) || el.dataset.ko;
+  });
+  document.querySelectorAll('[data-ta]').forEach((el) => {
+    const a = el.hasAttribute('aria-label') ? 'aria-label' : 'title';
+    if (el.dataset.koa === undefined) el.dataset.koa = el.getAttribute(a) || '';
+    el.setAttribute(a, (P && P.attr[el.dataset.ta]) || el.dataset.koa);
+  });
+  document.title = t('doctitle');
+}
+export function setLang(code) { lang = code; try { localStorage.setItem('sudam.lang', code); } catch (_) { /* ignore */ } applyDom(); }
