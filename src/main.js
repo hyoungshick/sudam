@@ -819,7 +819,7 @@ function aiThink(tm, dt) {
   if ((sty.adapt || lv.adapt) && G.timeLeft < 100) {
     const lead = G.score[tm] - G.score[1 - tm];
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
-    else if (lead > 40) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 });
+    else if (lead > 40 && !sty.relentless) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 }); // 기신 never sits on a lead
   }
   const spare = Math.min(Math.floor(Math.max(0, sd.ki - Math.max(sty.reserve || 0, threat ? lv.keep : 0)) / CFG.kiCost), left, CFG.maxBatch);
   // stronger players never sit on a full purse of ki

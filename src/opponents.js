@@ -31,7 +31,7 @@ export const OPPONENTS = [
   // sixteen lines read ahead) and, unlike the cautious 국수, presses the king from the start like 돌쇠, but with reading:
   // the quickest hand, deep seals on the far bank, charges from several sides, and little ki parked on guard duty.
   { id: 'gisin', name: '기신', role: '바둑의 신', level: 5, label: 6, think: [0.28, 0.55], deep: 3.0, reads: 16, hidden: true, map: 'cloud-peaks', realm: 'mist', style: 'balanced',
-    sty: { guard: 14, line: 1.2, charge: 0.8, chargeMin: 32, dtapMin: 70, cmd: 0.9, invade: 0.45, deep: 0.65, reserve: 12 },
+    sty: { guard: 14, line: 1.2, charge: 0.8, chargeMin: 32, dtapMin: 70, cmd: 0.9, invade: 0.45, deep: 0.65, reserve: 12, relentless: true },
     lvx: { react: 1, keep: 16, charge: 1.1, deep: 1, invade: 0.9, guard: 1 },
     about: '바둑의 신. 누구보다 많은 수를 읽고, 처음부터 왕의 숨통을 조여 옵니다.',
     hello: '네가 둘 수는 이미 다 읽었다.', win: '판은 넓으나 길은 하나뿐이다.', lose: '이토록 즐거운 수담은 오랜만이구나.',
