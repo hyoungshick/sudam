@@ -141,7 +141,7 @@ function sealTex(tm) {
   const pts = []; for (let i = 0; i < 40; i++) { const s = i / 40 * 4, side = Math.floor(s), u = s - side, j = () => (r() - 0.5) * 5; const p = [[14 + u * 100, 14], [114, 14 + u * 100], [114 - u * 100, 114], [14, 114 - u * 100]][side]; pts.push([p[0] + j(), p[1] + j()]); }
   pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill();
   x.globalCompositeOperation = 'destination-out';
-  x.font = 'bold 76px "Gowun Batang", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('陣', 64, 68);
+  x.font = '78px "Sudam Hanja", "Gowun Batang", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('陣', 64, 66);
   x.lineWidth = 5; x.strokeRect(24, 24, 80, 80);
   for (let i = 0; i < 40; i++) { x.beginPath(); x.arc(14 + r() * 100, 14 + r() * 100, r() * 2.5, 0, 6.283); x.fill(); }
   return canvasTex(c);
@@ -299,15 +299,30 @@ const groundY = (x, y) => { const b = bridgeDeck(MAP, x, y); const h = heightAt(
 const gridT = (x, y) => MAP.grid[cellIndex(x, y)];
 const walkable = (x, y) => x >= 0 && y >= 0 && x < W && y < H && walkableT(gridT(x, y));
 const sideOf = (x, y) => x < riverX(MAP, y) ? 0 : 1;
-function canPlace(team, x, y) {
-  if (x < 40 || y < 40 || x > W - 40 || y > H - 40) return false;
-  const t = gridT(x, y);
-  if (t !== T.GRASS && t !== T.FOREST) return false;
-  if (Math.abs(x - riverX(MAP, y)) < CFG.riverHalf + 16) return false;
-  if (MAP.slope[cellIndex(x, y)] > 0.9) return false;
-  return sideOf(x, y) === team;
+// As in Go, a seal may go on any empty ground, except ground the opponent already holds:
+// their territory, ground their soldiers dominate, right next to their soldiers, or near their king.
+// Two players on one device each keep to their own half of the screen.
+function enemyBlock(team, x, y) {
+  if (!G) return sideOf(x, y) === team ? '' : '내 쪽에만 놓을 수 있어요';
+  if (G.mode === '2p' && sideOf(x, y) !== team) return '내 쪽에만 놓을 수 있어요';
+  const c = tIndex(x, y), foe = 1 - team;
+  if (G.settled[c] === foe) return '상대의 집에는 놓을 수 없어요';
+  if (G.infl[foe][c] > 0.6) return '상대 세력이 강한 곳이에요';
+  const k = G.sides[foe].king; if (dist(x, y, k.x, k.y) < 230) return '상대 왕 가까이에는 놓을 수 없어요';
+  let near = false; forNear(x, y, 55, (s) => { if (!near && s.team === foe && (s.x - x) ** 2 + (s.y - y) ** 2 < 55 * 55) near = true; });
+  return near ? '적 병사와 너무 가까워요' : '';
 }
-const lineOK = (team, x, y) => x > 30 && y > 30 && x < W - 30 && y < H - 30 && walkable(x, y) && gridT(x, y) !== T.FORD && gridT(x, y) !== T.BRIDGE && sideOf(x, y) === team && Math.abs(x - riverX(MAP, y)) > CFG.riverHalf + 8;
+function placeWhy(team, x, y) {
+  if (x < 40 || y < 40 || x > W - 40 || y > H - 40) return '여기에는 놓을 수 없어요';
+  const t = gridT(x, y);
+  if (t !== T.GRASS && t !== T.FOREST) return t === T.MOUNT ? '산에는 낙관을 찍을 수 없어요' : t === T.STONE ? '돌밭에는 낙관을 찍을 수 없어요' : '여기에는 놓을 수 없어요';
+  if (Math.abs(x - riverX(MAP, y)) < CFG.riverHalf + 16 || MAP.slope[cellIndex(x, y)] > 0.9) return '여기에는 놓을 수 없어요';
+  return enemyBlock(team, x, y);
+}
+const canPlace = (team, x, y) => placeWhy(team, x, y) === '';
+const lineOK = (team, x, y) => x > 30 && y > 30 && x < W - 30 && y < H - 30 && walkable(x, y) && gridT(x, y) !== T.FORD && gridT(x, y) !== T.BRIDGE && Math.abs(x - riverX(MAP, y)) > CFG.riverHalf + 8 && enemyBlock(team, x, y) === '';
+// sending soldiers onto the far bank costs more ki
+const kiMult = (team, x, y) => sideOf(x, y) === team ? 1 : 1.5;
 
 function buildWorld() {
   if (world) { scene.remove(world.group); disposeGroup(world.group); }
@@ -471,7 +486,7 @@ function newGame(mode, keepMap) {
   G = {
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
-    infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terrT: 0, sweepCol: -1,
+    infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1,
     flags: [], groupT: 0, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
     ai: [{ t: 0, next: 1.5, cmdT: 12 }, { t: 0, next: 1.0, cmdT: 10 }]
   };
@@ -518,17 +533,20 @@ function rebuildThreat() {
 function beginHold(id, team, x, y) {
   const sd = G.sides[team];
   if (sd.cool > 0) { toast('붓을 고르는 중'); return; }
-  if (!canPlace(team, x, y)) { splash(x, y, INK, 6, 2, 0.6); toast('여기에는 놓을 수 없어요'); return; }
-  if (CFG.cap - used(team) <= 0) { toast('병력 한도에 도달했어요'); return; }
-  if (sd.ki < CFG.kiCost) { toast('기가 부족해요'); return; }
+  const why = placeWhy(team, x, y);
+  if (why) { splash(x, y, INK, 6, 2, 0.6); toast(why); AU.deny(); return; }
+  if (CFG.cap - used(team) <= 0) { toast('병력 한도에 도달했어요'); AU.deny(); return; }
+  const mult = kiMult(team, x, y);
+  if (sd.ki < CFG.kiCost * mult) { toast('기가 부족해요'); AU.deny(); return; }
   const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
-  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0 });
+  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult });
+  if (mult > 1 && (team === 0 || G.mode === '2p')) toast('원정: 기가 1.5배 듭니다');
 }
 function moveHold(id, x, y) {
   const h = G.holds.get(id); if (!h) return;
   const last = h.path[h.path.length - 1];
   if (!h.line && dist(x, y, h.x, h.y) > 26) h.line = true;
-  if (!h.line || h.len > 460 || dist(x, y, last[0], last[1]) < 12 || !lineOK(h.team, x, y)) return;
+  if (!h.line || h.len > Math.min(460, 40 + h.count * CFG.lineGap) || dist(x, y, last[0], last[1]) < 12 || !lineOK(h.team, x, y)) return;
   h.len += dist(x, y, last[0], last[1]); h.path.push([x, y]);
   if (h.stroke) { scene.remove(h.stroke); h.stroke.geometry.dispose(); }
   h.stroke = strokeMesh(h.team, h.path, 1.6); scene.add(h.stroke);
@@ -556,23 +574,31 @@ function strokeMesh(tm, path, width) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aUV', new THREE.BufferAttribute(UV, 2)); g.setIndex(idx);
   const m = new THREE.Mesh(g, strokeMat(tm)); m.renderOrder = 3; return m;
 }
-function spend(tm, count, paid) { if (paid) return true; const c = count * CFG.kiCost; if (G.sides[tm].ki < c) return false; G.sides[tm].ki -= c; return true; }
+function spend(tm, count, paid, mult) { if (paid) return true; const c = count * CFG.kiCost * (mult || 1); if (G.sides[tm].ki < c) return false; G.sides[tm].ki -= c; return true; }
 function placePoint(team, x, y, count, aiPays, mesh) {
   const sd = G.sides[team];
-  if (aiPays && !spend(team, count, false)) return false;
+  if (aiPays && !spend(team, count, false, kiMult(team, x, y))) return false;
   if (!mesh) { mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh); }
   const mode = dist(x, y, sd.king.x, sd.king.y) < 200 ? 'guard' : 'charge';
   G.barracks.push({ team, x, y, queue: count, total: count, t: 0, mode, fade: 0, mesh });
   sd.pending += count; sd.cool = CFG.cooldown;
-  AU.stamp(team, count >= 20, panOf(x));
+  AU.stamp(team, count >= 20, panOf(x), sideOf(x, y) !== team);
   splash(x, y, TEAMS[team].col, 10 + count / 2, 3, 1);
   return true;
 }
 function placeLine(team, path, count, aiPays, stroke) {
   const sd = G.sides[team];
-  if (aiPays && !spend(team, count, false)) return false;
+  if (aiPays && !spend(team, count, false, kiMult(team, path[0][0], path[0][1]))) return false;
   // resample the path evenly; long thin lines, or two rows when crowded
-  const segs = []; let L = 0; for (let i = 1; i < path.length; i++) { const l = dist(path[i][0], path[i][1], path[i - 1][0], path[i - 1][1]); segs.push(l); L += l; }
+  let segs = []; let L = 0; for (let i = 1; i < path.length; i++) { const l = dist(path[i][0], path[i][1], path[i - 1][0], path[i - 1][1]); segs.push(l); L += l; }
+  // soldiers stand at most lineGap apart, so a long stroke with few soldiers is cut short
+  const maxL = Math.max(30, count * CFG.lineGap);
+  if (L > maxL) {
+    const np = [path[0]]; let acc = 0;
+    for (let i = 1; i < path.length; i++) { const l = segs[i - 1]; if (acc + l >= maxL) { const u = (maxL - acc) / l; np.push([path[i - 1][0] + (path[i][0] - path[i - 1][0]) * u, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * u]); break; } acc += l; np.push(path[i]); }
+    path = np; segs = []; L = 0; for (let i = 1; i < path.length; i++) { const l = dist(path[i][0], path[i][1], path[i - 1][0], path[i - 1][1]); segs.push(l); L += l; }
+    if (stroke) { scene.remove(stroke); stroke.geometry.dispose(); stroke = null; }
+  }
   const rows = Math.max(1, Math.ceil(count * 9.5 / Math.max(L, 1))), perRow = Math.ceil(count / rows), anchors = [];
   const at = (s) => { let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; } const u = clamp(s / (segs[i] || 1), 0, 1), a = path[i], b = path[i + 1]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [a[0] + dx * u, a[1] + dy * u, -dy / l, dx / l]; };
   for (let r = 0; r < rows && anchors.length < count; r++) for (let k = 0; k < perRow && anchors.length < count; k++) {
@@ -583,7 +609,7 @@ function placeLine(team, path, count, aiPays, stroke) {
   const mid = path[path.length >> 1], mesh = new THREE.Group();
   G.barracks.push({ team, x: mid[0], y: mid[1], queue: anchors.length, total: anchors.length, t: 0, mode: 'hold', fade: 0, mesh, stroke, anchors });
   sd.pending += anchors.length; sd.cool = CFG.cooldown;
-  AU.stamp(team, anchors.length >= 20, panOf(mid[0]));
+  AU.stamp(team, anchors.length >= 20, panOf(mid[0]), sideOf(mid[0], mid[1]) !== team);
   return true;
 }
 function beginCmd(team, x, y, ai) {
@@ -612,9 +638,9 @@ function chargeOrder(team, x, y) {
 // ===================================================================== computer opponent
 // three playing styles so that different plans meet: territory first, raids on the king, or a mix
 const STYLES = {
-  balanced: { name: '균형형', line: 1, charge: 0.6, chargeMin: 40, cmd: 1, dtapMin: 120, guard: 14 },
-  builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18 },
-  raider: { name: '공격 위주', line: 0.65, charge: 0.9, chargeMin: 30, cmd: 1.4, dtapMin: 50, guard: 8 }
+  balanced: { name: '균형형', line: 1, charge: 0.6, chargeMin: 40, cmd: 1, dtapMin: 120, guard: 14, invade: 0.3, deep: 0.4 },
+  builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18, invade: 0.15, deep: 0 },
+  raider: { name: '공격 위주', line: 0.65, charge: 0.9, chargeMin: 30, cmd: 1.4, dtapMin: 50, guard: 8, invade: 0.3, deep: 0.7 }
 };
 function findSpot(tm, x, y, spread, test) { for (let i = 0; i < 60; i++) { const k = 1 + i / 10, px = x + (Math.random() - 0.5) * spread * k, py = y + (Math.random() - 0.5) * spread * k; if ((test || canPlace)(tm, px, py)) return { x: px, y: py }; } return null; }
 function aiThink(tm, dt) {
@@ -661,11 +687,33 @@ function aiThink(tm, dt) {
     }
     if (best) { beginCmd(tm, best.x, best.y, true); return; }
   }
-  // 3. lines that wall off ground, leaning on the river and the rim like stones on the edge of the board
+  // 3. invade: drop a small ring of soldiers into empty ground inside the opponent's framework
+  if (canN >= 12 && mine.length > 30 && Math.random() < sty.invade) {
+    let best = null, bs = -1e9;
+    for (let i = 0; i < 30; i++) {
+      const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), x = tm ? 90 + Math.random() * (rx - 150) : rx + 60 + Math.random() * (W - rx - 150);
+      if (!canPlace(tm, x, y)) continue;
+      const tx = (x / TC) | 0, ty = (y / TC) | 0; let foeLand = 0;
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const X = tx + dx, Y = ty + dy; if (X >= 0 && Y >= 0 && X < TW && Y < TH && G.settled[Y * TW + X] === 1 - tm) foeLand++; }
+      const sc = foeLand * 1.5 - G.infl[1 - tm][tIndex(x, y)] * 30 + Math.random() * 10;
+      if (sc > bs) { bs = sc; best = { x, y }; }
+    }
+    if (best && bs > 8) {
+      const ring = []; for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI * 1.6, x = best.x + Math.cos(a) * 45, y = best.y + Math.sin(a) * 45; if (lineOK(tm, x, y)) ring.push([x, y]); }
+      if (ring.length >= 5 && placeLine(tm, ring, Math.min(canN, 14 + ((Math.random() * 8) | 0)), true)) return;
+    }
+  }
+  // 4. lines that wall off ground, leaning on the river and the rim like stones on the edge of the board
   const lineChance = Math.min(0.95, (mine.length < 90 ? 0.75 : 0.4) * sty.line);
   if (canN >= 10 && Math.random() < lineChance) { const L = aiLine(tm); if (L) { placeLine(tm, L, Math.min(canN, 12 + ((Math.random() * 12) | 0)), true); return; } }
-  // 4. a charge at the king through the crossing with the fewest defenders
+  // 5. a charge at the king: stamped deep on the far bank, or from the crossing with the fewest defenders
   if (mine.length >= sty.chargeMin && canN >= 16 && Math.random() < sty.charge) {
+    const ek = G.sides[1 - tm].king;
+    if (Math.random() < sty.deep) {
+      let p = null, pd = 1e9;
+      for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, r = 240 + Math.random() * 220, x = ek.x + Math.cos(a) * r, y = ek.y + Math.sin(a) * r; if (canPlace(tm, x, y) && G.infl[1 - tm][tIndex(x, y)] < 0.3) { const d = dist(x, y, ek.x, ek.y); if (d < pd) { pd = d; p = { x, y }; } } }
+      if (p && placePoint(tm, p.x, p.y, Math.min(Math.floor(sd.ki / (CFG.kiCost * 1.5)), left, CFG.maxBatch, 18 + ((Math.random() * 14) | 0)), true)) return;
+    }
     let best = null, bs = 1e9;
     for (const by of MAP.bridges.concat([MAP.ford])) { const sc = foes.filter((s) => dist(s.x, s.y, riverX(MAP, by), by) < 280).length + Math.random() * 4; if (sc < bs) { bs = sc; best = by; } }
     const p = findSpot(tm, riverX(MAP, best) + (tm ? 1 : -1) * (90 + Math.random() * 120), best + (Math.random() - 0.5) * 140, 100);
@@ -705,7 +753,8 @@ function tick16(step) {
   for (const h of G.holds.values()) {
     h.t++;
     const sd = G.sides[h.team], k = h.t > 8 ? 2 : 1;
-    for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < CFG.cap && sd.ki >= CFG.kiCost) { h.count++; sd.ki -= CFG.kiCost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
+    const cost = CFG.kiCost * (h.mult || 1);
+    for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
   }
   G.budget = { clash: 2, pop: 2, fade: 2 };
   for (const b of G.barracks) {
@@ -829,6 +878,11 @@ function checkGroups() {
     const prev = gp.reduce((m, s) => Math.max(m, s.atari), 0);
     if (bits(blocked) === 8 && bits(enemy) >= 5) {
       const a = prev + 0.5; for (const s of gp) s.atari = a;
+      if (prev === 0 && gp.length >= 4 && G.time - (G.atariCue || -9) > 3) {
+        G.atariCue = G.time; const mine = !AU.isFoe(tm);
+        AU.atari(mine, panOf(cx));
+        if (mine && G.mode === 'ai') toast(`단수! ${gp.length}명이 둘러싸였습니다`);
+      }
       G.ataris.push({ team: tm, x: cx, y: cy, r: r + 22, prog: a / 1.5 });
       if (a >= 1.5) caught.push(gp);
     } else for (const s of gp) s.atari = 0;
@@ -837,7 +891,9 @@ function checkGroups() {
     const set = new Set(gp), tm = gp[0].team; let cx = 0, cy = 0;
     for (const s of gp) { cx += s.x; cy += s.y; splash(s.x, s.y, INK, 4, 2.5, 1.1); splash(s.x, s.y, TEAMS[tm].col, 2, 2, 0.9); }
     G.soldiers = G.soldiers.filter((s) => !set.has(s)); G.kos += gp.length; G.captured += gp.length;
-    AU.capture(gp.length, panOf(cx / gp.length));
+    // captured soldiers are prisoners: a point each for the captor, as in Go, plus ki
+    G.prisoners[1 - tm] += gp.length; G.sides[1 - tm].ki = Math.min(CFG.kiMax, G.sides[1 - tm].ki + gp.length * 1.2);
+    AU.capture(gp.length, panOf(cx / gp.length), AU.isFoe(1 - tm));
     toast(`${TEAMS[1 - tm].name}이 ${gp.length}명을 통째로 잡았습니다`);
   }
 }
@@ -861,7 +917,7 @@ function update(dt) {
 
   for (const sd of G.sides) {
     sd.cool = Math.max(0, sd.cool - dt);
-    sd.ki = Math.min(CFG.kiMax, sd.ki + (CFG.kiRegen + G.score[sd.team] / 250 + sd.flagsN * 0.3) * dt);
+    sd.ki = Math.min(CFG.kiMax, sd.ki + (CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3) * dt);
   }
   if (G.mode === 'ai') aiThink(1, dt);
   if (AUTOPLAY) aiThink(0, dt);
@@ -990,7 +1046,7 @@ function update(dt) {
     const eff = Math.max(0, att - def * 0.8), mul = k.sectors >= 6 ? 2.6 : k.sectors >= 4 ? 1.4 : 0.5;
     k.dps = Math.min(28, eff * 0.6 * mul);
     if (k.dps > 0) {
-      k.hp = Math.max(0, k.hp - k.dps * dt); k.hitT = 0.15;
+      k.hp = Math.max(0, k.hp - k.dps * dt); k.hitT = 0.15; AU.kingHit(!AU.isFoe(sd.team), panOf(k.x));
       if (Math.random() < dt * 6) splash(k.x, k.y, TEAMS[sd.team].col, 1, 2, 0.6);
       if (G.time - k.alarmAt > 2.5) { k.alarmAt = G.time; if (sd.team === 0 || G.mode === '2p') { AU.alarm(); if (k.hp < 70) AU.say('king-danger', 9); } }
     }
@@ -998,15 +1054,26 @@ function update(dt) {
   }
   if (kos.length) {
     const gone = new Set(kos);
-    for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); AU.die(s.team, panOf(s.x)); }
+    for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); AU.die(s.team, panOf(s.x)); const o = G.sides[1 - s.team]; o.ki = Math.min(CFG.kiMax, o.ki + 0.5); }
     G.soldiers = G.soldiers.filter((s) => !gone.has(s)); G.kos += gone.size;
   }
   G.fightRate += (fights - G.fightRate) * Math.min(1, dt * 1.2);
   AU.intensity = clamp(0.15 + G.fightRate / 40 + G.soldiers.length / 900 + (G.timeLeft < 30 ? 0.3 : 0), 0.15, 1);
   AU.climax = G.timeLeft < 30; AU.countdown = G.timeLeft < 10;
+  // situational cues: first big clash, danger music, lead changes, full ki, minute marks
+  if (G.fightRate > 4 && G.time - (G.battleAt || -99) > 25) { G.battleAt = G.time; AU.battleOpen(); }
+  const me = G.mode === 'ai' && !AUTOPLAY ? 0 : -1;
+  AU.tension = me === 0 ? (G.sides[0].king.hp < 50 || G.ataris.some((a) => a.team === 0) ? 1 : 0) : (Math.min(G.sides[0].king.hp, G.sides[1].king.hp) < 40 ? 1 : 0);
+  const lead = G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1;
+  if (lead >= 0 && lead !== G.leader && G.time > 20 && Math.abs(G.score[0] - G.score[1]) > 15) { if (G.leader !== undefined && G.leader >= 0) AU.leadChange(me < 0 || lead === me); G.leader = lead; }
+  else if (G.leader === undefined && lead >= 0) G.leader = lead;
+  if (me === 0) { const full = G.sides[0].ki >= CFG.kiMax - 0.01; if (full && !G.kiWasFull) AU.kiFull(); G.kiWasFull = full; }
+  for (const mark of [120, 60]) if (G.timeLeft < mark && (G.markDone || 999) > mark) { G.markDone = mark; AU.timeMark(false); toast(`${mark / 60}분 남았습니다`); }
+  if (G.timeLeft < 30 && !G.warned30b) { G.warned30b = true; AU.timeMark(true); }
   if (G.timeLeft < 30 && !G.warned30) { G.warned30 = true; toast('30초 남았습니다'); }
 
-  G.score = [0, 0]; for (let c = 0; c < TN; c++) { const s = G.settled[c]; if (s >= 0) G.score[s]++; }
+  G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const s = G.settled[c]; if (s >= 0) G.terr[s]++; }
+  G.score = [G.terr[0] + G.prisoners[0], G.terr[1] + G.prisoners[1]];
   for (const b of G.barracks) { b.t += dt; if (b.queue <= 0) b.fade += dt; }
   G.barracks = G.barracks.filter((b) => { if (b.fade < 2.5) return true; scene.remove(b.mesh); disposeGroup(b.mesh); if (b.stroke) { scene.remove(b.stroke); disposeGroup(b.stroke); } return false; });
   for (const fl of G.flags) { if (fl.dying) fl.rise -= dt * 1.5; else fl.rise = Math.min(1, fl.rise + dt * 1.6); }
@@ -1030,8 +1097,12 @@ function endGame(winner, how) {
   AU.sting(won); setTimeout(() => AU.say(won ? 'victory' : 'defeat'), 700);
   if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
-  $('overTitle').textContent = winner < 0 ? '무승부' : G.mode === '2p' ? `${who} 승리` : (winner === 0 ? '승리' : '패배');
-  $('overSub').textContent = how === 'king' ? `${who}이 ${loser} 왕의 기력을 모두 꺾었습니다` : `집 ${G.score[0]} 대 ${G.score[1]}` + (winner < 0 ? '' : `, ${who}이 땅을 더 넓게 차지했습니다`);
+  const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === 0;
+  $('overTitle').className = won0 === null ? 'brush' : 'hz';
+  $('overTitle').textContent = won0 === null ? '무승부' : won0 ? '勝' : '敗';
+  $('overKo').textContent = won0 === null ? '' : G.mode === '2p' ? `${who} 승리` : won0 ? '승리' : '패배';
+  const tally = (tm) => `${G.score[tm]}` + (G.prisoners[tm] ? ` (집 ${G.terr[tm]}, 포로 ${G.prisoners[tm]})` : '');
+  $('overSub').textContent = how === 'king' ? `${who}이 ${loser} 왕의 기력을 모두 꺾었습니다` : `${TEAMS[0].name} ${tally(0)} 대 ${TEAMS[1].name} ${tally(1)}`;
   setTimeout(() => show('over'), 1600);
 }
 
@@ -1198,7 +1269,7 @@ function updateHud() {
     $('score' + sx).innerHTML = `${G.score[tm]}<small>집</small>`;
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
-    $('meta' + sx).textContent = `병사 ${used(tm)}/${CFG.cap}` + (sd.flagsN ? ` · 깃발 ${sd.flagsN}` : '');
+    $('meta' + sx).textContent = `병사 ${used(tm)}/${CFG.cap}` + (G.prisoners[tm] ? ` · 포로 ${G.prisoners[tm]}` : '') + (sd.flagsN ? ` · 깃발 ${sd.flagsN}` : '');
   }
   const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('timer').classList.toggle('hot', s <= 30);
 }
@@ -1232,10 +1303,12 @@ canvas.addEventListener('pointerdown', (e) => {
   const p = pickGround(e); if (!p) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
   if (G.mode === '2p') { beginHold(e.pointerId, sideOf(p.x, p.y), p.x, p.y); return; }
-  if (sideOf(p.x, p.y) === 0) { beginHold(e.pointerId, 0, p.x, p.y); return; }
   const now = performance.now();
   if (now - lastFarTap.t < 380 && Math.hypot(e.clientX - lastFarTap.x, e.clientY - lastFarTap.y) < 60) { lastFarTap.t = 0; chargeOrder(0, p.x, p.y); return; }
   lastFarTap = { t: now, x: e.clientX, y: e.clientY };
+  // empty ground takes a seal; ground the enemy holds is where you lead your soldiers instead
+  const why = placeWhy(0, p.x, p.y), enemyHeld = why && enemyBlock(0, p.x, p.y) !== '';
+  if (!why || !enemyHeld) { beginHold(e.pointerId, 0, p.x, p.y); return; }
   beginCmd(0, p.x, p.y); cmdPointer.set(e.pointerId, 0);
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -1280,7 +1353,7 @@ function runIdent(done) {
 const PERF = { u: 0, d: 0, n: 0 };
 async function boot() {
   paperGrain();
-  try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('bold 76px "Gowun Batang"', '陣')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
+  try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('76px "Sudam Hanja"', '陣氣王勝敗手談')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
   TREES = treeAtlas(); FAR = farRangeTex(); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
   buildTeamTextures(); buildPicker();
   window.addEventListener('resize', fitCamera);
