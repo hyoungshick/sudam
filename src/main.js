@@ -693,25 +693,29 @@ function placePoint(team, x, y, count, aiPays, mesh, how) {
   splash(x, y, TEAMS[team].col, 10 + count / 2, 3, 1);
   return true;
 }
-function placeLine(team, path, count, aiPays, stroke) {
-  const sd = G.sides[team];
-  if (aiPays && !spend(team, count, false, kiMult(team, path[0][0], path[0][1]))) return false;
-  // resample the path evenly; long thin lines, or two rows when crowded
+// where the soldiers of a drawn line will stand: evenly along the stroke, at most lineGap apart (a long stroke with
+// few soldiers is cut short), in two rows when crowded. The preview while drawing uses the same plan.
+function lineAnchors(path, count) {
   let segs = []; let L = 0; for (let i = 1; i < path.length; i++) { const l = dist(path[i][0], path[i][1], path[i - 1][0], path[i - 1][1]); segs.push(l); L += l; }
-  // soldiers stand at most lineGap apart, so a long stroke with few soldiers is cut short
-  const maxL = Math.max(30, count * CFG.lineGap);
+  const maxL = Math.max(30, count * CFG.lineGap); let cut = false;
   if (L > maxL) {
     const np = [path[0]]; let acc = 0;
     for (let i = 1; i < path.length; i++) { const l = segs[i - 1]; if (acc + l >= maxL) { const u = (maxL - acc) / l; np.push([path[i - 1][0] + (path[i][0] - path[i - 1][0]) * u, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * u]); break; } acc += l; np.push(path[i]); }
-    path = np; segs = []; L = 0; for (let i = 1; i < path.length; i++) { const l = dist(path[i][0], path[i][1], path[i - 1][0], path[i - 1][1]); segs.push(l); L += l; }
-    if (stroke) { scene.remove(stroke); stroke.geometry.dispose(); stroke = null; }
+    path = np; cut = true; segs = []; L = 0; for (let i = 1; i < path.length; i++) { const l = dist(path[i][0], path[i][1], path[i - 1][0], path[i - 1][1]); segs.push(l); L += l; }
   }
   const rows = Math.max(1, Math.ceil(count * 9.5 / Math.max(L, 1))), perRow = Math.ceil(count / rows), anchors = [];
-  const at = (s) => { let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; } const u = clamp(s / (segs[i] || 1), 0, 1), a = path[i], b = path[i + 1]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [a[0] + dx * u, a[1] + dy * u, -dy / l, dx / l]; };
+  const at = (s) => { let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; } const u = clamp(s / (segs[i] || 1), 0, 1), a = path[i], b = path[i + 1] || path[i]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [a[0] + dx * u, a[1] + dy * u, -dy / l, dx / l]; };
   for (let r = 0; r < rows && anchors.length < count; r++) for (let k = 0; k < perRow && anchors.length < count; k++) {
     const [x, y, nx, ny] = at((k + 0.5) / perRow * L), off = (r - (rows - 1) / 2) * 10;
     const ax = x + nx * off, ay = y + ny * off; anchors.push(walkable(ax, ay) ? [ax, ay] : [x, y]);
   }
+  return { anchors, path, cut };
+}
+function placeLine(team, path, count, aiPays, stroke) {
+  const sd = G.sides[team];
+  if (aiPays && !spend(team, count, false, kiMult(team, path[0][0], path[0][1]))) return false;
+  const plan = lineAnchors(path, count), anchors = plan.anchors;
+  if (plan.cut) { path = plan.path; if (stroke) { scene.remove(stroke); stroke.geometry.dispose(); stroke = null; } }
   if (!stroke) { stroke = strokeMesh(team, path, 1.6); scene.add(stroke); }
   const mid = path[path.length >> 1], mesh = new THREE.Group();
   G.barracks.push({ team, x: mid[0], y: mid[1], queue: anchors.length, total: anchors.length, t: 0, mode: 'hold', fade: 0, mesh, stroke, anchors });
@@ -1591,6 +1595,17 @@ function showDeny(team, x, y, kind) {
 }
 // the closed ground shows as a faint wash that fades away; overlapping spots are merged first so the wash stays even
 const denyCv = document.createElement('canvas'), dx2 = denyCv.getContext('2d');
+// while a line is being drawn: a translucent stone where each soldier will stand
+function drawLinePreview() {
+  if (!G || G.over) return;
+  for (const h of G.holds.values()) {
+    if (!h.line || h.path.length < 2 || h.count <= 0 || (h.team !== 0 && G.mode !== '2p')) continue;
+    const { anchors } = lineAnchors(h.path, h.count), col = TEAMS[h.team].css, [ex] = scr(h.path[0][0] + 5, h.path[0][1]), r = Math.max(2.5, Math.abs(ex - scr(h.path[0][0], h.path[0][1])[0]) * 0.9);
+    gx.save(); gx.fillStyle = col; gx.strokeStyle = 'rgba(32,31,35,0.55)'; gx.lineWidth = 1;
+    for (const [x, y] of anchors) { const [sx, sy] = scr(x, y); gx.globalAlpha = 0.6; gx.beginPath(); gx.arc(sx, sy, r, 0, Math.PI * 2); gx.fill(); gx.globalAlpha = 0.5; gx.stroke(); }
+    gx.restore();
+  }
+}
 function drawDeny(now) {
   const fx = G && G.denyFx; if (!fx) return;
   const a = (now - fx.t0) / 1300; if (a >= 1) { G.denyFx = null; return; }
@@ -1613,7 +1628,7 @@ function drawGuide(now) {
   const dpr = Math.min(2, devicePixelRatio || 1);
   if (gcv.width !== Math.round(innerWidth * dpr) || gcv.height !== Math.round(innerHeight * dpr)) { gcv.width = Math.round(innerWidth * dpr); gcv.height = Math.round(innerHeight * dpr); }
   gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, innerWidth, innerHeight);
-  drawDeny(now);
+  drawDeny(now); drawLinePreview();
   const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() ? sc.guide(scenarioAPI()) : null;
   const txt = g ? sn(sc, g.text) : '';
   if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
