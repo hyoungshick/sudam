@@ -197,9 +197,10 @@ function buildHeights(m) {
     for (const b of m.forests) for (const p of b) { const dd = dist(x, y, p.x, p.y); if (dd < p.r * 1.2) h += 0.35 * (1 - dd / (p.r * 1.2)); }
     for (const b of m.stones) for (const p of b) { const dd = dist(x, y, p.x, p.y); if (dd < p.r) h += 0.15 * (1 - dd / p.r); }
     const dr = Math.abs(x - riverX(m, y));
-    const bed = Math.abs(y - m.ford) < 40 ? -0.9 : -1.9;
+    // the ford is a shallow bar just above the water, so soldiers crossing it are seen wading, not swimming
+    const fy = Math.abs(y - m.ford), bed = fy < 30 ? -0.5 : fy < 42 ? -0.5 - (fy - 30) / 12 * 1.4 : -1.9;
     if (dr < RW) h = h * smooth(0, RW, dr) + bed * (1 - smooth(CFG.riverHalf - 10, RW, dr));
-    if (m.streams && m.streams.length) { const q = streamAt(m, x, y); if (q.d < 22) { const sb = streamFord(q.st, x, y) ? -0.9 : -1.6; h = h * smooth(-q.st.w, 22, q.d) + sb * (1 - smooth(-6, 22, q.d)); } }
+    if (m.streams && m.streams.length) { const q = streamAt(m, x, y); if (q.d < 22) { const sb = streamFord(q.st, x, y) ? -0.5 : -1.6; h = h * smooth(-q.st.w, 22, q.d) + sb * (1 - smooth(-6, 22, q.d)); } }
     m.h[j * m.HX + i] = h;
   }
   m.slope = new Float32Array(N);
