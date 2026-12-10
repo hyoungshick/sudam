@@ -111,6 +111,7 @@ export const AU = {
       if (this.climax && st % 4 === 0) this.kkwaeng(t, st === 0 ? 0.05 : 0.025);
     }
     if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
+    if (this.countdown && st % 4 === 2) this.kung(t, 0.12); // a heartbeat under the count
     // gayageum arpeggio: sparse when calm, flowing in battle
     const density = I < 0.3 ? 4 : I < 0.6 ? 2 : 1;
     if (st % density === 0) {
@@ -186,6 +187,14 @@ export const AU = {
     if (!toMe) this.haegeum(ch[0] + 12, t, SIXTEENTH * 4, 0.04);
   },
   kiFull() { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.glass(ch[0] + 36, t, 0.03, 0, 1.4, 0.8); this.glass(ch[2] + 36, t + SIXTEENTH, 0.025, 0, 1.4, 0.8); },
+  // the last ten seconds: one drum stroke per second, louder and higher as it runs out, doubled for the last three
+  count(n) {
+    if (!this.ok()) return; const t = this.now(), k = (10 - n) / 9;
+    this.buk(t, 0.24 + k * 0.22); this.deong(t + 0.02, 0.12 + k * 0.14);
+    this.bell(69 + Math.round(k * 12), t, 0.035 + k * 0.03, 0.5, 0, this.sfx);
+    if (n <= 3) { this.kkwaeng(t, 0.05 + (3 - n) * 0.02); this.buk(t + 0.28, 0.3); this.deok(t + 0.28, 0.08); }
+  },
+  countEnd() { if (!this.ok()) return; const t = this.now(); this.gong(t, 0.16, 73); this.gong(t + 0.02, 0.1, 110); this.buk(t, 0.55); this.kkwaeng(t, 0.09); },
   timeMark(final) { if (!this.ok()) return; const t = this.qTime(4); this.gong(t, final ? 0.12 : 0.08, final ? 82 : 98); if (final) { this.kkwaeng(t, 0.07); this.buk(t, 0.3); } },
   // ------------------------------------------------------------------ Lumines-style effects
   // Every effect waits for the next sixteenth and takes its pitch from the chord that is playing,

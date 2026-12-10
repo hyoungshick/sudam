@@ -14,7 +14,7 @@ export const CFG = {
   // 300 soldiers a side: about the number of stones a full Go game puts on the board
   cap: 300, maxBatch: 48, cooldown: 1.0, kiMax: 120, kiStart: 40, kiCost: 1, kiRegen: 1.6,
   speed: 30, kingSpeed: 40, sepR: 9.5, contactR: 13, fightR: 40, aggro: 75, koBase: 0.2, encircleMul: 1.9,
-  kingR: 70, kingHP: 100, eyeCells: 6, kingNoSeal: 280, kingDpsMax: 12, cmdR: 260, lineGap: 14, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.66, groupMax: 90
+  kingR: 70, kingHP: 100, eyeCells: 6, kingNoSeal: 340, kingDpsMax: 12, homeAtt: 0.75, cmdR: 260, lineGap: 14, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.66, groupMax: 90
 };
 export const SIXTEENTH = 60 / CFG.bpm / 4;
 export const SWEEP_STEPS = 32; // the sweep line crosses the board every two bars (4.8 s); slower sweeps made the lead swing as one side settled before the other
@@ -37,6 +37,20 @@ export function makeNoise(seed) {
 }
 
 export const riverX = (m, y) => { const u = y - H / 2; return W / 2 + m.ra * Math.sin(m.rk * u) + m.rb * Math.sin(3 * m.rk * u); };
+// extra water: streams are polylines { pts: [[x, y]...], w: half width, fords: [[x, y]...] }; a closed one makes a moat
+export function streamAt(m, x, y) {
+  let best = 1e9, sd = null;
+  for (const st of m.streams || []) {
+    const P = st.pts;
+    for (let i = 1; i < P.length; i++) {
+      const [ax, ay] = P[i - 1], [bx, by] = P[i], vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1;
+      const u = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)), d = Math.hypot(x - ax - vx * u, y - ay - vy * u) - st.w;
+      if (d < best) { best = d; sd = st; }
+    }
+  }
+  return { d: best, st: sd };
+}
+export const streamFord = (st, x, y) => !!st && (st.fords || []).some(([fx, fy]) => (x - fx) ** 2 + (y - fy) ** 2 < 30 * 30);
 export const cellIndex = (x, y) => clamp(Math.floor(y / CELL), 0, GH - 1) * GW + clamp(Math.floor(x / CELL), 0, GW - 1);
 export const tIndex = (x, y) => clamp(Math.floor(y / TC), 0, TH - 1) * TW + clamp(Math.floor(x / TC), 0, TW - 1);
 export const walkableT = (t) => SPEED[t] > 0;
@@ -93,7 +107,7 @@ export function mapSpec(m, name) {
   const blobs = (bl) => bl.map((b) => b.map((p) => ({ x: r1(p.x), y: r1(p.y), r: r1(p.r), peak: r1(p.peak || 0) })));
   return { v: MAP_VERSION, name: name || m.name || `seed ${m.seed}`, seed: m.seed, ra: r1(m.ra), rk: +m.rk.toFixed(6), rb: r1(m.rb),
     bridges: m.bridges.map(r1), ford: r1(m.ford), home: m.home.map((k) => ({ x: r1(k.x), y: r1(k.y) })),
-    mountains: blobs(m.mountains), forests: blobs(m.forests), stones: blobs(m.stones) };
+    mountains: blobs(m.mountains), forests: blobs(m.forests), stones: blobs(m.stones), streams: (m.streams || []).map((st) => ({ w: st.w, pts: st.pts.map(([x, y]) => [r1(x), r1(y)]), fords: (st.fords || []).map(([x, y]) => [r1(x), r1(y)]) })) };
 }
 export function fillGrid(m) {
   m.grid = new Uint8Array(N);
@@ -101,7 +115,9 @@ export function fillGrid(m) {
   for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
     const x = gx * CELL + CELL / 2, y = gy * CELL + CELL / 2;
     let t = T.GRASS;
-    if (Math.abs(x - riverX(m, y)) < CFG.riverHalf) t = m.bridges.some((by) => Math.abs(y - by) < 20) ? T.BRIDGE : Math.abs(y - m.ford) < 34 ? T.FORD : T.RIVER;
+    // the impassable band matches the water you can see (the bed dips below the water surface out to about riverHalf + 7)
+    if (Math.abs(x - riverX(m, y)) < CFG.riverHalf + 8) t = m.bridges.some((by) => Math.abs(y - by) < 20) ? T.BRIDGE : Math.abs(y - m.ford) < 34 ? T.FORD : T.RIVER;
+    else if (m.streams && m.streams.length && (() => { const q = streamAt(m, x, y); if (q.d < 6) { t = streamFord(q.st, x, y) ? T.FORD : T.RIVER; return true; } return false; })()) { /* stream */ }
     else if (inBlobs(m.mountains, x, y, 1.05)) t = T.MOUNT;
     else if (inBlobs(m.forests, x, y, 1)) t = T.FOREST;
     else if (inBlobs(m.stones, x, y, 1)) t = T.STONE;
@@ -121,9 +137,40 @@ export function mapProblems(m) {
   if (!out.length) { const f = dijkstra(m, m.home[0].x, m.home[0].y, null, null); if (f[cellIndex(m.home[1].x, m.home[1].y)] >= 1e8) out.push('nopath'); }
   return out;
 }
+// a hand-made map played as a template: each game shakes it a little (features, king, river bends), always point-symmetric,
+// and keeps the original when a shaken version breaks a rule
+export function varySpec(spec, seed) {
+  const rnd = mulberry32(seed), j = (a) => (rnd() * 2 - 1) * a, mirP = ([x, y]) => [W - x, H - y];
+  const cen = (b) => b.reduce((a, p) => a + p.x, 0) / b.length;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const s = JSON.parse(JSON.stringify(spec));
+    s.ra = spec.ra * (0.9 + rnd() * 0.2); s.rb = spec.rb * (0.85 + rnd() * 0.3); s.rk = spec.rk * (0.95 + rnd() * 0.1);
+    const bd = j(18); s.bridges = [spec.bridges[0] + bd, spec.bridges[1] - bd];
+    const k0 = spec.home[0], kd = [j(22), j(30)]; s.home = [{ x: k0.x + kd[0], y: k0.y + kd[1] }, { x: W - k0.x - kd[0], y: H - k0.y - kd[1] }];
+    const m0 = { ra: s.ra, rk: s.rk, rb: s.rb };
+    const blobs = (bl) => { const left = bl.filter((b) => cen(b) < W / 2).map((b) => { const dx = j(26), dy = j(26); const nb = b.map((p) => ({ x: p.x + dx + j(5), y: p.y + dy + j(5), r: p.r * (0.9 + rnd() * 0.2), peak: p.peak })); return nb.some((p) => p.x + p.r * 1.2 > riverX(m0, p.y) - CFG.riverHalf - 14) ? b : nb; }); return left.concat(left.map((b) => b.map((p) => ({ ...p, x: W - p.x, y: H - p.y })))); };
+    s.mountains = blobs(spec.mountains); s.forests = blobs(spec.forests); s.stones = blobs(spec.stones);
+    const left = (spec.streams || []).filter((st) => st.pts.reduce((a, p) => a + p[0], 0) / st.pts.length < W / 2).map((st) => {
+      const c = st.pts.reduce((a, p) => [a[0] + p[0] / st.pts.length, a[1] + p[1] / st.pts.length], [0, 0]);
+      const withKing = Math.hypot(c[0] - k0.x, c[1] - k0.y) < 200, closed = st.pts.length > 2 && Math.hypot(st.pts[0][0] - st.pts[st.pts.length - 1][0], st.pts[0][1] - st.pts[st.pts.length - 1][1]) < st.w * 6;
+      if (withKing) return { w: st.w, pts: st.pts.map(([x, y]) => [x + kd[0], y + kd[1]]), fords: (st.fords || []).map(([x, y]) => [x + kd[0], y + kd[1]]) };
+      if (st.pts.length <= 2 || closed) { const dx = j(24), dy = j(24); return { w: st.w * (0.9 + rnd() * 0.2), pts: st.pts.map(([x, y]) => [x + dx, y + dy]), fords: (st.fords || []).map(([x, y]) => [x + dx, y + dy]) }; }
+      const pts = st.pts.map(([x, y], i) => i === 0 || i === st.pts.length - 1 ? [x, y] : [x + j(12), y + j(12)]);
+      const near = (fx, fy) => { let bi = 0, bd = 1e9; st.pts.forEach((p, i) => { const d = (p[0] - fx) ** 2 + (p[1] - fy) ** 2; if (d < bd) { bd = d; bi = i; } }); return bi; };
+      return { w: st.w, pts, fords: (st.fords || []).map(([fx, fy]) => { const i = near(fx, fy); return [fx + pts[i][0] - st.pts[i][0], fy + pts[i][1] - st.pts[i][1]]; }) };
+    });
+    s.streams = left.concat(left.map((st) => ({ w: st.w, pts: st.pts.map(mirP), fords: st.fords.map(mirP) })));
+    const m = { ...s, home: s.home }; fillGrid(m);
+    if (mapProblems(m).length) continue;
+    let tight = false; for (const k of s.home) for (let a = 0; a < 16 && !tight; a++) { const t = m.grid[cellIndex(k.x + Math.cos(a / 16 * 6.283) * 60, k.y + Math.sin(a / 16 * 6.283) * 60)]; if (t === T.RIVER || t === T.EDGE || t === T.MOUNT) tight = true; }
+    if (tight) continue;
+    s.seed = seed; return s;
+  }
+  return spec;
+}
 export function buildMap(spec) {
   const m = { seed: spec.seed || 1, name: spec.name, ra: spec.ra, rk: spec.rk, rb: spec.rb, bridges: spec.bridges.slice(), ford: spec.ford,
-    home: spec.home.map((k) => ({ x: k.x, y: k.y })), mountains: spec.mountains, forests: spec.forests, stones: spec.stones };
+    home: spec.home.map((k) => ({ x: k.x, y: k.y })), mountains: spec.mountains, forests: spec.forests, stones: spec.stones, streams: spec.streams || [] };
   fillGrid(m);
   m.problems = mapProblems(m);
   buildHeights(m); buildTerritoryMask(m); m.spec = spec;
@@ -152,6 +199,7 @@ function buildHeights(m) {
     const dr = Math.abs(x - riverX(m, y));
     const bed = Math.abs(y - m.ford) < 40 ? -0.9 : -1.9;
     if (dr < RW) h = h * smooth(0, RW, dr) + bed * (1 - smooth(CFG.riverHalf - 10, RW, dr));
+    if (m.streams && m.streams.length) { const q = streamAt(m, x, y); if (q.d < 22) { const sb = streamFord(q.st, x, y) ? -0.9 : -1.6; h = h * smooth(-q.st.w, 22, q.d) + sb * (1 - smooth(-6, 22, q.d)); } }
     m.h[j * m.HX + i] = h;
   }
   m.slope = new Float32Array(N);

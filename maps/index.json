@@ -6,6 +6,87 @@
    "en": "River Bend",
    "ja": "曲がる川",
    "zh": "弯河"
+  },
+  "about": {
+   "ko": "기본 지도. 두 다리와 여울 하나, 산과 숲이 고르게 놓였습니다.",
+   "en": "The standard board: two bridges, one ford, hills and woods evenly spread.",
+   "ja": "基本の盤。橋が二つと浅瀬が一つ、山と森がほどよく散らばります。",
+   "zh": "标准地图：两座桥、一处浅滩，山林分布均匀。"
+  }
+ },
+ {
+  "id": "deep-mountains",
+  "name": {
+   "ko": "첩첩산중",
+   "en": "Deep Mountains",
+   "ja": "山また山",
+   "zh": "重峦叠嶂"
+  },
+  "about": {
+   "ko": "산줄기가 내 땅을 골짜기로 나눕니다. 골짜기 어귀를 막으면 적은 병사로 넓은 집이 됩니다.",
+   "en": "Ridges split each bank into valleys. Close a valley mouth and a few soldiers hold a wide territory.",
+   "ja": "尾根が陣地を谷に分けます。谷の口をふさげば少ない兵で広い地になります。",
+   "zh": "山脊把己方分成几道山谷，堵住谷口，少量士兵就能围出大片地。"
+  }
+ },
+ {
+  "id": "tributaries",
+  "name": {
+   "ko": "갈래 물길",
+   "en": "Tributaries",
+   "ja": "分かれる流れ",
+   "zh": "支流"
+  },
+  "about": {
+   "ko": "지류가 내 땅을 위아래로 가릅니다. 지류의 여울을 지키는 쪽이 두 땅을 함께 씁니다.",
+   "en": "A tributary splits each bank in two. Whoever guards its ford uses both halves.",
+   "ja": "支流が陣地を上下に分けます。支流の浅瀬を守る側が両方を使えます。",
+   "zh": "支流把己方切成上下两块，守住支流浅滩的一方才能兼顾两边。"
+  }
+ },
+ {
+  "id": "moat-castle",
+  "name": {
+   "ko": "해자 성",
+   "en": "Moat Castle",
+   "ja": "堀の城",
+   "zh": "护城河"
+  },
+  "about": {
+   "ko": "왕이 물길로 둘러싸여 있습니다. 여울 두 곳만 지키면 되지만, 해자 밖으로 나가지 않으면 집이 좁습니다.",
+   "en": "The king sits inside a moat. Two fords are easy to hold, but a player who never leaves the moat stays small.",
+   "ja": "王は堀に囲まれています。浅瀬二つを守れば安心ですが、堀の外へ出なければ地は狭いままです。",
+   "zh": "王被护城河环绕，只需守住两处浅滩，但不出城的话地会很小。"
+  }
+ },
+ {
+  "id": "pond-fields",
+  "name": {
+   "ko": "연못 들",
+   "en": "Pond Fields",
+   "ja": "池の野",
+   "zh": "池塘原野"
+  },
+  "about": {
+   "ko": "산 없는 들판에 연못이 흩어져 있습니다. 연못을 성벽 삼아 집을 짓는 판입니다.",
+   "en": "Open fields with scattered ponds and no hills. Use the ponds as walls for your territory.",
+   "ja": "山のない野に池が点在します。池を城壁にして地を囲む盤です。",
+   "zh": "没有山的原野上散布着池塘，借池塘当城墙来围地。"
+  }
+ },
+ {
+  "id": "forest-paths",
+  "name": {
+   "ko": "숲길",
+   "en": "Forest Paths",
+   "ja": "森の小道",
+   "zh": "林间小路"
+  },
+  "about": {
+   "ko": "숲이 빽빽해 걸음이 느립니다. 숲 사이 빈 길목을 먼저 잡는 쪽이 판을 이끕니다.",
+   "en": "Thick woods slow every march. Whoever takes the open lanes between them first leads the game.",
+   "ja": "森が深く足が遅くなります。森の間の道を先に押さえた側が盤を握ります。",
+   "zh": "密林拖慢行军，先占住林间空地通道的一方掌握局面。"
   }
  }
 ]
