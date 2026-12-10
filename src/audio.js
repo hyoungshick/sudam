@@ -34,7 +34,34 @@ export const AU = {
     dl.connect(mg, 0, 0); dr.connect(mg, 0, 1); mg.connect(dlv).connect(comp); dlv.connect(this.verb);
     this.buildStrings();
     this.ambience();
+    this.loadLoops();
     this.loadVoices();
+  },
+  // recorded loops (assets/music, 100 BPM, 8 bars). Only those in the game's key and tempo are used:
+  // calm plays alone on the menus (it is in another key), climax plays under the last 30 seconds, started on a bar line
+  loops: {}, loopNow: null, menu: false,
+  LOOP_GAIN: { calm: 0.5, climax: 0.42 }, LOOP_PHASE: { calm: 0, climax: 0.03 },
+  loadLoops() {
+    for (const k of ['calm', 'climax']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.loops[k] = buf; if (k === 'calm' && this.menu) this.setMenu(true); }).catch(() => {});
+  },
+  playLoop(k, at) {
+    const buf = this.loops[k]; if (!buf || (this.loopNow && this.loopNow.k === k)) return;
+    this.stopLoop(1.2);
+    const src = this.ctx.createBufferSource(), g = this.ctx.createGain(), ph = this.LOOP_PHASE[k] || 0;
+    src.buffer = buf; src.loop = true; src.loopStart = ph; src.loopEnd = ph + 19.2;
+    g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(this.LOOP_GAIN[k], at + 1.5);
+    src.connect(g).connect(this.music); src.start(at, ph);
+    this.loopNow = { k, src, g };
+  },
+  stopLoop(fade) {
+    const L = this.loopNow; if (!L) return; this.loopNow = null;
+    const t = this.ctx.currentTime; L.g.gain.cancelScheduledValues(t); L.g.gain.setValueAtTime(L.g.gain.value, t); L.g.gain.linearRampToValueAtTime(0.0001, t + fade); L.src.stop(t + fade + 0.05);
+  },
+  // menus: the calm loop alone; in a game: the generated music, with the climax loop at the end
+  setMenu(on) {
+    this.menu = on; if (!this.ctx) return;
+    if (on && this.loops.calm) this.playLoop('calm', this.ctx.currentTime + 0.05);
+    else if (!on && this.loopNow && this.loopNow.k === 'calm') this.stopLoop(1.0);
   },
   // short Korean call-outs (assets/voice); missing files are simply skipped
   voices: {},
@@ -96,12 +123,19 @@ export const AU = {
     this.amb.wind.g.gain.setTargetAtTime(on ? 0.05 : 0.022, t, 1.5); this.amb.wind.bp.Q.setTargetAtTime(on ? 0.9 : 0.6, t, 1.5);
     this.amb.air.g.gain.setTargetAtTime(on ? 0.006 : 0, t, 1.5); this.amb.water.g.gain.setTargetAtTime(on ? 0.003 : 0.006, t, 1.5);
   },
-  section(step) { if (this.mystic) return this.MYSTIC; return this.tension > 0.5 ? this.DARK : this.SECTIONS[Math.floor((step === undefined ? this.step : step) / 128) % this.SECTIONS.length]; },
+  section(step) { if (this.mystic) return this.MYSTIC; if (this.loopNow && this.loopNow.k === 'climax') return this.SECTIONS[0]; // under the recording everything stays in its key, D
+    return this.tension > 0.5 ? this.DARK : this.SECTIONS[Math.floor((step === undefined ? this.step : step) / 128) % this.SECTIONS.length]; },
   get CHORDS() { return this.section().chords; },
   get PENTA() { return this.section().scale; },
   schedule() { while (this.nextTime < this.ctx.currentTime + 0.12) { this.playStep(this.step, this.nextTime); this.step++; this.nextTime += SIXTEENTH; } },
   playStep(s, t) {
+    if (this.menu && this.loops.calm) return; // the menus belong to the calm loop
     if (this.mystic) { this.playMystic(s, t); return; }
+    // the last 30 seconds: the recorded climax joins on a bar line and takes over the melody and drums
+    if (this.climax && !this.loopNow && this.loops.climax && s % 16 === 0) this.playLoop('climax', t);
+    if (!this.climax && this.loopNow && this.loopNow.k === 'climax') this.stopLoop(1.5);
+    const rec = !!(this.loopNow && this.loopNow.k === 'climax');
+    if (rec) { this.playRecorded(s, t); return; }
     const I = this.intensity, bar = Math.floor(s / 16) % 4, st = s % 16, sec = this.section(s), ch = sec.chords[bar];
     if (st === 0) this.pad(ch, t, SIXTEENTH * 16, I);
     // a section change is marked by a gong and a soft buk roll
@@ -129,6 +163,14 @@ export const AU = {
     }
     // territory settled by the sweep line sounds on the grid, two notes per step at most
     for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); this.voiceAt(q.team, q.n, t + k * 0.012, 0.075, q.pan); }
+    if (this.settleQ.length > 12) this.settleQ.length = 12;
+    this.playFx(t, ch);
+  },
+  // under the recorded climax only what belongs to the game itself plays: territory notes, the countdown and the effects, all in D
+  playRecorded(s, t) {
+    const st = s % 16, ch = this.SECTIONS[0].chords[Math.floor(s / 16) % 4];
+    if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
+    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); this.voiceAt(q.team, q.n, t + k * 0.012, 0.06, q.pan); }
     if (this.settleQ.length > 12) this.settleQ.length = 12;
     this.playFx(t, ch);
   },

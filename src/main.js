@@ -10,7 +10,7 @@ const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
 // PC or touch: the last input decides; before any input, a coarse pointer means touch
 let lastPointer = null;
-addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, true);
+addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; if (!AU.ctx && !Q.has('autoplay')) { AU.init(); AU.startMusic(); AU.setMenu(!G || !!G.over); } }, true); // the first touch anywhere starts the sound
 const isPC = () => (lastPointer ? lastPointer === 'mouse' : !matchMedia('(pointer: coarse)').matches);
 // scenario text, with a PC wording where the step explains a control
 const sn = (sc, f) => (isPC() && sc[f + '_pc'] !== undefined ? tx(`sc.${sc.id}.${f}.pc`, sc[f + '_pc']) : tx(`sc.${sc.id}.${f}`, sc[f]));
@@ -1865,6 +1865,7 @@ function showScreen(id) {
   curScreen = id;
   document.body.classList.toggle('ingame', !!G && (id === null || id === 'pause' || id === 'over' || (id === 'rules' && back.rules === 'pause')));
   if (id === 'title') refreshTitle();
+  AU.setMenu(!G || !!G.over); // menus and results: the calm loop; a game in progress: its own music
 }
 function go(id) { back[id] = curScreen; showScreen(id); }
 const uiOpen = () => curScreen !== null;
@@ -2254,4 +2255,4 @@ async function boot() {
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
-window.__rts = { pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
