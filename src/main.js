@@ -4,7 +4,7 @@ import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_
 import { AU } from './audio.js';
 import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
-import { t, tx, getLang, setLang, applyDom, LANGS } from './i18n.js';
+import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -857,7 +857,7 @@ function aiThink(tm, dt) {
   if ((sty.adapt || lv.adapt) && G.timeLeft < 100) {
     const lead = G.score[tm] - G.score[1 - tm];
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
-    else if (lead > 40) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 });
+    else if (lead > 40 && !sty.relentless) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 }); // 기신 never sits on a lead
   }
   const spare = Math.min(Math.floor(Math.max(0, sd.ki - Math.max(sty.reserve || 0, threat ? lv.keep : 0)) / CFG.kiCost), left, CFG.maxBatch);
   // stronger players never sit on a full purse of ki
@@ -2283,7 +2283,7 @@ function setPage(n) {
   $('pageNo').textContent = `${page + 1} / ${pageEls.length}`;
   $('pgPrev').disabled = page === 0; $('pgNext').textContent = page === pageEls.length - 1 ? t('rules.close') : t('rules.next');
 }
-function openRules(n) { document.body.classList.toggle('pc', isPC()); setPage(n || 0); go('rules'); }
+function openRules(n) { document.body.classList.toggle('pc', isPC()); setPCMode(isPC()); setPage(n || 0); go('rules'); }
 $('pgPrev').onclick = () => setPage(page - 1);
 $('pgNext').onclick = () => { if (page === pageEls.length - 1) showScreen(back.rules === undefined ? 'title' : back.rules); else setPage(page + 1); };
 // turning pages by swiping left or right: touch events on phones (a pointer is cancelled once the browser starts panning),

@@ -94,6 +94,11 @@
   /* ---------- title */
   #title { justify-content: flex-start; background: linear-gradient(90deg, rgba(239,231,214,0.96) 0%, rgba(239,231,214,0.88) 42%, rgba(239,231,214,0) 72%); }
   .title-wrap { display: flex; flex-direction: column; justify-content: center; height: 100%; padding-left: clamp(8px, 4vw, 48px); gap: 12px; max-width: 460px; }
+  /* the menu keeps one size in every language: a fixed width, equal cells, one line per label */
+  .mlist { width: min(400px, calc(100vw - 32px)); }
+  .mlist .mbtn { min-width: 0; height: 68px; }
+  @media (max-height: 340px) { .mlist .mbtn { height: 52px; } }
+  .mbtn b, .mbtn small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .logo { display: flex; align-items: flex-end; gap: 12px; }
   .logo h1 { margin: 0; font-size: clamp(76px, 14vh, 120px); line-height: 0.85; font-weight: 400; }
   .tagline { color: var(--ink2); font-size: 13px; letter-spacing: 0.12em; margin-top: -4px; }
@@ -503,7 +508,7 @@
         </svg>
         <div><div data-t="k048" class="eyebrow">02 · 낙관 찍기</div><h3 data-t="k049">꾹 눌러 내고, 떼는 법으로 명한다</h3>
           <p data-t="k050" class="lead">빈 땅을 꾹 누르면 낙관이 찍히고, 누르는 동안 박자에 맞춰 병사가 늘어납니다. 손을 어떻게 떼느냐에 따라 병사들이 할 일이 정해집니다.</p>
-          <ul><li data-t="k051"><b>진한 낙관</b>: 손가락을 멈춘 채 떼면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다.</li><li data-t="k052"><b>옅은 낙관</b>: 튕기듯 떼면 병사들이 분대를 이뤄 스스로 판단합니다. 왕 돌격, 상대 무리 포위, 상대 집 허물기, 내 왕 수비 가운데 가장 나은 것을 골라 무리 지어 움직입니다.</li><li data-t="k053">병사 한 명에 <b>기(氣) 1</b>이 들고 강 건너편은 1.5배입니다. 상대의 집, 상대 병사 바로 옆, 상대 왕 근처에는 찍을 수 없습니다.</li><li data-t="k169" class="pc-only">마우스 <b>오른쪽 단추</b>로 누르고 있다가 떼면 옅은 낙관이 됩니다. 왼쪽 단추는 진한 낙관입니다.</li></ul></div>
+          <ul><li data-t="k051"><b>진한 낙관</b>: 손가락을 멈춘 채 떼면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다.</li><li data-t="k052"><b>옅은 낙관</b>: 튕기듯 떼면 병사들이 분대를 이뤄 스스로 판단합니다. 왕 돌격, 상대 무리 포위, 상대 집 허물기, 내 왕 수비 가운데 가장 나은 것을 골라 무리 지어 움직입니다.</li><li data-t="k053">병사 한 명에 <b>기(氣) 1</b>이 들고 강 건너편은 1.5배입니다. 상대의 집, 상대 병사 바로 옆, 상대 왕 근처에는 찍을 수 없습니다.</li></ul></div>
       </section>
 
       <section class="page">

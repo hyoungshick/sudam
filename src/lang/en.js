@@ -2,7 +2,7 @@ export default {
   html: {
     k000: 'Red', k001: '0<small>pts</small>', k002: 'Soldiers 0/300', k003: 'Blue', k004: '0<small>pts</small>', k005: 'Soldiers 0/300',
     k006: 'Sudam', k008: 'Real-time Go', k009: 'Solo', k010: 'Face six rivals', k011: 'Learn', k012: 'One move at a time',
-    k013: '<b>Two players</b><small>Online play coming soon</small>', k014: '<b>Rules</b><small>An illustrated rulebook</small>',
+    k013: '<b>Duo</b><small>Online play coming soon</small>', k014: '<b>Rules</b><small>An illustrated rulebook</small>',
     k015: 'Match setup', k016: 'Play the computer', k017: 'You', k018: 'Rival', k019: 'Rival', k020: 'Map', k021: 'Choose map', k022: 'Back', k023: 'Start',
     k024: 'Solo', k025: 'Choose your rival', k026: 'Learn', k027: 'Step by step', k028: 'List', k029: 'Start',
     k030: '<svg viewBox="0 0 34 34" width="26" height="26"><circle cx="13.5" cy="14" r="7.2" fill="#f7f1e4"/><circle cx="21" cy="21.5" r="6.4" fill="none" stroke="#f7f1e4" stroke-width="2.2"/></svg>', k031: 'Sudam rulebook',
@@ -309,7 +309,7 @@ export default {
     'op.dolsoe.hello': 'Go or firewood, you just swing hard.', 'op.dolsoe.win': 'Ha, catch the king and that’s that.', 'op.dolsoe.lose': 'Maybe I should learn to build.',
     'op.hunjang.name': 'Teacher Park', 'op.hunjang.role': 'Village teacher', 'op.hunjang.about': 'He teaches Go at the village school. He builds solid land against the river and the edge and never hurries.',
     'op.hunjang.hello': 'Land from the edge first; fight once you have two eyes.', 'op.hunjang.win': 'The basics must be firm.', 'op.hunjang.lose': 'Ah, the student teaches the teacher.',
-    'op.gisin.name': 'Kishin', 'op.gisin.role': 'God of Go', 'op.gisin.about': 'The god of Go. He thinks longer over each move than anyone and reads far more lines. He shows himself only to one who has beaten all four.',
+    'op.gisin.name': 'Kishin', 'op.gisin.role': 'God of Go', 'op.gisin.about': "The god of Go. He reads more lines than anyone and closes on your king from the very first move.",
     'op.gisin.hello': 'I have already read every move you will make.', 'op.gisin.win': 'The board is wide, yet there is only one path.', 'op.gisin.lose': 'It has been long since I enjoyed a game this much.',
     'op.guksu.name': 'The Master', 'op.guksu.role': 'Champion of Go', 'op.guksu.about': 'An old master famed across the eight provinces. He reads the board: ahead, he holds; behind, he presses.',
     'op.guksu.hello': 'Sudam: a conversation held with the hands.', 'op.guksu.win': 'My story ran longer today.', 'op.guksu.lose': 'I heard a fine story.'
