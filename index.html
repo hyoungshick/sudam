@@ -112,11 +112,13 @@
   .mapline { display: flex; align-items: center; gap: 10px; }
   .mapline canvas { width: 120px; height: 56px; border: 1px solid var(--line); border-radius: 3px; }
   .mapline b { font-size: 20px; font-weight: 400; }
+  .mbtn:disabled { opacity: 0.45; cursor: default; }
   .btn.small { padding: 5px 12px; font-size: 12px; }
   .mcards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .mcard { border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.35); padding: 6px; cursor: pointer; font: inherit; color: inherit; display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .mcard canvas { width: 100%; aspect-ratio: 180 / 84; border-radius: 2px; }
   .mcard span { font-size: 16px; }
+  @media (max-height: 430px) { .mcards { gap: 6px; } .mcard { padding: 4px; } .mcard canvas { width: 82%; } .mcard span { font-size: 14px; } #mapAbout { min-height: 0 !important; margin-top: 4px !important; } }
   .mcard.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink) inset; background: rgba(255,255,255,0.7); }
   .ocards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
   .ocard { position: relative; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.35); padding: 6px 4px 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; font: inherit; color: inherit; }
@@ -195,7 +197,7 @@
   #hud { position: fixed; inset: 0; pointer-events: none; display: none; }
   body.ingame #hud { display: block; }
   .side { position: absolute; top: max(6px, env(safe-area-inset-top)); display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: center; padding: 4px 12px 6px; border-radius: var(--r);
-    background: rgba(247,241,228,0.85); border: 1px solid var(--line); box-shadow: 0 3px 12px rgba(80,60,30,0.12); font-size: 11px; }
+    background: rgba(247,241,228,0.34); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); border: 1px solid rgba(32,31,35,0.08); font-size: 11px; text-shadow: 0 0 6px var(--paper), 0 0 2px var(--paper); }
   #sideL { left: max(8px, env(safe-area-inset-left)); }
   #sideR { right: max(8px, env(safe-area-inset-right)); }
   .tname { font-size: 22px; line-height: 1; }
@@ -226,6 +228,8 @@
   .ibtn svg .mute { display: none; }
   #guideCv { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
   #guideText { position: absolute; left: 50%; bottom: max(52px, calc(env(safe-area-inset-bottom) + 50px)); transform: translateX(-50%); max-width: min(560px, 86vw); background: rgba(247,241,228,0.94); border-left: 3px solid var(--seal); padding: 7px 12px; font-size: 13px; line-height: 1.45; box-shadow: var(--sh); border-radius: 3px; display: none; word-break: keep-all; }
+  .bar.flash, .meta.flash { animation: hudFlash 0.9s ease-out; }
+  @keyframes hudFlash { 0%, 40% { background-color: rgba(165,40,28,0.45); color: #a5281c; } }
   #pcKeys { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); display: none; pointer-events: auto; text-align: left; font: 11px/1.5 var(--fs); color: var(--ink2); background: rgba(247,241,228,0.88); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px 6px 8px; cursor: pointer; box-shadow: var(--sh); }
   #pcKeys .hd { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--ink); }
   #pcKeys table { border-collapse: collapse; margin-top: 3px; } #pcKeys td { padding: 0 8px 0 0; white-space: nowrap; } #pcKeys td + td { color: var(--ink); }
@@ -336,7 +340,7 @@
     <nav class="mlist">
       <button class="mbtn primary" id="mScen"><b data-t="k011">익히기</b><small data-t="k012" id="mScenSub">한 동작씩 배우기</small></button>
       <button class="mbtn" id="mPlay"><b data-t="k009">혼자서</b><small data-t="k010" id="mPlaySub">여섯 상대와 겨루기</small></button>
-      <button data-t="k013" class="mbtn" id="m2P"><b>둘이서</b><small>한 기기로 마주 앉아</small></button>
+      <button data-t="k013" class="mbtn" id="m2P"><b>둘이서</b><small>온라인 대국 준비 중</small></button>
       <button data-t="k014" class="mbtn" id="mRules"><b>규칙</b><small>그림으로 보는 규칙서</small></button>
     </nav>
     <div class="langs" id="langs"></div>

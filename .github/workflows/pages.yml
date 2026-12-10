@@ -21,9 +21,10 @@ jobs:
       - name: Collect the site
         run: |
           mkdir -p _site
-          cp index.html _site/
-          cp -r vendor src _site/
-          if [ -d assets ]; then cp -r assets _site/; fi
+          cp index.html editor.html sw.js manifest.webmanifest _site/
+          cp -r vendor src assets maps _site/
+          # fail the deploy if a file the game needs is missing
+          for f in index.html sw.js manifest.webmanifest maps/index.json src/main.js; do test -f "_site/$f" || { echo "missing $f"; exit 1; }; done
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

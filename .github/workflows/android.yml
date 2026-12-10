@@ -1,0 +1,91 @@
+name: Android (APK)
+# Wraps the web game in a Capacitor app: landscape only, fullscreen, the game's own icon.
+# Pull requests get the APK as a build artifact; main also publishes it on a GitHub Release.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Collect the game
+        run: |
+          mkdir -p app/www
+          cp index.html sw.js manifest.webmanifest app/www/
+          cp -r vendor src assets maps app/www/
+      - name: Create the Capacitor project
+        working-directory: app
+        run: |
+          npm init -y >/dev/null
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap init "수담" com.hersoft.sudam --web-dir www
+          npx cap add android
+          npx cap sync android
+      - name: Landscape, fullscreen, icon and version
+        working-directory: app/android
+        run: |
+          set -e
+          M=app/src/main/AndroidManifest.xml
+          sed -i 's/android:name=".MainActivity"/android:name=".MainActivity"\n            android:screenOrientation="sensorLandscape"/' $M
+          grep -q sensorLandscape $M
+          D=app/src/main/java/com/hersoft/sudam
+          cat > $D/MainActivity.java <<'JAVA'
+          package com.hersoft.sudam;
+
+          import android.view.View;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      getWindow().getDecorView().setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+                  }
+              }
+          }
+          JAVA
+          sed -i 's/^          //' $D/MainActivity.java
+          R=app/src/main/res
+          command -v convert >/dev/null || sudo apt-get install -y imagemagick
+          rm -rf $R/mipmap-anydpi-v26
+          for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            n=${d%%:*}; s=${d##*:}
+            convert ../../assets/icon/icon-512.png -resize ${s}x${s} $R/mipmap-$n/ic_launcher.png
+            cp $R/mipmap-$n/ic_launcher.png $R/mipmap-$n/ic_launcher_round.png
+          done
+          sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"v7.${{ github.run_number }}\"/" app/build.gradle
+          grep -n "versionCode\|versionName" app/build.gradle
+      - name: Build
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk ../../sudam-v7-${{ github.run_number }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sudam-apk
+          path: sudam-v7-${{ github.run_number }}.apk
+      - name: Publish on a release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v7.${{ github.run_number }}
+          name: 수담 Android v7.${{ github.run_number }}
+          prerelease: true
+          body: Debug-signed APK for testing on Android phones and tablets. Allow installs from unknown sources to install it.
+          files: sudam-v7-${{ github.run_number }}.apk

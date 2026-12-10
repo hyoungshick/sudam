@@ -625,12 +625,12 @@ function rebuildThreat() {
 // ===================================================================== placement: seals, lines, finger command
 function beginHold(id, team, x, y) {
   const sd = G.sides[team];
-  if (sd.cool > 0) { toast(t('cool')); return; }
+  if (sd.cool > 0) { showDeny(team, x, y, 'cool'); return; }
   const why = placeWhy(team, x, y);
-  if (why) { splash(x, y, INK, 6, 2, 0.6); toast(why); AU.deny(); return; }
-  if (CFG.cap - used(team) <= 0) { toast(t('cap')); AU.deny(); return; }
+  if (why) { showDeny(team, x, y, 'place'); AU.deny(); return; }
+  if (CFG.cap - used(team) <= 0) { showDeny(team, x, y, 'cap'); toast(t('cap')); AU.deny(); return; }
   const mult = kiMult(team, x, y);
-  if (sd.ki < CFG.kiCost * mult) { toast(t('noki')); AU.deny(); return; }
+  if (sd.ki < CFG.kiCost * mult) { showDeny(team, x, y, 'ki'); toast(t('noki')); AU.deny(); return; }
   const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
   G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult });
   if (mult > 1 && (team === 0 || G.mode === '2p')) toast(t('far'));
@@ -639,6 +639,7 @@ function moveHold(id, x, y) {
   const h = G.holds.get(id); if (!h) return;
   const last = h.path[h.path.length - 1];
   if (!h.line && dist(x, y, h.x, h.y) > 26) { h.line = true; h.lineAt = performance.now(); }
+  if (h.line && dist(x, y, last[0], last[1]) >= 12 && !lineOK(h.team, x, y) && (!G.denyFx || performance.now() - G.denyFx.t0 > 900)) { showDeny(h.team, x, y, 'place'); AU.deny(); }
   if (!h.line || h.len > Math.min(460, 40 + h.count * CFG.lineGap) || dist(x, y, last[0], last[1]) < 12 || !lineOK(h.team, x, y)) return;
   h.len += dist(x, y, last[0], last[1]); h.path.push([x, y]);
   if (h.stroke) { scene.remove(h.stroke); h.stroke.geometry.dispose(); }
@@ -1578,11 +1579,41 @@ function drawSquadMarks() {
 // 익히기 guide marks: an ink ring where to press, an arrow to flick, a dotted line to draw, a double pulse to tap twice
 const gcv = $('guideCv'), gx = gcv.getContext('2d'), gv = new THREE.Vector3();
 let guideShown = '';
+// why a seal cannot go here, shown on the board: hatching over the nearby ground that is closed, the enemy king's circle,
+// the enemy soldiers too close, a filling ring for the cooldown, a flashing bar for ki or soldiers
+function showDeny(team, x, y, kind) {
+  const fx = { x, y, kind, t0: performance.now(), pts: [], near: [] };
+  if (kind === 'place') {
+    for (let dy = -168; dy <= 168; dy += 14) for (let dx = -168; dx <= 168; dx += 14) { const d = Math.hypot(dx, dy); if (d <= 168 && (G.holds.size ? !lineOK(team, x + dx, y + dy) : placeWhy(team, x + dx, y + dy))) fx.pts.push([x + dx, y + dy, d]); }
+  }
+  if (kind === 'ki' || kind === 'cap') { const sx = team ? 'R' : 'L', el = kind === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  G.denyFx = fx;
+}
+// the closed ground shows as a faint wash that fades away; overlapping spots are merged first so the wash stays even
+const denyCv = document.createElement('canvas'), dx2 = denyCv.getContext('2d');
+function drawDeny(now) {
+  const fx = G && G.denyFx; if (!fx) return;
+  const a = (now - fx.t0) / 1300; if (a >= 1) { G.denyFx = null; return; }
+  const al = (1 - a) * (1 - a * 0.5), [cx, cy] = scr(fx.x, fx.y);
+  if (fx.kind === 'cool') { const sd = G.sides[0], k = 1 - clamp(sd.cool / CFG.cooldown, 0, 1); gx.beginPath(); gx.arc(cx, cy, 16, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); gx.strokeStyle = 'rgba(32,31,35,' + al * 0.7 + ')'; gx.lineWidth = 3; gx.stroke(); if (sd.cool <= 0) G.denyFx = null; return; }
+  if (!fx.pts.length) return;
+  if (denyCv.width !== gcv.width || denyCv.height !== gcv.height) { denyCv.width = gcv.width; denyCv.height = gcv.height; }
+  const dpr = gcv.width / innerWidth, r = Math.abs(scr(fx.x + 11, fx.y)[0] - cx) + 2;
+  dx2.setTransform(dpr, 0, 0, dpr, 0, 0); dx2.clearRect(0, 0, innerWidth, innerHeight); dx2.fillStyle = '#9b2f22'; dx2.beginPath();
+  for (const [px, py] of fx.pts) { const [sx, sy] = scr(px, py); dx2.moveTo(sx + r, sy); dx2.arc(sx, sy, r, 0, Math.PI * 2); }
+  dx2.fill();
+  // fade toward the edge of the sampled area so it never shows as a hard disc
+  const [ex] = scr(fx.x + 168, fx.y), R = Math.abs(ex - cx), gr = dx2.createRadialGradient(cx, cy, R * 0.35, cx, cy, R);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  dx2.globalCompositeOperation = 'destination-in'; dx2.fillStyle = gr; dx2.fillRect(0, 0, innerWidth, innerHeight); dx2.globalCompositeOperation = 'source-over';
+  gx.save(); gx.setTransform(1, 0, 0, 1, 0, 0); gx.globalAlpha = al * 0.26; gx.filter = 'blur(' + Math.round(4 * dpr) + 'px)'; gx.drawImage(denyCv, 0, 0); gx.restore();
+}
 function scr(x, y) { gv.set(toX(x), groundY(x, y), toZ(y)).project(camera); return [(gv.x + 1) / 2 * innerWidth, (1 - gv.y) / 2 * innerHeight]; }
 function drawGuide(now) {
   const dpr = Math.min(2, devicePixelRatio || 1);
   if (gcv.width !== Math.round(innerWidth * dpr) || gcv.height !== Math.round(innerHeight * dpr)) { gcv.width = Math.round(innerWidth * dpr); gcv.height = Math.round(innerHeight * dpr); }
   gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, innerWidth, innerHeight);
+  drawDeny(now);
   const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() ? sc.guide(scenarioAPI()) : null;
   const txt = g ? sn(sc, g.text) : '';
   if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
@@ -1778,7 +1809,8 @@ function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opac
 const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
 let pcKeysLang = '';
 function updatePcKeys() {
-  const el = $('pcKeys'), show = !!G && !G.over && isPC() && document.body.classList.contains('ingame');
+  // controls are learned in 익히기; nothing covers the board during a game
+  const el = $('pcKeys'), show = false;
   el.style.display = show ? 'block' : 'none'; if (!show) return;
   if (pcKeysLang !== getLang()) {
     pcKeysLang = getLang();
@@ -1841,8 +1873,7 @@ function refreshTitle() {
   const beat = OPPONENTS.filter((o) => (OPP[o.id] || {}).w > 0).length;
   const visible = OPPONENTS.filter((o) => !o.hidden || OPP._revealed).length;
   $('mPlaySub').textContent = t(beat ? 'title.playBeat' : 'title.play', { total: visible, beat });
-  let st = 0; for (const sc of SCENARIOS) st += SCEN[sc.id] || 0;
-  $('mScenSub').textContent = `★ ${st} / ${SCENARIOS.length * 3}`;
+  $('mScenSub').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
   // new players are pointed at 익히기 until they have cleared command and charge; then 혼자서 takes the lead
   const learned = (SCEN['castle'] || 0) > 0; $('mScen').classList.toggle('primary', !learned); $('mPlay').classList.toggle('primary', learned);
 }
@@ -1850,8 +1881,8 @@ function refreshTitle() {
 // title
 $('mPlay').onclick = () => { renderRoster(); go('roster'); };
 $('m2P').onclick = () => openSetup('2p');
-// two players on one screen is hidden for now (it will come back as online play); ?2p shows it for testing
-if (!Q.has('2p')) $('m2P').style.display = 'none';
+// two players will come back as online play; until then the button is shown but cannot be pressed (?2p opens it for testing)
+if (!Q.has('2p')) $('m2P').disabled = true;
 $('mScen').onclick = () => { renderScen(); go('scen'); };
 $('mRules').onclick = () => openRules(0);
 
@@ -1971,6 +2002,7 @@ function openSetup(mode, opp) {
   if (setupOpp) { $('oppMini').innerHTML = portrait(setupOpp.id); $('oppName').textContent = on(setupOpp, 'name'); $('oppRole').textContent = `${on(setupOpp, 'role')} · ${t('lv' + (setupOpp.label || setupOpp.level))}`; $('oppHello').textContent = on(setupOpp, 'hello'); $('setupTitle').textContent = t('set.vs', { name: on(setupOpp, 'name') }); }
   mapForce = mode === 'ai' && opp && opp.map && MAPSPEC[opp.map] ? MAPSPEC[opp.map] : null; $('btnNewMap').style.display = mapForce ? 'none' : '';
   rerollMap(); if (!MAP || MAP.key !== mapKey()) { clearGame(); MAP = makeMap(); buildWorld(); }
+  $('btnNewMap').style.display = mapForce || !MAPS.length ? 'none' : ''; // without the map list there is nothing to choose
   buildPicker(); showMapLine();
   go('setup');
 }
@@ -2009,7 +2041,7 @@ function drawMini(cv, spec) {
 }
 function showMapLine() {
   const c = mapForce || mapChoice, e = c && MAPS.find((x) => x.id === c.id);
-  $('mapName').textContent = e ? mapName(e) : mapForce ? t('map.' + mapForce.id) : mapChoice ? mapChoice.name || '' : t('set.map', { seed: mapSeed });
+  $('mapName').textContent = e ? mapName(e) : mapForce ? t('map.' + mapForce.id) : mapChoice ? mapChoice.name || '' : t('mapn.' + (mapSeed % 8));
   if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (mapForce || mapChoice) drawMini($('mapMini'), mapForce || mapChoice); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
 }
 function openMaps() {
@@ -2049,7 +2081,7 @@ function renderScen() {
     if (locked) b.disabled = true; else b.onclick = () => openBrief(i);
     box.appendChild(b);
   });
-  $('scenStars').textContent = `★ ${total} / ${SCENARIOS.length * 3}`;
+  $('scenStars').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
 }
 function openBrief(i) {
   const sc = SCENARIOS[i]; curScen = i;
@@ -2096,7 +2128,7 @@ function fillResult(o) {
   $('rBig').className = o.big === '和' ? 'brush' : 'hz'; $('rBig').textContent = o.big === '和' ? t('res.drawBig') : o.big;
   $('rSmall').textContent = o.small; $('rReason').textContent = o.reason;
   $('rStars').textContent = o.stars == null ? '' : '★'.repeat(o.stars) + '☆'.repeat(3 - o.stars);
-  $('rStarRule').textContent = o.stars == null ? '' : o.starRule;
+  $('rStarRule').textContent = '';
   const tb = $('rTable');
   if (o.table) {
     const d = (tm) => G.dead && G.dead[tm] ? ` <small>(${t('tbl.dead', { n: G.dead[tm] })})</small>` : '';

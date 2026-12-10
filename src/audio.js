@@ -194,7 +194,8 @@ export const AU = {
     hp.connect(g); g.connect(this.music); g.connect(this.verb);
   },
   // ------------------------------------------------------------------ situational cues
-  deny() { if (!this.ok()) return; const t = this.now(); this.drum(t, 220, 160, 0.09, 0.12, 0.04, 600); },
+  // a soft, dull knock on wood with a falling breath: something is in the way, nothing is broken
+  deny() { if (!this.ok()) return; const t = this.now(); this.drum(t, 300, 190, 0.07, 0.1, 0.05, 900); this.drum(t + 0.07, 230, 150, 0.09, 0.06, 0.02, 600); },
   battleOpen() { if (!this.ok()) return; const t = this.qTime(2); [0, 1, 2, 3].forEach((i) => this.buk(t + i * SIXTEENTH, 0.12 + i * 0.05)); this.kkwaeng(t + SIXTEENTH * 4, 0.08); this.gong(t + SIXTEENTH * 4, 0.06, 98); },
   atari(mine, pan) {
     if (!this.ok()) return; const t = this.qTime(1);
