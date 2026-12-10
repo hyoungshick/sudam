@@ -109,6 +109,15 @@
   .sheet .actions { position: sticky; bottom: -16px; margin: 8px -22px -16px; padding: 10px 22px 14px; background: linear-gradient(rgba(247,241,228,0), var(--paper2) 30%); }
 
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .mapline { display: flex; align-items: center; gap: 10px; }
+  .mapline canvas { width: 120px; height: 56px; border: 1px solid var(--line); border-radius: 3px; }
+  .mapline b { font-size: 20px; font-weight: 400; }
+  .btn.small { padding: 5px 12px; font-size: 12px; }
+  .mcards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .mcard { border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.35); padding: 6px; cursor: pointer; font: inherit; color: inherit; display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .mcard canvas { width: 100%; aspect-ratio: 180 / 84; border-radius: 2px; }
+  .mcard span { font-size: 16px; }
+  .mcard.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink) inset; background: rgba(255,255,255,0.7); }
   .ocards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
   .ocard { position: relative; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.35); padding: 6px 4px 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; font: inherit; color: inherit; }
   .ocard .por { width: 100%; max-width: 104px; aspect-ratio: 1; }
@@ -199,6 +208,14 @@
   .meta { grid-column: 1 / 3; color: var(--ink2); font-size: 10px; margin-top: 1px; }
   #timer { position: absolute; top: max(2px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); font-size: 34px; line-height: 1.1; text-shadow: 0 0 8px var(--paper), 0 0 3px var(--paper); }
   #timer.hot { color: #a5281c; }
+  #timer.cdn { animation: cdThrob 1s ease-out infinite; }
+  @keyframes cdThrob { 0% { transform: translateX(-50%) scale(1.25); } 40% { transform: translateX(-50%) scale(1); } }
+  #cd { position: absolute; left: 50%; top: 22%; transform: translate(-50%, 0); font-size: 120px; line-height: 1; color: #a5281c; opacity: 0; pointer-events: none; text-shadow: 0 0 18px var(--paper), 0 0 6px var(--paper); }
+  #cd.go { animation: cdPop 0.95s ease-out forwards; }
+  @keyframes cdPop { 0% { opacity: 0; transform: translate(-50%, 0) scale(1.8); filter: blur(6px); } 18% { opacity: 0.95; transform: translate(-50%, 0) scale(1); filter: blur(0); } 70% { opacity: 0.75; } 100% { opacity: 0; transform: translate(-50%, 0) scale(0.92); } }
+  #vign { position: fixed; inset: 0; pointer-events: none; z-index: 4; opacity: 0; box-shadow: inset 0 0 calc(60px + 120px * var(--v, 0)) calc(10px + 40px * var(--v, 0)) rgba(150, 28, 18, 0.7); }
+  #vign.beat { animation: vBeat 1s ease-out forwards; }
+  @keyframes vBeat { 0% { opacity: calc(0.45 + 0.55 * var(--v, 0)); } 100% { opacity: calc(0.1 + 0.25 * var(--v, 0)); } }
   #goal { position: absolute; top: max(42px, calc(env(safe-area-inset-top) + 40px)); left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 3px; background: rgba(247,241,228,0.92); border: 1px solid rgba(179,53,42,0.35); color: var(--ink); white-space: nowrap; display: none; }
   #goal b { color: var(--seal); margin-right: 6px; }
   #topBtns { position: absolute; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(52px); display: flex; gap: 6px; pointer-events: auto; }
@@ -209,6 +226,37 @@
   .ibtn svg .mute { display: none; }
   #guideCv { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
   #guideText { position: absolute; left: 50%; bottom: max(52px, calc(env(safe-area-inset-bottom) + 50px)); transform: translateX(-50%); max-width: min(560px, 86vw); background: rgba(247,241,228,0.94); border-left: 3px solid var(--seal); padding: 7px 12px; font-size: 13px; line-height: 1.45; box-shadow: var(--sh); border-radius: 3px; display: none; word-break: keep-all; }
+  #pcKeys { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); display: none; pointer-events: auto; text-align: left; font: 11px/1.5 var(--fs); color: var(--ink2); background: rgba(247,241,228,0.88); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px 6px 8px; cursor: pointer; box-shadow: var(--sh); }
+  #pcKeys .hd { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--ink); }
+  #pcKeys table { border-collapse: collapse; margin-top: 3px; } #pcKeys td { padding: 0 8px 0 0; white-space: nowrap; } #pcKeys td + td { color: var(--ink); }
+  #pcKeys.small table { display: none; }
+  #pcKeys svg { width: 14px; height: 18px; }
+  #reveal { padding: 0; background: #efe7d6; overflow: hidden; }
+  .rv-artbox, .rv-artbox svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #reveal .rv-l { opacity: 0; }
+  #reveal.play .rv-l0 { animation: rvIn 2.4s ease 0.2s forwards; } #reveal.play .rv-l1 { animation: rvIn 2.6s ease 0.6s forwards; }
+  #reveal.play .rv-l2 { animation: rvIn 2.8s ease 1.4s forwards; } #reveal.play .rv-l3 { animation: rvIn 2.2s ease 2.6s forwards; }
+  #reveal.play .rv-l4 { animation: rvIn 2s ease 3.0s forwards; } #reveal.play .rv-l5 { animation: rvIn 2.2s ease 3.4s forwards; } #reveal.play .rv-l6 { animation: rvIn 2s ease 4.0s forwards; }
+  #reveal .rv-mist { animation: rvDrift 18s ease-in-out infinite alternate; }
+  @keyframes rvIn { from { opacity: 0; filter: blur(6px); } to { opacity: 1; filter: blur(0); } }
+  @keyframes rvDrift { from { transform: translateX(-60px); } to { transform: translateX(60px); } }
+  .rv-por { position: absolute; left: 50%; top: 42%; width: min(34vh, 260px); height: min(34vh, 260px); transform: translate(-50%, -50%) scale(0.85); opacity: 0; filter: blur(10px); }
+  .rv-por .por { width: 100%; height: 100%; }
+  #reveal.play .rv-por { animation: rvPor 3.2s ease 4.8s forwards; }
+  @keyframes rvPor { to { opacity: 1; filter: blur(0); transform: translate(-50%, -50%) scale(1); } }
+  .rv-text { position: absolute; left: 0; right: 0; bottom: max(16px, env(safe-area-inset-bottom)); text-align: center; color: var(--ink); text-shadow: 0 0 10px #f3ecdc, 0 0 3px #f3ecdc; }
+  .rv-text > * { opacity: 0; margin: 2px 0; }
+  .rv-text h2 { font-size: 46px; font-weight: 400; margin: 4px 0 0; line-height: 1; } .rv-role { font-size: 12px; color: var(--ink3); letter-spacing: 0.3em; }
+  .rv-hello { color: var(--ink2); font-size: 14px; }
+  .rv-intro { position: absolute; left: 0; right: 0; top: 30%; text-align: center; color: var(--ink); font-size: 17px; text-shadow: 0 0 12px #f3ecdc, 0 0 4px #f3ecdc; }
+  .rv-intro p { opacity: 0; margin: 6px 0; }
+  #reveal.play #rv1 { animation: rvSay 4.4s ease 0.8s forwards; } #reveal.play #rv2 { animation: rvSay 3.4s ease 1.8s forwards; }
+  @keyframes rvSay { 0% { opacity: 0; } 22% { opacity: 1; } 78% { opacity: 1; } 100% { opacity: 0; } }
+  #reveal.play #rv3 { animation: rvIn 1.6s ease 6.6s forwards; } #reveal.play #rv3s { animation: rvIn 1.6s ease 7.0s forwards; }
+  #reveal.play #rv4 { animation: rvIn 1.6s ease 8.0s forwards; } #reveal.play .rv-act { animation: rvIn 1.2s ease 9.2s forwards; }
+  .rv-act { display: flex; gap: 8px; justify-content: center; margin-top: 10px !important; }
+  .ocard .ost { color: var(--gold); letter-spacing: 1px; font-size: 12px; }
+  .ocard.divine { background: linear-gradient(#fbf6ea, #f1e6cc); border-color: rgba(184,137,47,0.6); }
   #toast { position: absolute; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); background: rgba(32,31,35,0.82); color: var(--paper2); font-size: 12px; font-weight: 700;
     padding: 7px 14px; border-radius: 4px; opacity: 0; transition: opacity 0.25s; white-space: nowrap; }
   #holdLabel { position: absolute; transform: translate(-50%, -110%); font-size: 30px; color: var(--ink); text-shadow: 0 0 6px var(--paper), 0 0 2px var(--paper); display: none; }
@@ -248,6 +296,7 @@
 <div id="vignette"></div>
 
 <!-- ======================= in-game HUD -->
+<div id="vign"></div>
 <canvas id="guideCv"></canvas>
 <div id="hud">
   <div class="side" id="sideL">
@@ -261,6 +310,7 @@
     <div data-t="k005" class="meta" id="metaR">병사 0/300</div>
   </div>
   <div id="timer" class="brush">3:00</div>
+  <div id="cd" class="brush"></div>
   <div id="goal"></div>
   <div id="topBtns">
     <button data-ta="a04" class="ibtn" id="btnSound" aria-label="소리 끄기"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M16 9l5 6M21 9l-5 6"/></svg></button>
@@ -269,6 +319,7 @@
   <div id="holdLabel" class="brush"></div>
   <div class="hp" id="hpOver0"><i></i></div><div class="hp" id="hpOver1"><i></i></div>
   <div id="guideText"></div>
+  <button id="pcKeys" type="button" aria-label="PC"></button>
   <div id="toast"></div>
 </div>
 
@@ -296,9 +347,28 @@
     <div class="row"><label data-t="k017" id="pickALabel">나</label><div class="chips"><div class="chips" id="pickA"></div><span class="pickname brush" id="pickAName"></span></div></div>
     <div class="row"><label data-t="k018" id="pickBLabel">상대</label><div class="chips"><div class="chips" id="pickB"></div><span class="pickname brush" id="pickBName"></span></div></div>
     <div class="row" id="rowOpp"><label data-t="k019">상대</label><div class="oppline"><div class="oppmini" id="oppMini"></div><div><b class="brush" id="oppName"></b> <span class="hint" id="oppRole"></span><div class="opphello" id="oppHello"></div></div></div></div>
-    <div class="row"><label data-t="k020">지도</label><div class="seg"><button data-t="k021" id="btnNewMap">다른 지도로</button><span class="hint" id="mapHint" style="align-self:center;margin-left:6px"></span></div></div>
+    <div class="row"><label data-t="k020">지도</label><div class="mapline"><canvas id="mapMini" width="180" height="84"></canvas><b class="brush" id="mapName"></b><button data-t="k021" class="btn ghost small" id="btnNewMap">지도 고르기</button></div></div>
     <div class="actions"><button data-t="k022" class="btn ghost" data-back>뒤로</button><button data-t="k023" class="btn" id="btnStart">대국 시작</button></div>
   </div>
+</div>
+
+<!-- ======================= map picker -->
+<div class="screen hidden scrim" id="maps">
+  <div class="panel sheet" style="width:min(780px,100%)">
+    <button data-ta="a07" class="x" data-back aria-label="닫기">×</button>
+    <div class="sheet-head"><div><div class="eyebrow" id="mapsEye"></div><h2 class="sheet-title brush" id="mapsTitle"></h2></div></div>
+    <div class="mcards" id="mapCards"></div>
+    <div class="hint" id="mapAbout" style="margin-top:8px;min-height:30px;font-size:12px;line-height:1.5"></div>
+  </div>
+</div>
+
+<!-- ======================= the fifth rival appears -->
+<div class="screen hidden" id="reveal">
+  <div class="rv-artbox" id="rvArtBox"></div>
+  <div class="rv-por" id="rvPor"></div>
+  <div class="rv-intro"><p id="rv1"></p><p id="rv2"></p></div>
+  <div class="rv-text"><h2 class="brush" id="rv3"></h2><div class="rv-role" id="rv3s"></div><p class="rv-hello" id="rv4"></p>
+    <div class="rv-act"><button class="btn ghost" id="rvLater"></button><button class="btn" id="rvGo"></button></div></div>
 </div>
 
 <!-- ======================= opponents -->
@@ -366,7 +436,7 @@
         </svg>
         <div><div data-t="k048" class="eyebrow">02 · 낙관 찍기</div><h3 data-t="k049">꾹 눌러 내고, 떼는 법으로 명한다</h3>
           <p data-t="k050" class="lead">빈 땅을 꾹 누르면 낙관이 찍히고, 누르는 동안 박자에 맞춰 병사가 늘어납니다. 손을 어떻게 떼느냐에 따라 병사들이 할 일이 정해집니다.</p>
-          <ul><li data-t="k051"><b>진한 낙관</b>: 손가락을 멈춘 채 떼면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다.</li><li data-t="k052"><b>옅은 낙관</b>: 튕기듯 떼면 병사들이 분대를 이뤄 스스로 판단합니다. 왕 돌격, 상대 무리 포위, 상대 집 허물기, 내 왕 수비 가운데 가장 나은 것을 골라 무리 지어 움직입니다.</li><li data-t="k053">병사 한 명에 <b>기(氣) 1</b>이 들고 강 건너편은 1.5배입니다. 상대의 집, 상대 병사 바로 옆, 상대 왕 근처에는 찍을 수 없습니다.</li><li data-t="k169">PC에서는 마우스 <b>오른쪽 단추</b>로 찍거나 <b>Shift</b>를 누른 채 떼어도 옅은 낙관이 됩니다.</li></ul></div>
+          <ul><li data-t="k051"><b>진한 낙관</b>: 손가락을 멈춘 채 떼면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다.</li><li data-t="k052"><b>옅은 낙관</b>: 튕기듯 떼면 병사들이 분대를 이뤄 스스로 판단합니다. 왕 돌격, 상대 무리 포위, 상대 집 허물기, 내 왕 수비 가운데 가장 나은 것을 골라 무리 지어 움직입니다.</li><li data-t="k053">병사 한 명에 <b>기(氣) 1</b>이 들고 강 건너편은 1.5배입니다. 상대의 집, 상대 병사 바로 옆, 상대 왕 근처에는 찍을 수 없습니다.</li><li data-t="k169">PC에서는 마우스 <b>오른쪽 단추</b>로 누르고 있다가 떼면 옅은 낙관이 됩니다. 왼쪽 단추는 진한 낙관입니다.</li></ul></div>
       </section>
 
       <section class="page">
@@ -438,7 +508,7 @@
         </svg>
         <div><div data-t="k086" class="eyebrow">07 · 왕</div><h3 data-t="k087">여러 방향에서 둘러싸라</h3>
           <p data-t="k088" class="lead">상대 병사가 왕 둘레에서 지키는 병사보다 많고, 왕의 <b>활로</b>가 막히면 기력이 닳습니다. 왕도 바둑돌처럼 여덟 방향의 활로를 가지며, 적이 들어온 칸이 물듭니다.</p>
-          <ul><li data-t="k089">네 방향 이상 막히면 닳기 시작하고, 여섯 방향이면 빨리, 여덟 방향을 모두 에워싸면(<b>단수</b>) 가장 빨리 닳습니다. 강과 판 가장자리도 막힌 방향입니다.</li><li data-t="k090"><b>집이 성벽입니다</b>: 왕 둘레의 내 집 안에 들어온 적은 절반의 힘밖에 쓰지 못합니다.</li><li data-t="k091">왕은 스스로 적을 피해 움직이고, 기력은 저절로 차지 않습니다.</li></ul></div>
+          <ul><li data-t="k089">네 방향 이상 막히면 닳기 시작하고, 여섯 방향이면 빨리, 여덟 방향을 모두 에워싸면(<b>단수</b>) 가장 빨리 닳습니다. 강과 판 가장자리도 막힌 방향입니다.</li><li data-t="k090"><b>집이 성벽입니다</b>: 왕 둘레의 내 집 안에 들어온 적은 힘이 4분의 1만큼 줄어듭니다.</li><li data-t="k091">왕은 스스로 적을 피해 움직이고, 기력은 저절로 차지 않습니다.</li></ul></div>
       </section>
 
       <section class="page">
@@ -478,7 +548,7 @@
         </svg>
         <div><div data-t="k120" class="eyebrow">10 · 끝내기</div><h3 data-t="k121">3분 뒤, 집과 포로를 센다</h3>
           <p data-t="k122" class="lead">시간이 다 되면 바둑의 계가처럼 셈을 합니다.</p>
-          <ul><li data-t="k123"><b>사석 정리</b>: 상대 집 안에 남아 있는 병사는 죽은 돌로 보고 상대의 포로가 됩니다.</li><li data-t="k124">각자 <b>집 + 포로</b>가 점수이고, 많은 쪽이 이깁니다.</li><li data-t="k125">마지막 30초는 음악이 빨라지고, 10초부터 박자를 셉니다.</li></ul></div>
+          <ul><li data-t="k123"><b>사석 정리</b>: 상대 집 안에 남아 있는 병사는 죽은 돌로 보고 상대의 포로가 됩니다.</li><li data-t="k124">각자 <b>집 + 포로</b>가 점수이고, 많은 쪽이 이깁니다.</li><li data-t="k124s"><b>선과 후</b>: 금빛 선은 선을 잡은 쪽부터 집을 셉니다. 혼자서 둘 때는 도전하는 내가 선을 잡고, 둘이서 둘 때는 첫 판만 돌을 가리고 그다음부터는 진 사람이 선을 잡습니다.</li><li data-t="k125">마지막 30초는 음악이 빨라지고, 10초부터 박자를 셉니다.</li></ul></div>
       </section>
 
       <section class="page sum">

@@ -1,6 +1,6 @@
 // SUDAM (수담): real-time Go painted in ink wash. Game rules, drawing, input and the computer opponent.
 import * as THREE from 'three';
-import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, cellIndex, tIndex, walkableT, genMap, buildMap, mapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
+import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, mapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
 import { AU } from './audio.js';
 import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
@@ -8,10 +8,16 @@ import { t, tx, getLang, setLang, applyDom, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
-const sn = (sc, f) => tx(`sc.${sc.id}.${f}`, sc[f]); // scenario text
+// PC or touch: the last input decides; before any input, a coarse pointer means touch
+let lastPointer = null;
+addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; }, true);
+const isPC = () => (lastPointer ? lastPointer === 'mouse' : !matchMedia('(pointer: coarse)').matches);
+// scenario text, with a PC wording where the step explains a control
+const sn = (sc, f) => (isPC() && sc[f + '_pc'] !== undefined ? tx(`sc.${sc.id}.${f}.pc`, sc[f + '_pc']) : tx(`sc.${sc.id}.${f}`, sc[f]));
 
 const Q = new URLSearchParams(location.search);
 const AUTOPLAY = Q.has('autoplay');
+const KOMI = Q.has('komi') ? +Q.get('komi') : 6.5; // 덤 for the side that moves second (measured, see docs)
 const PILOT = { on: false };
 const SWEEP = +Q.get('sweep') || SWEEP_STEPS; // sixteenths per golden-line pass (?sweep= for tuning) // test hook: the computer plays our side too
 const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
@@ -159,13 +165,13 @@ function sealTex(tm) {
 // ===================================================================== shaders
 const terrTex = new THREE.DataTexture(new Uint8Array(TN * 4), TW, TH, THREE.RGBAFormat);
 terrTex.minFilter = terrTex.magFilter = THREE.LinearFilter; terrTex.needsUpdate = true;
-const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
+const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uSweepDir: { value: 1 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
 const terrainMat = new THREE.ShaderMaterial({
   uniforms: terrainU,
   vertexShader: `attribute float aForest; attribute float aStone; attribute float aWet; attribute float aMt;
     varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
     void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix)*normal); vF = aForest; vS = aStone; vWet = aWet; vMt = aMt; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform float uSweep; uniform float uSweepOn; uniform vec3 uLight; uniform float uT;
+  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; uniform vec3 uLight; uniform float uT;
     varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
     ${NOISE_GLSL}
     void main(){
@@ -208,7 +214,7 @@ const terrainMat = new THREE.ShaderMaterial({
       col = mix(col, col*uC0*1.4, a0*(1.0-a0)*1.5);
       col = mix(col, col*uC1*1.4, a1*(1.0-a1)*1.5);
       // the golden sweep line and its fading trail
-      float dx = vW.x - uSweep;
+      float dx = (vW.x - uSweep) * uSweepDir;
       float line = smoothstep(0.55, 0.0, abs(dx));
       float trail = dx < 0.0 ? exp(dx*0.2)*0.3 : 0.0;
       col = mix(col, L(vec3(0.85,0.64,0.24)), uSweepOn*(line*0.9 + trail*0.28));
@@ -348,6 +354,7 @@ function buildWorld() {
     pos.setY(i, heightAt(MAP, x, y));
     aF[i] = near(x, y, T.FOREST); aS[i] = near(x, y, T.STONE);
     aWt[i] = smooth(CFG.riverHalf + 24, CFG.riverHalf + 4, Math.abs(x - riverX(MAP, y)));
+    if (MAP.streams && MAP.streams.length) aWt[i] = Math.max(aWt[i], smooth(20, 2, streamAt(MAP, x, y).d));
     let mm = 0; for (const p of mparts) mm = Math.max(mm, 1 - dist(x, y, p.x, p.y) / (p.r * 2.1)); aM[i] = clamp(mm, 0, 1);
   }
   geo.setAttribute('aForest', new THREE.BufferAttribute(aF, 1)); geo.setAttribute('aStone', new THREE.BufferAttribute(aS, 1)); geo.setAttribute('aWet', new THREE.BufferAttribute(aWt, 1)); geo.setAttribute('aMt', new THREE.BufferAttribute(aM, 1));
@@ -357,6 +364,18 @@ function buildWorld() {
   const rw = (MAP.ra + MAP.rb + CFG.riverHalf + 40) * 2 / 10;
   const water = new THREE.Mesh(new THREE.PlaneGeometry(rw, H / 10 - 3, 1, 1), waterMat);
   water.rotation.x = -Math.PI / 2; water.position.set(0, -0.62, 0); group.add(water);
+  // streams and moats: a ribbon of water along each polyline
+  for (const st of MAP.streams || []) {
+    const P = st.pts, hw = st.w + 14, vs = [], idx = [];
+    for (let i = 0; i < P.length; i++) {
+      const a = P[Math.max(0, i - 1)], b = P[Math.min(P.length - 1, i + 1)], tx = b[0] - a[0], ty = b[1] - a[1], l = Math.hypot(tx, ty) || 1, nx = -ty / l, ny = tx / l;
+      for (const sgn of [-1, 1]) vs.push(toX(P[i][0] + nx * hw * sgn), -0.62, toZ(P[i][1] + ny * hw * sgn));
+      if (i) { const k = (i - 1) * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    }
+    for (const [cx, cy] of [P[0], P[P.length - 1]]) { const c = vs.length / 3; vs.push(toX(cx), -0.62, toZ(cy)); for (let k = 0; k <= 12; k++) { const a = k / 12 * Math.PI * 2; vs.push(toX(cx + Math.cos(a) * hw), -0.62, toZ(cy + Math.sin(a) * hw)); if (k) idx.push(c, c + k, c + k + 1); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(vs, 3)); g.setIndex(idx);
+    const wm = new THREE.Mesh(g, waterMat); wm.material.side = THREE.DoubleSide; group.add(wm);
+  }
 
   // bridges: dark wooden arches drawn with an ink outline
   const woodM = toonM(0x6b5644), railM = toonM(0x3b3129);
@@ -483,8 +502,11 @@ let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
 // which board to play on: null means a random map from mapSeed; a spec (from maps/ or the editor) means that exact map.
 // A future map picker only has to set mapChoice.
 let mapChoice = null;
-const mapKey = () => mapChoice ? 'spec:' + (mapChoice.name || '') + ':' + JSON.stringify(mapChoice).length : 'seed:' + mapSeed;
-function makeMap() { const m = mapChoice ? buildMap(mapChoice) : genMap(mapSeed); m.key = mapKey(); return m; }
+// a chosen hand-made map is varied a little every game (mapVar); ?seed= keeps tests reproducible
+let mapVar = Q.has('seed') ? +Q.get('seed') : (Math.random() * 1e9) | 0;
+const rerollMap = () => { if (!Q.has('seed')) mapVar = (Math.random() * 1e9) | 0; };
+const mapKey = () => mapChoice ? 'spec:' + (mapChoice.id || mapChoice.name || '') + ':' + JSON.stringify(mapChoice).length + (mapChoice.id ? ':' + mapVar : '') : 'seed:' + mapSeed;
+function makeMap() { const m = mapChoice ? buildMap(mapChoice.id ? varySpec(mapChoice, mapVar) : mapChoice) : genMap(mapSeed); m.key = mapKey(); return m; }
 async function loadMapChoice(id) {
   try {
     if (id === 'draft') return JSON.parse(localStorage.getItem('sudam.mapdraft') || 'null');
@@ -514,8 +536,15 @@ function newGame(mode, keepMap, opts) {
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
     infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1,
     flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
-    ai: [{ t: 0, next: 1.5, cmdT: 12 }, { t: 0, next: 1.0, cmdT: 10 }]
+    ai: [0, 1].map(() => ({ t: 0, next: 1.0 + Math.random() * 0.5, cmdT: 10 + Math.random() * 2 }))
   };
+  // nigiri: the golden line starts on the 선수 side and settles that side first; 후수 receives 덤
+  // as in Go: against a rival the challenger takes 선 without 덤 (정선); two players pick stones for the first game, then the loser of a game moves first in the next
+  if (Q.has('sente')) G.senteWhy = 'test', G.sente = +Q.get('sente');
+  else if (sc || (mode === 'ai' && !AUTOPLAY)) G.senteWhy = 'solo', G.sente = 0;
+  else if (mode === '2p' && nextSente >= 0) G.senteWhy = 'lost', G.sente = nextSente;
+  else G.senteWhy = 'nigiri', G.sente = Math.random() < 0.5 ? 0 : 1;
+  G.komi = [0, 0]; if (G.senteWhy !== 'solo') G.komi[1 - G.sente] = KOMI;
   const keys = Object.keys(STYLES);
   const opp = !sc && mode === 'ai' ? opts.opp || null : null;
   const wantStyle = sc && sc.ai ? sc.ai.style : opp ? opp.style : opts.style;
@@ -526,7 +555,7 @@ function newGame(mode, keepMap, opts) {
     a.lvN = clamp(+Q.get('lv' + tm) || (tm === 1 ? (sc && sc.ai ? sc.ai.level : opp ? opp.level : opts.level) : 0) || 3, 1, 5); a.lv = LEVELS[a.lvN];
     // an opponent is a level, a thinking time and a temperament on top of a base style
     const o = Q.get('opp' + tm) ? OPPONENTS.find((x) => x.id === Q.get('opp' + tm)) : tm === 1 && !Q.get('ai1') ? opp : null;
-    if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }, o.deep ? { sample: o.deep } : {}); }
+    if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }, o.deep ? { sample: o.deep } : {}, o.reads ? { reads: o.reads } : {}); }
     if (Q.has('nosq' + tm)) a.lv = Object.assign({}, a.lv, { squads: false });
   });
   G.opp = opp;
@@ -535,6 +564,7 @@ function newGame(mode, keepMap, opts) {
   if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); }
   else if (opp && !AUTOPLAY) { loadOppVoice(opp); setTimeout(() => oppSays('hello'), 900); }
   setTimeout(() => AU.say('battle-start'), 300);
+  if (!sc && !AUTOPLAY) setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
   showScreen(null);
@@ -607,8 +637,8 @@ function endHold(id, light) {
   placePoint(h.team, h.x, h.y, h.count, false, h.mesh, light ? 'free' : 'hold');
   if (h.team === 0) G.stats[light ? 'pale' : 'dark']++;
   if (h.team === 0 || G.mode === '2p') {
-    if (light) hintOnce('pale', t('hint.pale'));
-    else hintOnce('dark', t('hint.dark'), 2);
+    if (light) hintOnce('pale', t(isPC() ? 'hint.pale.pc' : 'hint.pale'));
+    else hintOnce('dark', t(isPC() ? 'hint.dark.pc' : 'hint.dark'), 2);
   }
 }
 function strokeMesh(tm, path, width) {
@@ -666,11 +696,11 @@ function placeLine(team, path, count, aiPays, stroke) {
   AU.stamp(team, anchors.length >= 20, panOf(mid[0]), sideOf(mid[0], mid[1]) !== team);
   return true;
 }
-function beginCmd(team, x, y, ai) {
+function beginCmd(team, x, y, ai, full) {
   if (G.cmds[team]) endCmd(team);
   const ring = ensoMesh(TEAMS[team].dark, 0.03); ring.scale.setScalar(CFG.cmdR / 10 * 2.2); scene.add(ring);
   const dot = ensoMesh(TEAMS[team].col, 0.12); dot.scale.setScalar(6); ring.add(dot); dot.rotation.x = 0; dot.position.z = 0.001;
-  G.cmds[team] = { x, y, ring, ai: !!ai, life: ai ? 2.8 : 1e9, recruitT: 0, n: 0 };
+  G.cmds[team] = { x, y, ring, ai: !!ai, full: !!full, life: ai ? 2.8 : 1e9, recruitT: 0, n: 0 };
   if (ai) ring.scale.multiplyScalar(0.6);
   AU.cmd(team, panOf(x));
 }
@@ -788,8 +818,14 @@ function aiThink(tm, dt) {
       if (ready < 12) continue;
       const sc = ready - foe * 1.6 - (full ? dist(tx, by, ek.x, ek.y) * 0.08 : 0) - G.infl[tm][tIndex(tx, by)] * 6 + Math.random() * 6;
       if (sc > bs) { bs = sc; best = { x: tx, y: by }; }
+      if (lv.reads) (st.cmdC || (st.cmdC = [])).push({ x: tx, y: by, sc });
     }
-    if (best) { beginCmd(tm, best.x, best.y, true); did('cmd'); return; }
+    if (lv.reads && st.cmdC) { // 기신 reads the four most promising targets before choosing
+      const base = [landNow(tm), landNow(1 - tm)]; let bv = -1e9;
+      for (const q of st.cmdC.sort((a, b) => b.sc - a.sc).slice(0, 4)) { const v = readCmd(tm, q.x, q.y, base); if (v > bv) { bv = v; best = q; } }
+      st.cmdC = null;
+    }
+    if (best) { beginCmd(tm, best.x, best.y, true, !!lv.reads); did(lv.reads ? 'read-cmd' : 'cmd'); return; }
   }
   // 3. invade: drop a small ring of soldiers into empty ground inside the opponent's framework
   if (spare >= 12 && mine.length > 30 && Math.random() < sty.invade) {
@@ -809,6 +845,7 @@ function aiThink(tm, dt) {
   }
   // 4. lines that wall off ground, leaning on the river and the rim like stones on the edge of the board
   const lineChance = flush ? 0.95 : Math.min(0.95, (mine.length < 90 ? 0.75 : 0.4) * sty.line);
+  if (lv.reads && spare >= 10 && Math.random() < lineChance) { const k = playRead(tm, spare); if (k) { did('read-' + k); return; } }
   if (spare >= 10 && Math.random() < lineChance) { const L = aiLine(tm, tries(36)); if (L) { placeLine(tm, L, Math.min(spare, Math.round((12 + ((Math.random() * 12) | 0)) * lv.batch)), true); did('line'); return; } }
   // 5. a charge at the king: stamped deep on the far bank, or from the crossing with the fewest defenders
   if (mine.length >= sty.chargeMin && spare >= 16 && Math.random() < sty.charge) {
@@ -823,6 +860,94 @@ function aiThink(tm, dt) {
     const p = findSpot(tm, riverX(MAP, best) + (tm ? 1 : -1) * (90 + Math.random() * 120), best + (Math.random() - 0.5) * 140, 100);
     if (p && placePoint(tm, p.x, p.y, Math.min(spare, 16 + ((Math.random() * 16) | 0)), true, null, lv.squads ? 'free' : undefined)) did('charge');
   }
+}
+// 기신 reads the board before it draws: of many walls that could really be drawn, the one that encloses the most land per soldier
+const arcPts = (cx, cy, r, a0, a1, n) => { const o = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return o; };
+// 기신's reading: a pool of candidate moves is kept and scored a few at a time every frame, so it reads the board
+// continuously without stalling the game. A move's value is how much it changes (my land - the rival's land), per soldier.
+function landIf2(tm, pts) {
+  const I0 = G.infl[0].slice(), I1 = G.infl[1].slice(), I = tm ? I1 : I0;
+  for (const [x, y] of pts) addInfl(I, x, y, 1);
+  const L = new Int8Array(TN); classifyLand(I0, I1, L);
+  let a = 0, b = 0; for (let c = 0; c < TN; c++) if (L[c] === tm) a++; else if (L[c] === 1 - tm) b++;
+  return [a, b];
+}
+function readMoves(tm) {
+  const st = G.ai[tm], lv = st.lv; if (!lv || !lv.reads) return;
+  const pool = st.pool || (st.pool = []), rnd = (a, b) => a + Math.random() * (b - a), foe = 1 - tm;
+  const rx = (y) => riverX(MAP, y), mine = (x) => (tm ? x > rx(H / 2) : x < rx(H / 2));
+  while (pool.length < lv.reads * 3) {
+    const k = Math.random(); let c = null;
+    if (k < 0.6) { const R = wallCand(tm); if (R) c = { kind: 'wall', path: R, need: R.need }; }
+    else { // a dark seal on open or contested ground, on either bank
+      const y = rnd(70, H - 70), x = Math.random() < 0.7 ? (tm ? rnd(rx(y) + 50, W - 70) : rnd(70, rx(y) - 50)) : (tm ? rnd(90, rx(y) - 60) : rnd(rx(y) + 60, W - 90));
+      const n = 14 + ((Math.random() * 8) | 0); c = { kind: 'seal', x, y, n, need: n };
+    }
+    if (c) { c.at = -1; pool.push(c); }
+  }
+  // score a few per frame, within about 2.5 ms
+  const t0 = performance.now(), base = [landNow(tm), landNow(foe)];
+  pool.sort((a, b) => a.at - b.at);
+  for (const c of pool) {
+    if (performance.now() - t0 > 2.5) break;
+    if (c.at >= 0 && G.time - c.at < (c.kind === 'cmd' ? 1 : 2)) continue;
+    c.at = G.time;
+    const ok = c.kind === 'seal' ? canPlace(tm, c.x, c.y) : c.path.length >= 5 && c.path.every(([x, y]) => lineOK(tm, x, y)) && canPlace(tm, c.path[0][0], c.path[0][1]);
+    if (!ok) { c.v = -1e9; continue; }
+    const [a, b] = landIf2(tm, c.kind === 'seal' ? sealPts(c.x, c.y, c.n) : wallPts(c.path));
+    const safe = c.kind === 'ring' ? 0.6 : c.kind === 'seal' && !mine(c.x) ? 0.75 : 1; // stones dropped among the rival's may be lost
+    c.v = ((a - base[0]) + (base[1] - b) * 0.9) * safe / c.need;
+  }
+  // forget the worst so new ideas keep coming
+  pool.sort((a, b) => (b.v ?? 0) - (a.v ?? 0)); if (pool.length > lv.reads * 3) pool.length = lv.reads * 3;
+  for (let i = pool.length - 1; i >= 0; i--) if (pool[i].v === -1e9) pool.splice(i, 1);
+}
+// what a command to (x, y) would do: the group near it leaves its ground and stands there; near the end, soldiers left in the rival's land count as lost
+function readCmd(tm, x, y, base) {
+  const I0 = G.infl[0].slice(), I1 = G.infl[1].slice(), I = tm ? I1 : I0, foe = 1 - tm;
+  let n = 0, deadNow = 0;
+  for (const o of G.soldiers) {
+    if (o.team !== tm || o.mode === 'guard' || o.mode === 'cmd' || dist(o.x, o.y, x, y) >= CFG.cmdR) continue;
+    addInfl(I, o.x, o.y, o.mode === 'charge' ? -0.7 : -1); n++; if (G.settled[tIndex(o.x, o.y)] === foe) deadNow++;
+  }
+  if (n < 8) return -1e9;
+  for (const [px, py] of sealPts(x, y, Math.min(n, 60))) addInfl(I, px, py, n > 60 ? n / 60 : 1);
+  const L = new Int8Array(TN); classifyLand(I0, I1, L);
+  let a = 0, b = 0; for (let c = 0; c < TN; c++) if (L[c] === tm) a++; else if (L[c] === foe) b++;
+  const deadAfter = G.settled[tIndex(x, y)] === foe ? n : 0, late = G.timeLeft < 45 ? 1 : 0.3;
+  return (a - base[0]) + (base[1] - b) + (deadNow - deadAfter) * late;
+}
+function playRead(tm, spare) {
+  const st = G.ai[tm], pool = st.pool || [];
+  for (let i = 0; i < pool.length; i++) {
+    const c = pool[i]; if (c.kind === 'cmd' || c.kind === 'ring' || !(c.v > 0.5) || c.need > spare || G.time - c.at > 3) continue;
+    pool.splice(i, 1);
+    if (c.kind === 'seal') { if (canPlace(tm, c.x, c.y) && placePoint(tm, c.x, c.y, c.n, true, null, 'hold')) return c.kind; }
+    else if (c.path.every(([x, y]) => lineOK(tm, x, y)) && placeLine(tm, c.path, Math.min(spare, Math.max(c.need, 12)), true)) return c.kind;
+    return null;
+  }
+  return null;
+}
+// one candidate wall, not yet judged: an arc leaning on the river, the top or bottom edge, the back edge, or a free line
+function wallCand(tm) {
+  const dir = tm ? 1 : -1, rnd = (a, b) => a + Math.random() * (b - a), k = Math.random(); let raw;
+  if (k < 0.35) { const y = rnd(80, H - 80), r = rnd(75, 130); raw = arcPts(riverX(MAP, y) + dir * (CFG.riverHalf + 12), y, r, tm ? -Math.PI / 2 : Math.PI / 2, tm ? Math.PI / 2 : Math.PI * 1.5, 14); }
+  else if (k < 0.6) { const rx = riverX(MAP, H / 2), x = tm ? rnd(rx + 160, W - 160) : rnd(160, rx - 160), top = Math.random() < 0.5, r = rnd(80, 115); raw = arcPts(x, top ? 34 : H - 34, r, top ? Math.PI * 0.02 : Math.PI * 1.02, top ? Math.PI * 0.98 : Math.PI * 1.98, 12); }
+  else if (k < 0.75) { const y = rnd(140, H - 140), r = rnd(80, 110); raw = arcPts(tm ? W - 34 : 34, y, r, tm ? Math.PI * 0.52 : -Math.PI * 0.48, tm ? Math.PI * 1.48 : Math.PI * 0.48, 12); }
+  else raw = aiLine(tm, 12);
+  if (!raw) return null;
+  const path = raw.filter(([x, y]) => x > 20 && y > 20 && x < W - 20 && y < H - 20), L = pathLen(path);
+  if (path.length < 5 || L > 520) return null;
+  path.need = Math.ceil(L / 12) + 2; return path;
+}
+function aiReadLine(tm, n) {
+  const base = landNow(tm); let best = null, bs = 0;
+  for (let i = 0; i < n; i++) {
+    const path = wallCand(tm); if (!path || !path.every(([x, y]) => lineOK(tm, x, y)) || !canPlace(tm, path[0][0], path[0][1])) continue;
+    const g = landIf(tm, wallPts(path)) - base, sc = g / path.need;
+    if (g >= 10 && sc > bs) { bs = sc; best = path; }
+  }
+  return best;
 }
 function aiLine(tm, n) {
   const ek = G.sides[1 - tm].king, K = G.sides[tm].king, home = G.ai[tm].sty.home || 0; let best = null, bs = -1e9;
@@ -882,12 +1007,16 @@ function tick16(step) {
 }
 
 // ===================================================================== territory: influence, enclosure, sweep
+function addInfl(I, x, y, w) { const tx = (x / TC) | 0, ty = (y / TC) | 0; for (const [dx, dy, k] of KERN) { const X = tx + dx, Y = ty + dy; if (X < 0 || Y < 0 || X >= TW || Y >= TH) continue; I[Y * TW + X] += k * w; } }
 function computeTerritory() {
   const I0 = G.infl[0], I1 = G.infl[1]; I0.fill(0); I1.fill(0);
-  const add = (I, x, y, w) => { const tx = (x / TC) | 0, ty = (y / TC) | 0; for (const [dx, dy, k] of KERN) { const X = tx + dx, Y = ty + dy; if (X < 0 || Y < 0 || X >= TW || Y >= TH) continue; I[Y * TW + X] += k * w; } };
-  for (const s of G.soldiers) add(s.team ? I1 : I0, s.x, s.y, s.mode === 'charge' ? 0.7 : 1);
-  for (const sd of G.sides) add(sd.team ? I1 : I0, sd.king.x, sd.king.y, 2);
-  const live = G.live, blk = MAP.tBlock;
+  for (const s of G.soldiers) addInfl(s.team ? I1 : I0, s.x, s.y, s.mode === 'charge' ? 0.7 : 1);
+  for (const sd of G.sides) addInfl(sd.team ? I1 : I0, sd.king.x, sd.king.y, 2);
+  classifyLand(I0, I1, G.live);
+}
+// who each territory cell belongs to, from the two influence fields: 0 / 1 owned, 2 contested, -1 empty, -2 river or rim
+function classifyLand(I0, I1, live) {
+  const blk = MAP.tBlock;
   for (let c = 0; c < TN; c++) {
     if (blk[c]) { live[c] = -2; continue; }
     const a = I0[c], b = I1[c];
@@ -909,6 +1038,20 @@ function computeTerritory() {
     if (t <= CFG.encMax && (border === 1 || border === 2)) for (let i = 0; i < t; i++) live[q[i]] = border - 1;
   }
 }
+// reading ahead: how much land team tm would own if soldiers stood at these extra points (same rule as the game)
+function landIf(tm, pts) {
+  const I0 = G.infl[0].slice(), I1 = G.infl[1].slice(), I = tm ? I1 : I0;
+  for (const [x, y] of pts) addInfl(I, x, y, 1);
+  const L = new Int8Array(TN); classifyLand(I0, I1, L);
+  let n = 0; for (let c = 0; c < TN; c++) if (L[c] === tm) n++;
+  return n;
+}
+const landNow = (tm) => { let n = 0; for (let c = 0; c < TN; c++) if (G.live[c] === tm) n++; return n; };
+// soldiers a seal of n would put down, and the soldiers along a wall
+const sealPts = (x, y, n) => { const o = []; for (let k = 0; k < n; k++) { const r = 10 * Math.sqrt(k + 0.5), a = k * 2.39996; o.push([x + Math.cos(a) * r, y + Math.sin(a) * r]); } return o; };
+function wallPts(path) { const o = []; for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i], l = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(l / 10)); for (let k = 0; k < n; k++) o.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]); } o.push(path[path.length - 1]); return o; }
+const pathLen = (p) => { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L; };
+const scoreNow = () => [0, 1].map((tm) => G.terr[tm] + G.prisoners[tm] + G.komi[tm]);
 function settleColumn(tx) {
   let n0 = 0, n1 = 0, y0 = 0, y1 = 0;
   const S = G.settled, ST = G.str;
@@ -1058,17 +1201,19 @@ function update(dt) {
   const sweepU = (G.clock / (SIXTEENTH * SWEEP)) % 1, col = Math.min(TW - 1, Math.floor(sweepU * TW));
   if (G.sweepCol < 0) G.sweepCol = col;
   let guard = 0;
-  while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sweepCol); if (G.sweepCol === TW - 1) updateFlags(); }
-  G.sweepX = sweepU * W;
+  while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sente ? TW - 1 - G.sweepCol : G.sweepCol); if (G.sweepCol === TW - 1) updateFlags(); }
+  G.sweepX = G.sente ? (1 - sweepU) * W : sweepU * W;
   for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 1.2);
 
   for (const sd of G.sides) {
     sd.cool = Math.max(0, sd.cool - dt);
     sd.ki = Math.min(CFG.kiMax, sd.ki + (CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3) * dt);
   }
-  if (G.mode === 'ai' && G.aiOn) aiThink(1, dt);
   if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { endScenario(r); return; } }
-  if (AUTOPLAY || PILOT.on) aiThink(0, dt);
+  for (const tm of [0, 1]) if (G.ai[tm].lv && G.ai[tm].lv.reads && (tm === 1 ? G.mode === 'ai' && G.aiOn : AUTOPLAY)) readMoves(tm);
+  // when the computer plays both sides, neither may always move first within a frame
+  G.flip = !G.flip;
+  for (const tm of G.flip ? [1, 0] : [0, 1]) { if (tm === 1 && G.mode === 'ai' && G.aiOn) aiThink(1, dt); if (tm === 0 && (AUTOPLAY || PILOT.on)) aiThink(0, dt); }
 
   rebuildHash();
   G.fieldT -= dt; if (G.fieldT <= 0) { G.fieldT = 0.2; if (G.fieldJob % 2 === 0) rebuildDensity(); refreshField(G.fieldJob % 2); G.fieldJob++; }
@@ -1082,7 +1227,7 @@ function update(dt) {
   for (const tm of [0, 1]) {
     const c = G.cmds[tm]; if (!c) continue;
     c.recruitT -= dt; if (c.recruitT > 0) continue; c.recruitT = 0.2;
-    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && (s.mode === 'charge' || s.mode === 'free' || sideOf(s.x, s.y) === tm)) && dist(s.x, s.y, c.x, c.y) < CFG.cmdR) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
+    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && !c.full && (s.mode === 'charge' || s.mode === 'free' || sideOf(s.x, s.y) === tm)) && dist(s.x, s.y, c.x, c.y) < CFG.cmdR) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
   }
 
   // kings: move to the safest nearby spot, never through enemy soldiers
@@ -1208,7 +1353,7 @@ function update(dt) {
     const k = sd.king; let att = 0, def = 0;
     // pressure: enemies inside the ring outnumbering the defenders; touching soldiers count double
     // an enemy standing inside the king's own territory has jumped into a framework: it presses at half strength
-    forNear(k.x, k.y, CFG.kingR, (s) => { const d = dist(s.x, s.y, k.x, k.y); if (d > CFG.kingR) return; if (s.team !== sd.team) { att += (d < 27 ? 2 : 1) * (G.settled[tIndex(s.x, s.y)] === sd.team ? 0.5 : 1); if (d < 27 && Math.random() < 0.1 * dt) kos.push(s); } else def++; });
+    forNear(k.x, k.y, CFG.kingR, (s) => { const d = dist(s.x, s.y, k.x, k.y); if (d > CFG.kingR) return; if (s.team !== sd.team) { att += (d < 27 ? 2 : 1) * (G.settled[tIndex(s.x, s.y)] === sd.team ? CFG.homeAtt : 1); if (d < 27 && Math.random() < 0.1 * dt) kos.push(s); } else def++; });
     // the king is a stone with eight liberties: no harm until half of them are taken, fastest when fully surrounded (atari)
     const B = k.blocked || 0, eff = k.sectors >= 3 ? Math.max(0, att - def * 0.8) : 0, mul = B >= 8 ? 2.6 : B >= 6 ? 1.2 : B >= 4 ? 0.45 : 0;
     k.dps = Math.min(CFG.kingDpsMax, eff * 0.5 * mul); // even a full ring needs several seconds, so the defender can answer
@@ -1240,7 +1385,7 @@ function update(dt) {
   if (G.timeLeft < 30 && !G.warned30) { G.warned30 = true; toast(t('sec30')); }
 
   G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const s = G.settled[c]; if (s >= 0) G.terr[s]++; }
-  G.score = [G.terr[0] + G.prisoners[0], G.terr[1] + G.prisoners[1]];
+  G.score = scoreNow();
   for (const b of G.barracks) { b.t += dt; if (b.queue <= 0) b.fade += dt; }
   G.barracks = G.barracks.filter((b) => { if (b.fade < 2.5) return true; scene.remove(b.mesh); disposeGroup(b.mesh); if (b.stroke) { scene.remove(b.stroke); disposeGroup(b.stroke); } return false; });
   for (const fl of G.flags) { if (fl.dying) fl.rise -= dt * 1.5; else fl.rise = Math.min(1, fl.rise + dt * 1.6); }
@@ -1250,7 +1395,8 @@ function update(dt) {
     G.dead = [0, 0];
     if (!G.scen || G.scen.dead) for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { G.dead[1 - s.team]++; G.prisoners[1 - s.team]++; splash(s.x, s.y, INK, 3, 2, 0.8); }
     if (!G.scen || G.scen.dead) G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
-    G.score = [G.terr[0] + G.prisoners[0], G.terr[1] + G.prisoners[1]];
+    G.score = scoreNow();
+    AU.countEnd(); $('vign').classList.remove('beat');
     if (G.scen) endScenario(G.scen.timeout(scenarioAPI()));
     else endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
   }
@@ -1266,6 +1412,7 @@ function flowDirTo(s, tx, ty) {
 function endGame(winner, how) {
   if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
   G.over = { winner, how };
+  if (G.mode === '2p') nextSente = winner >= 0 ? 1 - winner : 1 - G.sente;
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
   AU.countdown = false; AU.climax = false;
@@ -1280,14 +1427,19 @@ function endGame(winner, how) {
   if (opp && !AUTOPLAY) {
     const r = OPP[opp.id] || (OPP[opp.id] = { w: 0, l: 0 }), firstWin = winner === 0 && r.w === 0;
     if (winner === 0) r.w++; else if (winner === 1) r.l++;
+    const margin = G.score[0] - G.score[1];
+    G.oppStars = winner === 0 ? (how === 'king' || margin >= 80 ? 3 : margin >= 30 ? 2 : 1) : 0;
+    r.s = Math.max(r.s || 0, G.oppStars);
     saveOpp();
     note = `${on(opp, 'name')}: “${winner === 0 ? on(opp, 'lose') : winner === 1 ? on(opp, 'win') : t('opp.draw')}”`;
     const nx = OPPONENTS[OPPONENTS.indexOf(opp) + 1];
-    if (firstWin && nx) { note += '  ·  ' + t('opp.next', { name: on(nx, 'name'), role: on(nx, 'role') }); next = { label: t('opp.play', { name: on(nx, 'name') }), go: () => openSetup('ai', nx) }; }
+    if (firstWin && nx && nx.hidden && !OPP._revealed) next = { label: t('rv.call'), go: () => { clearGame(); showReveal(); } };
+    else if (firstWin && nx) { note += '  ·  ' + t('opp.next', { name: on(nx, 'name'), role: on(nx, 'role') }); next = { label: t('opp.play', { name: on(nx, 'name') }), go: () => openSetup('ai', nx) }; }
   }
   fillResult({
     big: won0 === null ? '和' : won0 ? '勝' : '敗', small: won0 === null ? t('res.draw') : G.mode === '2p' ? t('res.win2p', { who }) : won0 ? t('res.win') : t('res.lose'),
-    reason: how === 'king' ? t('res.king', { who, loser }) : t('res.time'), table: true, note, next
+    reason: how === 'king' ? t('res.king', { who, loser }) : t('res.time'), table: true, note, next,
+    stars: G.opp && !AUTOPLAY && winner === 0 ? G.oppStars : null, starRule: t('opp.starRule')
   });
   setTimeout(() => showScreen('over'), 1600);
 }
@@ -1301,6 +1453,14 @@ function endScenario(result, how) {
   AU.sting(win); setTimeout(() => AU.say(win ? 'victory' : 'defeat'), 700);
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
   const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
+  if (win && idx === SCENARIOS.length - 1) {
+    // the last step of 익히기: a graduation, then straight on to the rivals
+    for (let i = 0; i < 60; i++) setTimeout(() => { if (!G) return; splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 3, 5, 1.4); }, i * 25);
+    fillResult({ big: '勝', small: t('learn.done'), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars, starRule: sn(sc, 'starRule'), note: t('learn.doneNote'), table: true,
+      next: { label: t('learn.toSolo'), go: () => { clearGame(); renderRoster(); go('roster'); } } });
+    setTimeout(() => showScreen('over'), 1800);
+    return;
+  }
   fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: win ? stars : null, starRule: sn(sc, 'starRule'), note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
   setTimeout(() => showScreen('over'), 1400);
 }
@@ -1325,6 +1485,50 @@ function scenarioAPI() {
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
     open(fx, fy) { return this.near(fx * W, fy * H); },
+    can: (p) => !!p && canPlace(0, p.x, p.y),
+    liveLand: (tm) => landNow(tm),
+    // can a person really draw this: a press at the start makes a wall (not a command), and every point is allowed
+    drawable: (path) => !!path && path.length > 1 && canPlace(0, path[0][0], path[0][1]) && path.every(([x, y]) => lineOK(0, x, y)),
+    // the seal spot in a box that would bring the most new land (checked against the real territory rule)
+    bestSeal(box, n, avoid) {
+      computeTerritory(); const base = landNow(0); let best = null, bg = -1;
+      for (let y = box.y0; y <= box.y1; y += 26) for (let x = box.x0; x <= box.x1; x += 26) {
+        if (!canPlace(0, x, y) || (avoid || []).some((q) => q && dist(q.x, q.y, x, y) < 150)) continue;
+        const g = landIf(0, sealPts(x, y, n || 12)) - base; if (g > bg) { bg = g; best = { x, y, gain: g }; }
+      }
+      return best;
+    },
+    // of several candidate walls, the one that can really be drawn and encloses the most land per soldier
+    bestWall(cands, minGain) {
+      computeTerritory(); const base = landNow(0); let best = null, bs = -1;
+      for (const path of cands) {
+        if (path.length < 4 || !path.every(([x, y]) => lineOK(0, x, y)) || !canPlace(0, path[0][0], path[0][1])) continue;
+        const L = pathLen(path); if (L > 600) continue;
+        const g = landIf(0, wallPts(path)) - base, sc = g / (L / 12);
+        if (g >= (minGain || 12) && sc > bs) { bs = sc; best = path; best.gain = g; best.need = Math.ceil(L / 12) + 2; }
+      }
+      return best;
+    },
+    arc(cx, cy, r, a0, a1, n) { const o = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return o; },
+    // half circles leaning on our bank of the river, and on the top, bottom and left edges
+    riverArcs(y0, y1) { const o = []; for (let y = y0 * H; y <= y1 * H; y += 30) for (const r of [80, 100, 120]) o.push(this.arc(riverX(MAP, y) - CFG.riverHalf - 12, y, r, Math.PI * 0.5, Math.PI * 1.5, 14)); return o; },
+    edgeArcs() {
+      const o = [], xr = (y) => riverX(MAP, y) - CFG.riverHalf - 140;
+      for (let x = 160; x < xr(60); x += 40) for (const r of [80, 105]) o.push(this.arc(x, 34, r, Math.PI * 0.02, Math.PI * 0.98, 12));
+      for (let x = 160; x < xr(H - 60); x += 40) for (const r of [80, 105]) o.push(this.arc(x, H - 34, r, Math.PI * 1.02, Math.PI * 1.98, 12));
+      for (let y = 140; y < H - 140; y += 40) for (const r of [80, 105]) o.push(this.arc(34, y, r, -Math.PI * 0.48, Math.PI * 0.48, 12));
+      return o;
+    },
+    // a spot on enemy-held ground (a press there gathers soldiers) close to our soldiers
+    cmdSpot(x, y) {
+      let best = null, bd = 1e9;
+      for (let yy = 60; yy < H - 60; yy += 20) for (let xx = 60; xx < W - 60; xx += 20) {
+        const why = placeWhy(0, xx, yy); if (!why || enemyBlock(0, xx, yy) === '' || !walkable(xx, yy)) continue;
+        let mine = 0; for (const s of G.soldiers) if (s.team === 0 && s.mode !== 'guard' && dist(s.x, s.y, xx, yy) < CFG.cmdR * 0.8) mine++;
+        const d = dist(xx, yy, x, y); if (mine >= 15 && d < bd) { bd = d; best = { x: xx, y: yy }; }
+      }
+      return best;
+    },
     across: (team) => { let n = 0; for (const s of G.soldiers) if (s.team === team && sideOf(s.x, s.y) !== team) n++; return n; },
     group(team, x, y, n, mode, tag) { for (let i = 0; i < n; i++) { const rr = 9 * Math.sqrt(i), a = i * 2.39996; addSoldier(team, x + Math.cos(a) * rr, y + Math.sin(a) * rr, mode || 'hold', tag); } },
     ring(team, cx, cy, r, a0, a1, n, mode, tag) { for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * (n > 1 ? i / (n - 1) : 0); addSoldier(team, cx + Math.cos(a) * r, cy + Math.sin(a) * r, mode || 'wall', tag); } },
@@ -1378,7 +1582,11 @@ function drawGuide(now) {
   if (g.kind === 'press' || g.kind === 'flick') {
     const ph = (t * 0.8) % 1; ring(x, y, 12 + ph * 34, 0.75 * (1 - ph), 3); ring(x, y, 16, 0.9, 3);
     gx.beginPath(); gx.arc(x, y, 7, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill();
-    if (g.kind === 'flick') {
+    if (g.kind === 'flick' && isPC()) {
+      gx.save(); gx.translate(x + 24, y - 40); gx.scale(1.6, 1.6); gx.lineWidth = 1.2; gx.strokeStyle = ink + '0.9)'; gx.fillStyle = 'rgba(247,241,228,0.95)';
+      gx.beginPath(); gx.roundRect(0, 0, 14, 18, 7); gx.fill(); gx.stroke(); gx.beginPath(); gx.moveTo(7, 0); gx.lineTo(7, 7); gx.moveTo(0, 7); gx.lineTo(14, 7); gx.stroke();
+      gx.beginPath(); gx.moveTo(7, 0.7); gx.lineTo(7, 7); gx.lineTo(13.3, 7); gx.arc(7, 7, 6.3, 0, -Math.PI / 2, true); gx.closePath(); gx.fillStyle = red + (0.55 + 0.4 * Math.abs(Math.sin(t * 3))) + ')'; gx.fill(); gx.restore();
+    } else if (g.kind === 'flick') {
       const k = (t * 1.2) % 1, len = 30 + k * 40;
       gx.beginPath(); gx.moveTo(x + 18, y - 6); gx.quadraticCurveTo(x + 18 + len * 0.5, y - 18 - len * 0.2, x + 18 + len, y - 30); gx.strokeStyle = ink + (0.85 * (1 - k * 0.6)) + ')'; gx.lineWidth = 3; gx.stroke();
       const ex = x + 18 + len, ey = y - 30; gx.beginPath(); gx.moveTo(ex, ey); gx.lineTo(ex - 10, ey - 1); gx.lineTo(ex - 5, ey + 8); gx.closePath(); gx.fillStyle = ink + '0.85)'; gx.fill();
@@ -1386,7 +1594,7 @@ function drawGuide(now) {
   } else if (g.kind === 'tap2') {
     const k = (t * 1.1) % 1; ring(x, y, 16, 0.9, 3);
     for (const o of [0, 0.18]) { const q = k - o; if (q > 0 && q < 0.35) ring(x, y, 16 + q * 80, 0.8 * (1 - q / 0.35), 3); }
-    gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText('×2', x + 22, y - 14);
+    gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14);
   }
 }
 function drawFrame(dt) {
@@ -1403,7 +1611,7 @@ function drawFrame(dt) {
   for (const k of ['position', 'aColor', 'aAlpha', 'aSize']) pGeo.attributes[k].needsUpdate = true;
   terrainU.uSweepOn.value = G && !G.over ? 1 : 0;
   if (!G) { [bodies, outlines, hats, eyes, feet, shadows].forEach((m) => { m.count = 0; }); uploadTerritory(); return; }
-  terrainU.uSweep.value = toX(G.sweepX || 0);
+  terrainU.uSweep.value = toX(G.sweepX || 0); terrainU.uSweepDir.value = G && G.sente ? -1 : 1;
   uploadTerritory();
 
   let i = 0;
@@ -1543,16 +1751,39 @@ function fitCamera() {
 // ===================================================================== HUD, menu, input
 let toastT = null;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, 1400); }
+// PC: a small card of the five mouse controls during play (click to fold)
+const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
+let pcKeysLang = '';
+function updatePcKeys() {
+  const el = $('pcKeys'), show = !!G && !G.over && isPC() && document.body.classList.contains('ingame');
+  el.style.display = show ? 'block' : 'none'; if (!show) return;
+  if (pcKeysLang !== getLang()) {
+    pcKeysLang = getLang();
+    const row = (k, m) => `<tr><td>${m ? MOUSE_SVG(m) + ' ' : ''}${t('pc.' + k)}</td><td>${t('pc.' + k + 'D')}</td></tr>`;
+    el.innerHTML = `<div class="hd">${MOUSE_SVG('')}${t('pc.title')}</div><table>${row('l', 'l')}${row('r', 'r')}${row('drag', 'l')}${row('hold', 'l')}${row('dbl', 'l')}</table>`;
+  }
+}
+$('pcKeys').onclick = () => { $('pcKeys').classList.toggle('small'); try { localStorage.setItem('sudam.pckeys', $('pcKeys').classList.contains('small') ? '0' : '1'); } catch (_) { /* ignore */ } };
+try { if (localStorage.getItem('sudam.pckeys') === '0') $('pcKeys').classList.add('small'); } catch (_) { /* ignore */ }
 function updateHud() {
+  updatePcKeys();
   for (const tm of [0, 1]) {
     const sx = tm ? 'R' : 'L', sd = G.sides[tm];
-    $('name' + sx).textContent = TEAMS[tm].name; $('name' + sx).style.color = TEAMS[tm].css;
+    $('name' + sx).textContent = TEAMS[tm].name + (!G.scen && G.sente === tm ? ' · ' + t('hud.sente') : ''); $('name' + sx).style.color = TEAMS[tm].css;
     $('score' + sx).innerHTML = `${G.score[tm]}<small>${t('hud.terr')}</small>`;
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
     $('meta' + sx).textContent = t('hud.meta', { n: used(tm), cap: CFG.cap }) + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + (sd.flagsN ? ' · ' + t('hud.flag', { n: sd.flagsN }) : '');
   }
   const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = fmtTime(s); $('timer').classList.toggle('hot', s <= 30);
+  // the last ten seconds: a big brush numeral each second, the timer throbs and the edges of the board flush red
+  if (!G.over && s <= 10 && s > 0 && G.cdLast !== s) {
+    G.cdLast = s; AU.count(s);
+    const cd = $('cd'); cd.textContent = s; cd.classList.remove('go'); void cd.offsetWidth; cd.classList.add('go');
+    const v = $('vign'); v.style.setProperty('--v', ((11 - s) / 10).toFixed(2)); v.classList.remove('beat'); void v.offsetWidth; v.classList.add('beat');
+  }
+  $('timer').classList.toggle('cdn', !G.over && s <= 10);
+  if ((G.over || s > 10) && G.cdLast) { G.cdLast = 0; $('vign').classList.remove('beat'); }
   const gl = $('goal');
   if (G.scen) { gl.style.display = 'block'; gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
 }
@@ -1570,7 +1801,7 @@ function hintOnce(key, text, times) { if ((HINTS[key] || 0) >= (times || 1)) ret
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
-const SCREENS = ['title', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over'];
+const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over'];
 const back = {};
 let curScreen = null, lastStart = null, nextScen = null;
 function showScreen(id) {
@@ -1585,7 +1816,8 @@ const uiOpen = () => curScreen !== null;
 document.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => { const id = b.closest('.screen').id; showScreen(back[id] === undefined ? 'title' : back[id]); }; });
 function refreshTitle() {
   const beat = OPPONENTS.filter((o) => (OPP[o.id] || {}).w > 0).length;
-  $('mPlaySub').textContent = t(beat ? 'title.playBeat' : 'title.play', { total: OPPONENTS.length, beat });
+  const visible = OPPONENTS.filter((o) => !o.hidden || OPP._revealed).length;
+  $('mPlaySub').textContent = t(beat ? 'title.playBeat' : 'title.play', { total: visible, beat });
   let st = 0; for (const sc of SCENARIOS) st += SCEN[sc.id] || 0;
   $('mScenSub').textContent = `★ ${st} / ${SCENARIOS.length * 3}`;
   // new players are pointed at 익히기 until they have cleared command and charge; then 혼자서 takes the lead
@@ -1599,7 +1831,7 @@ $('mScen').onclick = () => { renderScen(); go('scen'); };
 $('mRules').onclick = () => openRules(0);
 
 // build label, offline play and fresh updates (service worker), and one interface scale for every screen size
-const VERSION = 'v6';
+const VERSION = 'v7';
 $('ver').textContent = VERSION;
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !Q.has('nosw')) {
   navigator.serviceWorker.register('./sw.js').catch(() => { /* plain page still works */ });
@@ -1631,32 +1863,75 @@ buildLangs();
 
 // opponents
 inkDefs();
+// best stars against a rival: a win ★, by 30 points ★★, by 80 points or by toppling the king ★★★
+const oppStars = (o) => (OPP[o.id] || {}).s || ((OPP[o.id] || {}).w ? 1 : 0);
+const starStr = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 function renderRoster() {
-  const box = $('oppCards'); box.innerHTML = ''; let beat = 0;
+  const box = $('oppCards'); box.innerHTML = ''; let beat = 0, shown = 0, stars = 0;
   OPPONENTS.forEach((o, i) => {
-    const r = OPP[o.id] || { w: 0, l: 0 }, open = oppOpen(i); if (r.w) beat++;
-    if (o.hidden && !open) { // the last rival stays a blank page until the four are beaten
-      const b = document.createElement('button'); b.className = 'ocard locked hidden-opp';
-      b.innerHTML = `<svg viewBox="0 0 100 100" class="por" aria-hidden="true"><circle cx="50" cy="52" r="47" fill="url(#halo)"/><path d="M84 30 A40 40 0 1 0 90 52" fill="none" stroke="#201f23" stroke-width="6.5" stroke-linecap="round" opacity=".16" filter="url(#enso)"/><text x="50" y="64" text-anchor="middle" font-size="40" fill="#201f23" opacity=".28" font-family="serif">?</text></svg><span class="nm">???</span><span class="rl">${t('ros.hiddenRole')}</span>`;
-      b.onclick = b.onmouseenter = () => { $('oppAbout').textContent = t('ros.hiddenAbout'); };
-      box.appendChild(b); return;
-    }
-    const b = document.createElement('button'); b.className = 'ocard' + (open ? '' : ' locked');
+    const r = OPP[o.id] || { w: 0, l: 0 }, open = oppOpen(i);
+    if (o.hidden && !(open && OPP._revealed)) return; // the last rival is not even hinted at until the four are beaten
+    shown++; if (r.w) beat++; stars += oppStars(o);
+    const b = document.createElement('button'); b.className = 'ocard' + (open ? '' : ' locked') + (o.hidden ? ' divine' : '');
     b.innerHTML = portrait(o.id) + `<span class="nm">${open ? on(o, 'name') : '???'}</span><span class="rl">${open ? on(o, 'role') : t('ros.lockRole')}</span>`
-      + `<span class="lv">${t('lv' + (o.label || o.level))}</span>` + (r.w ? `<span class="wins">${'<i>勝</i>'.repeat(Math.min(3, r.w))}</span>` : '') + (open ? '' : '<span class="lock">✕</span>');
+      + `<span class="lv">${t('lv' + (o.label || o.level))}</span>` + (open ? `<span class="ost">${starStr(oppStars(o))}</span>` : '<span class="lock">✕</span>');
     const about = () => { $('oppAbout').textContent = open ? t('ros.about', { name: on(o, 'name'), role: on(o, 'role'), about: on(o, 'about'), w: r.w, l: r.l }) : t('ros.lockAbout', { name: on(OPPONENTS[i - 1], 'name') }); };
     b.onmouseenter = about; b.onfocus = about;
     if (open) b.onclick = () => openSetup('ai', o); else b.onclick = about;
     box.appendChild(b);
   });
-  $('rosterWins').textContent = t('ros.wins', { beat, total: OPPONENTS.length });
-  box.style.gridTemplateColumns = `repeat(${OPPONENTS.length}, 1fr)`;
-  const first = OPPONENTS.findIndex((o, i) => oppOpen(i) && !(OPP[o.id] || {}).w); const o = OPPONENTS[first < 0 ? OPPONENTS.length - 1 : first];
+  $('rosterWins').textContent = t('ros.wins', { beat, total: shown }) + `  ·  ★ ${stars} / ${shown * 3}`;
+  box.style.gridTemplateColumns = `repeat(${shown}, 1fr)`;
+  const first = OPPONENTS.findIndex((o, i) => oppOpen(i) && !(OPP[o.id] || {}).w && (!o.hidden || OPP._revealed)); const o = OPPONENTS[first < 0 ? 0 : first];
   $('oppAbout').textContent = t('ros.aboutNew', { name: on(o, 'name'), role: on(o, 'role'), about: on(o, 'about') });
+  // the four are beaten but the fifth has not appeared yet: the scene plays now
+  if (!OPP._revealed && OPPONENTS.some((x, k) => x.hidden && oppOpen(k))) setTimeout(() => showReveal(), 300);
+}
+
+// the fifth rival appears: an ink landscape spreads layer by layer, and 기신 steps out of the mist
+function landscapeSVG() {
+  const rnd = mulberry32(808), f = (v) => v.toFixed(0);
+  // a peak: many points, a little lean, ink gathered at the top and washing out toward the base
+  const peakPts = (cx, base, h, w, lean) => { const n = 26, pts = [[cx - w, base]]; for (let i = 1; i < n; i++) { const u = i / n, top = Math.sin(Math.PI * Math.pow(u, 1 + lean)) ** 1.35; pts.push([cx - w + u * 2 * w + (rnd() - 0.5) * 10, base - h * top * (0.9 + rnd() * 0.16)]); } pts.push([cx + w, base]); return pts; };
+  const dPts = (pts) => 'M' + pts.map(([x, y]) => `${f(x)} ${f(y)}`).join(' L') + ' Z';
+  // hemp-fibre strokes inside a peak: short, curved, thicker near the ridge
+  const cun = (pts, base, h, n) => { let d = ''; const top = Math.min(...pts.map((p) => p[1])); for (let i = 0; i < n; i++) { const k = 2 + Math.floor(rnd() * (pts.length - 4)), [x, y] = pts[k], len = 14 + rnd() * 34, dx = (rnd() - 0.5) * 10; d += `M${f(x + (rnd() - 0.5) * 8)} ${f(y + 4 + rnd() * (base - y) * 0.45)} q${f(dx)} ${f(len * 0.5)} ${f(dx * 0.4 + (rnd() - 0.5) * 6)} ${f(len)} `; } return d; };
+  const P = [[400, 580, 380, 190, 0.15, 0.62], [640, 590, 250, 150, -0.1, 0.5], [1100, 585, 330, 210, 0.05, 0.58], [1330, 600, 200, 140, -0.12, 0.42]].map(([cx, b, h, w, l, o]) => ({ pts: peakPts(cx, b, h, w, l), b, h, o }));
+  const far = (() => { let d = 'M0 700 L0 440'; for (let i = 0; i <= 40; i++) d += ` L${f(i * 40)} ${f(440 - Math.abs(Math.sin(i * 0.55 + 1)) * 70 - rnd() * 30)}`; return d + ' L1600 700 Z'; })();
+  const pine = (x, y, s, flip) => `<g transform="translate(${x} ${y}) scale(${flip ? -s : s} ${s})"><path d="M0 0 C-6 -40 12 -80 -2 -132 M-2 -132 C-22 -150 -58 -144 -84 -160 M0 -100 C22 -110 58 -102 86 -122 M-1 -116 C-14 -122 -34 -118 -46 -126" stroke="#201f23" stroke-width="6" fill="none" stroke-linecap="round"/>${[[-84, -162, 36], [-54, -150, 28], [86, -126, 34], [54, -112, 26], [-2, -140, 30], [-46, -128, 22]].map(([a, b, r]) => `<ellipse cx="${a}" cy="${b}" rx="${r}" ry="${(r * 0.3).toFixed(0)}" fill="#26252a" opacity=".82"/>`).join('')}</g>`;
+  return `<svg viewBox="0 0 1600 700" preserveAspectRatio="xMidYMid slice" class="rv-art">
+    <defs><linearGradient id="rvSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e7ddc6"/><stop offset="1" stop-color="#f3ecdc"/></linearGradient>
+      <linearGradient id="rvPeak" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f2e30"/><stop offset=".45" stop-color="#5b5955" stop-opacity=".75"/><stop offset="1" stop-color="#8a8780" stop-opacity="0"/></linearGradient>
+      <linearGradient id="rvFall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f7f2e7" stop-opacity="0"/><stop offset=".2" stop-color="#f7f2e7"/><stop offset="1" stop-color="#f7f2e7" stop-opacity="0"/></linearGradient>
+      <filter id="rvWash" x="-5%" y="-5%" width="110%" height="110%"><feTurbulence type="fractalNoise" baseFrequency="0.014 0.04" numOctaves="3" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="18"/><feGaussianBlur stdDeviation="1.4"/></filter>
+      <filter id="rvMist"><feGaussianBlur stdDeviation="22"/></filter>
+      ${P.map((p, i) => `<clipPath id="rvC${i}"><path d="${dPts(p.pts)}"/></clipPath>`).join('')}</defs>
+    <rect width="1600" height="700" fill="url(#rvSky)"/>
+    <circle class="rv-l rv-l0" cx="1250" cy="140" r="52" fill="#dcb56f" opacity=".5"/>
+    <path class="rv-l rv-l1" d="${far}" fill="#9a968e" opacity=".22" filter="url(#rvWash)"/>
+    <g class="rv-l rv-l2" filter="url(#rvWash)">${P.map((p) => `<path d="${dPts(p.pts)}" fill="url(#rvPeak)" opacity="${p.o}"/>`).join('')}</g>
+    <g class="rv-l rv-l3" stroke="#201f23" fill="none" stroke-linecap="round">${P.map((p, i) => `<g clip-path="url(#rvC${i})"><path d="${cun(p.pts, p.b, p.h, 34)}" stroke-width="2.2" opacity=".5"/><path d="${cun(p.pts, p.b, p.h, 18)}" stroke-width="4" opacity=".28"/></g>`).join('')}</g>
+    <path class="rv-l rv-l4" d="M774 300 C768 390 786 470 778 600" stroke="url(#rvFall)" stroke-width="14" fill="none"/>
+    <g class="rv-l rv-l5" filter="url(#rvWash)"><path d="M0 700 L0 470 C60 430 120 370 190 384 C250 400 270 470 330 520 C360 560 380 640 400 700 Z" fill="#2c2b2d" opacity=".88"/><path d="M1600 700 L1600 520 C1540 500 1470 540 1420 600 C1400 640 1390 680 1380 700 Z" fill="#2c2b2d" opacity=".8"/></g>
+    <g class="rv-l rv-l6">${pine(196, 392, 1, false)}${pine(1490, 566, 0.7, true)}</g>
+    <g class="rv-mist" filter="url(#rvMist)"><ellipse cx="500" cy="580" rx="440" ry="46" fill="#f6f1e6" opacity=".88"/><ellipse cx="1150" cy="610" rx="480" ry="50" fill="#f6f1e6" opacity=".84"/><ellipse cx="820" cy="500" rx="360" ry="30" fill="#f6f1e6" opacity=".55"/></g>
+  </svg>`;
+}
+function showReveal() {
+  const g = OPPONENTS.find((o) => o.hidden);
+  OPP._revealed = true; saveOpp();
+  $('rvArtBox').innerHTML = landscapeSVG(); $('rvPor').innerHTML = portrait(g.id);
+  $('rv1').textContent = t('rv.1'); $('rv2').textContent = t('rv.2'); $('rv3').textContent = on(g, 'name'); $('rv3s').textContent = on(g, 'role'); $('rv4').textContent = `“${on(g, 'hello')}”`;
+  $('rvGo').textContent = t('rv.go'); $('rvLater').textContent = t('rv.later');
+  $('reveal').classList.remove('play'); void $('reveal').offsetWidth; $('reveal').classList.add('play');
+  showScreen('reveal');
+  if (AU.ctx && AU.on) { const c = AU.ctx.currentTime; AU.gong(c + 0.2, 0.09, 55); AU.gong(c + 5.2, 0.07, 73); }
+  $('rvGo').onclick = () => openSetup('ai', g);
+  $('rvLater').onclick = () => { renderRoster(); showScreen('roster'); };
 }
 
 // match setup
-let setupMode = 'ai', setupOpp = null;
+let setupMode = 'ai', setupOpp = null, nextSente = -1; // 2p: who moves first next game (the last loser)
 function openSetup(mode, opp) {
   setupMode = mode; setupOpp = opp || null;
   $('setupEye').textContent = t(mode === 'ai' ? 'set.eyeAi' : 'set.eye2p');
@@ -1665,7 +1940,8 @@ function openSetup(mode, opp) {
   $('pickBLabel').textContent = t(mode === 'ai' ? 'set.opp' : 'set.right');
   $('rowOpp').style.display = mode === 'ai' ? '' : 'none';
   if (setupOpp) { $('oppMini').innerHTML = portrait(setupOpp.id); $('oppName').textContent = on(setupOpp, 'name'); $('oppRole').textContent = `${on(setupOpp, 'role')} · ${t('lv' + (setupOpp.label || setupOpp.level))}`; $('oppHello').textContent = on(setupOpp, 'hello'); $('setupTitle').textContent = t('set.vs', { name: on(setupOpp, 'name') }); }
-  buildPicker(); $('mapHint').textContent = mapChoice ? mapChoice.name || '' : t('set.map', { seed: mapSeed });
+  rerollMap(); if (!MAP || MAP.key !== mapKey()) { clearGame(); MAP = makeMap(); buildWorld(); }
+  buildPicker(); showMapLine();
   go('setup');
 }
 function buildPicker() {
@@ -1682,7 +1958,45 @@ function buildPicker() {
   $('pickAName').textContent = t('tn' + pick[0]); $('pickAName').style.color = PIGMENTS[pick[0]].hex;
   $('pickBName').textContent = t('tn' + pick[1]); $('pickBName').style.color = PIGMENTS[pick[1]].hex;
 }
-$('btnNewMap').onclick = () => { mapChoice = null; mapSeed = (mapSeed * 31 + 7) & 0xffff || 1; clearGame(); MAP = makeMap(); buildWorld(); $('mapHint').textContent = t('set.map', { seed: mapSeed }); };
+// map picker: hand-made maps (maps/index.json) shown as small ink minimaps; the choice is remembered
+let MAPS = [], MAPSPEC = {};
+const mapName = (e) => e ? (e.name[getLang()] || e.name.ko) : '';
+async function loadMaps() {
+  try { MAPS = await (await fetch('./maps/index.json')).json(); } catch (_) { MAPS = []; }
+  await Promise.all(MAPS.map(async (e) => { try { MAPSPEC[e.id] = await (await fetch(`./maps/${e.id}.json`)).json(); } catch (_) { /* skip */ } }));
+  MAPS = MAPS.filter((e) => MAPSPEC[e.id]);
+  let id = null; try { id = localStorage.getItem('sudam.map'); } catch (_) { /* ignore */ }
+  const e = MAPS.find((x) => x.id === id) || MAPS[0];
+  if (e && !Q.has('seed') && !Q.get('map')) { mapChoice = MAPSPEC[e.id]; mapChoice.id = e.id; }
+}
+function drawMini(cv, spec) {
+  const m = Object.assign({}, spec); fillGrid(m);
+  const x = cv.getContext('2d'), img = x.createImageData(GW, GH), C = { [T.GRASS]: [238, 231, 214], [T.MOUNT]: [92, 86, 80], [T.RIVER]: [128, 150, 166], [T.BRIDGE]: [120, 92, 68], [T.STONE]: [170, 164, 152], [T.FOREST]: [124, 146, 112], [T.FORD]: [170, 190, 198], [T.EDGE]: [214, 205, 186] };
+  for (let i = 0; i < GW * GH; i++) { const c = C[m.grid[i]] || C[T.GRASS]; img.data.set([c[0], c[1], c[2], 255], i * 4); }
+  cv.width = GW; cv.height = GH; x.putImageData(img, 0, 0);
+  spec.home.forEach((k, tm) => { x.fillStyle = TEAMS[tm].css; x.beginPath(); x.arc(k.x / CELL, k.y / CELL, 4, 0, 7); x.fill(); x.strokeStyle = '#201f23'; x.lineWidth = 1; x.stroke(); });
+}
+function showMapLine() {
+  const e = mapChoice && MAPS.find((x) => x.id === mapChoice.id);
+  $('mapName').textContent = e ? mapName(e) : mapChoice ? mapChoice.name || '' : t('set.map', { seed: mapSeed });
+  if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (mapChoice) drawMini($('mapMini'), mapChoice); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
+}
+function openMaps() {
+  $('mapsEye').textContent = t('map.eye'); $('mapsTitle').textContent = t('map.title');
+  const box = $('mapCards'); box.innerHTML = '';
+  const about = (e) => { $('mapAbout').textContent = `${mapName(e)} · ${e.about[getLang()] || e.about.ko}`; };
+  for (const e of MAPS) {
+    const b = document.createElement('button'); b.className = 'mcard' + (mapChoice && mapChoice.id === e.id ? ' on' : '');
+    const cv = document.createElement('canvas'); drawMini(cv, MAPSPEC[e.id]);
+    const nm = document.createElement('span'); nm.className = 'brush'; nm.textContent = mapName(e);
+    b.append(cv, nm); b.onmouseenter = () => about(e); b.onfocus = () => about(e);
+    b.onclick = () => { mapChoice = MAPSPEC[e.id]; mapChoice.id = e.id; try { localStorage.setItem('sudam.map', e.id); } catch (_) { /* ignore */ } rerollMap(); clearGame(); MAP = makeMap(); buildWorld(); showMapLine(); showScreen('setup'); };
+    box.appendChild(b);
+  }
+  const cur = MAPS.find((x) => mapChoice && x.id === mapChoice.id) || MAPS[0]; if (cur) about(cur);
+  go('maps');
+}
+$('btnNewMap').onclick = () => openMaps();
 $('btnStart').onclick = () => startMatch(setupMode);
 function startMatch(mode) {
   AU.init(); AU.startMusic();
@@ -1744,7 +2058,7 @@ $('pResume').onclick = () => showScreen(null);
 $('pRules').onclick = () => openRules(0);
 $('pRestart').onclick = () => restart();
 $('pQuit').onclick = () => { clearGame(); showScreen('title'); };
-function restart() { if (!lastStart) return; if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario)); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
+function restart() { if (!lastStart) return; if (!lastStart.opts.scenario) rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario)); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
 
 // result
 function fillResult(o) {
@@ -1758,6 +2072,7 @@ function fillResult(o) {
     tb.innerHTML = `<tr><th></th><th style="color:${TEAMS[0].css}">${TEAMS[0].name}</th><th style="color:${TEAMS[1].css}">${TEAMS[1].name}</th></tr>`
       + `<tr><td>${t('tbl.terr')}</td><td class="n">${G.terr[0]}</td><td class="n">${G.terr[1]}</td></tr>`
       + `<tr><td>${t('tbl.pri')}</td><td class="n">${G.prisoners[0]}${d(0)}</td><td class="n">${G.prisoners[1]}${d(1)}</td></tr>`
+      + (G.komi[0] || G.komi[1] ? `<tr><td>${t('tbl.komi')}</td><td class="n">${G.komi[0] || ''}</td><td class="n">${G.komi[1] || ''}</td></tr>` : '')
       + `<tr class="sum"><td>${t('tbl.score')}</td><td class="n">${G.score[0]}</td><td class="n">${G.score[1]}</td></tr>`;
     tb.style.display = '';
   } else tb.style.display = 'none';
@@ -1786,6 +2101,26 @@ function isFlick(e) {
   return d >= 10 && d / dt > 0.15;
 }
 let lastFarTap = { t: 0, x: 0, y: 0 };
+// one path for every input (touch, mouse, and the test bot): press, move, release
+// returns 'hold' (a seal or a wall), 'cmd' (gathering on enemy ground), 'charge' (second tap) or ''
+function pressAt(id, x, y, pale, sx, sy) {
+  if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
+  const now = performance.now();
+  if (sx !== undefined && now - lastFarTap.t < 380 && Math.hypot(sx - lastFarTap.x, sy - lastFarTap.y) < 60) { lastFarTap.t = 0; if (chargeOrder(0, x, y)) G.stats.dtap++; return 'charge'; }
+  if (sx !== undefined) lastFarTap = { t: now, x: sx, y: sy };
+  // empty ground takes a seal; ground the enemy holds is where you lead your soldiers instead
+  const why = placeWhy(0, x, y), enemyHeld = why && enemyBlock(0, x, y) !== '';
+  if (!why || !enemyHeld) { beginHold(id, 0, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
+  beginCmd(0, x, y); cmdPointer.set(id, 0); G.stats.cmd++; return 'cmd';
+}
+function moveAt(id, x, y) {
+  if (G.holds.has(id)) moveHold(id, x, y);
+  if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c) { c.x = x; c.y = y; } }
+}
+function releaseAt(id, light) {
+  const h = G.holds.get(id); endHold(id, light || !!(h && h.pale));
+  if (cmdPointer.has(id)) { endCmd(cmdPointer.get(id)); cmdPointer.delete(id); }
+}
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (!G || G.over || uiOpen()) return;
@@ -1793,24 +2128,16 @@ canvas.addEventListener('pointerdown', (e) => {
   const p = pickGround(e); if (!p) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
   trail.delete(e.pointerId); pushTrail(e);
-  if (G.mode === '2p') { beginHold(e.pointerId, sideOf(p.x, p.y), p.x, p.y); const h = G.holds.get(e.pointerId); if (h) h.pale = e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey); return; }
-  const now = performance.now();
-  if (now - lastFarTap.t < 380 && Math.hypot(e.clientX - lastFarTap.x, e.clientY - lastFarTap.y) < 60) { lastFarTap.t = 0; if (chargeOrder(0, p.x, p.y)) G.stats.dtap++; return; }
-  lastFarTap = { t: now, x: e.clientX, y: e.clientY };
-  // empty ground takes a seal; ground the enemy holds is where you lead your soldiers instead
-  const why = placeWhy(0, p.x, p.y), enemyHeld = why && enemyBlock(0, p.x, p.y) !== '';
-  if (!why || !enemyHeld) { beginHold(e.pointerId, 0, p.x, p.y); const h = G.holds.get(e.pointerId); if (h) h.pale = e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey); return; }
-  beginCmd(0, p.x, p.y); cmdPointer.set(e.pointerId, 0); G.stats.cmd++;
+  // mouse: the right button sets a pale seal
+  pressAt(e.pointerId, p.x, p.y, e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey), e.clientX, e.clientY);
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!G || G.over) return;
-  const hold = G.holds.has(e.pointerId), cm = cmdPointer.has(e.pointerId); if (!hold && !cm) return;
+  if (!G.holds.has(e.pointerId) && !cmdPointer.has(e.pointerId)) return;
   pushTrail(e);
-  const p = pickGround(e); if (!p) return;
-  if (hold) moveHold(e.pointerId, p.x, p.y);
-  if (cm) { const c = G.cmds[cmdPointer.get(e.pointerId)]; if (c) { c.x = p.x; c.y = p.y; } }
+  const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y);
 });
-const release = (e) => { if (!G) return; pushTrail(e); const h = G.holds.get(e.pointerId); endHold(e.pointerId, e.type === 'pointerup' && (isFlick(e) || (h && h.pale) || (e.pointerType === 'mouse' && e.shiftKey))); if (cmdPointer.has(e.pointerId)) { endCmd(cmdPointer.get(e.pointerId)); cmdPointer.delete(e.pointerId); } };
+const release = (e) => { if (!G) return; pushTrail(e); releaseAt(e.pointerId, e.type === 'pointerup' && isFlick(e)); };
 canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -1843,6 +2170,7 @@ async function boot() {
   TREES = treeAtlas(); FAR = farRangeTex(); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
   buildTeamTextures();
   window.addEventListener('resize', fitCamera);
+  await loadMaps();
   if (Q.get('map')) { mapChoice = await loadMapChoice(Q.get('map')); if (!mapChoice) toast('map not found: ' + Q.get('map')); }
   MAP = makeMap(); buildWorld(); fitCamera(); uploadTerritory();
   let last = performance.now();
@@ -1863,4 +2191,4 @@ async function boot() {
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
-window.__rts = { PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
