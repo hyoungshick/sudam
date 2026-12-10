@@ -94,6 +94,11 @@
   /* ---------- title */
   #title { justify-content: flex-start; background: linear-gradient(90deg, rgba(239,231,214,0.96) 0%, rgba(239,231,214,0.88) 42%, rgba(239,231,214,0) 72%); }
   .title-wrap { display: flex; flex-direction: column; justify-content: center; height: 100%; padding-left: clamp(8px, 4vw, 48px); gap: 12px; max-width: 460px; }
+  /* the menu keeps one size in every language: a fixed width, equal cells, one line per label */
+  .mlist { width: min(400px, calc(100vw - 32px)); }
+  .mlist .mbtn { min-width: 0; height: 68px; }
+  @media (max-height: 340px) { .mlist .mbtn { height: 52px; } }
+  .mbtn b, .mbtn small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .logo { display: flex; align-items: flex-end; gap: 12px; }
   .logo h1 { margin: 0; font-size: clamp(76px, 14vh, 120px); line-height: 0.85; font-weight: 400; }
   .tagline { color: var(--ink2); font-size: 13px; letter-spacing: 0.12em; margin-top: -4px; }

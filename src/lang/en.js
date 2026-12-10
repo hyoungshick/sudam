@@ -2,7 +2,7 @@ export default {
   html: {
     k000: 'Red', k001: '0<small>pts</small>', k002: 'Soldiers 0/300', k003: 'Blue', k004: '0<small>pts</small>', k005: 'Soldiers 0/300',
     k006: 'Sudam', k008: 'Real-time Go', k009: 'Solo', k010: 'Face six rivals', k011: 'Learn', k012: 'One move at a time',
-    k013: '<b>Two players</b><small>Online play coming soon</small>', k014: '<b>Rules</b><small>An illustrated rulebook</small>',
+    k013: '<b>Duo</b><small>Online play coming soon</small>', k014: '<b>Rules</b><small>An illustrated rulebook</small>',
     k015: 'Match setup', k016: 'Play the computer', k017: 'You', k018: 'Rival', k019: 'Rival', k020: 'Map', k021: 'Choose map', k022: 'Back', k023: 'Start',
     k024: 'Solo', k025: 'Choose your rival', k026: 'Learn', k027: 'Step by step', k028: 'List', k029: 'Start',
     k030: '<svg viewBox="0 0 34 34" width="26" height="26"><circle cx="13.5" cy="14" r="7.2" fill="#f7f1e4"/><circle cx="21" cy="21.5" r="6.4" fill="none" stroke="#f7f1e4" stroke-width="2.2"/></svg>', k031: 'Sudam rulebook',
