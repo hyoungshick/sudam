@@ -9,21 +9,25 @@ const mtof = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
 export const AU = {
   ctx: null, on: true, t0: 0, step: 0, nextTime: 0, timer: null, intensity: 0.15, climax: false, countdown: false, settleQ: [],
-  fxQ: [], playerTeam: 0, dieIdx: 0, spawnIdx: 0, tension: 0, phrase: null,
+  fxQ: [], lowPower: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4, playerTeam: 0, dieIdx: 0, spawnIdx: 0, tension: 0, phrase: null,
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    const ctx = this.ctx = new AC();
+    // a slightly larger output buffer: effects are quantised to the sixteenth anyway, and phones glitch less
+    let ctx; try { ctx = new AC({ latencyHint: 'balanced' }); } catch (e) { ctx = new AC(); } this.ctx = ctx;
     this.master = ctx.createGain(); this.master.gain.value = this.on ? 0.85 : 0; this.master.connect(ctx.destination);
-    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3; comp.connect(this.master);
+    const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3;
+    // a brick-wall limiter last, so a pile of notes never clips into crackle
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
+    comp.connect(lim).connect(this.master);
     this.music = ctx.createGain(); this.music.gain.value = 0.55; this.music.connect(comp);
     this.sfx = ctx.createGain(); this.sfx.gain.value = 0.8; this.sfx.connect(comp);
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const nd = this.noise.getChannelData(0); for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
     // a large, soft hall
-    const rlen = Math.floor(ctx.sampleRate * 3.8), rb = ctx.createBuffer(2, rlen, ctx.sampleRate);
+    const rlen = Math.floor(ctx.sampleRate * 3.0), rb = ctx.createBuffer(2, rlen, ctx.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const dd = rb.getChannelData(ch); for (let i = 0; i < rlen; i++) dd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rlen, 2.6); }
     this.verb = ctx.createConvolver(); this.verb.buffer = rb;
     const vg = ctx.createGain(); vg.gain.value = 0.38; this.verb.connect(vg).connect(comp);
@@ -179,7 +183,7 @@ export const AU = {
       this.pluck(sec.scale[deg], t, 0.07 + 0.04 * Math.min(1, I), 0, this.music);
     }
     // territory settled by the sweep line sounds on the grid, two notes per step at most
-    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); this.voiceAt(q.team, q.n, t + k * 0.012, 0.075, q.pan); }
+    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); if (this.fxRoom(2, 1, t)) this.voiceAt(q.team, q.n, t + k * 0.012, 0.075, q.pan); }
     if (this.settleQ.length > 12) this.settleQ.length = 12;
     this.playFx(t, ch);
   },
@@ -187,7 +191,7 @@ export const AU = {
   playRecorded(s, t) {
     const st = s % 16, ch = this.SECTIONS[0].chords[Math.floor(s / 16) % 4];
     if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
-    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); this.voiceAt(q.team, q.n, t + k * 0.012, 0.06, q.pan); }
+    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); if (this.fxRoom(2, 1, t)) this.voiceAt(q.team, q.n, t + k * 0.012, 0.06, q.pan); }
     if (this.settleQ.length > 12) this.settleQ.length = 12;
     this.playFx(t, ch);
   },
@@ -259,7 +263,7 @@ export const AU = {
   atari(mine, pan) {
     if (!this.ok()) return; const t = this.qTime(1);
     if (mine) { this.haegeum(81, t, SIXTEENTH * 2, 0.06); this.haegeum(76, t + SIXTEENTH * 2, SIXTEENTH * 3, 0.06); this.woodblock(t, 0.15); this.woodblock(t + SIXTEENTH, 0.15); }
-    else { const ch = this.chordNow(); [0, 1, 2, 3].forEach((i) => this.glass(ch[i % ch.length] + 36, t + i * SIXTEENTH / 2, 0.03, pan, 0.6, 1.4)); }
+    else if (this.fxRoom(8, 0.9)) { const ch = this.chordNow(); [0, 1, 2, 3].forEach((i) => this.glass(ch[i % ch.length] + 36, t + i * SIXTEENTH / 2, 0.03, pan, 0.6, 1.4)); }
   },
   kingHitAt: 0,
   kingHit(mine, pan) {
@@ -268,7 +272,7 @@ export const AU = {
   },
   leadChange(toMe) {
     if (!this.ok()) return; const t = this.qTime(2), ch = this.chordNow(), seq = toMe ? [0, 1, 2, 3] : [3, 2, 1, 0];
-    seq.forEach((k, i) => this.glass(ch[k] + 24, t + i * SIXTEENTH, 0.04, 0, 1.0, toMe ? 1.2 : 0.6));
+    if (this.fxRoom(8, 1.4)) seq.forEach((k, i) => this.glass(ch[k] + 24, t + i * SIXTEENTH, 0.04, 0, 1.0, toMe ? 1.2 : 0.6));
     if (!toMe) this.haegeum(ch[0] + 12, t, SIXTEENTH * 4, 0.04);
   },
   kiFull() { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.glass(ch[0] + 36, t, 0.03, 0, 1.4, 0.8); this.glass(ch[2] + 36, t + SIXTEENTH, 0.025, 0, 1.4, 0.8); },
@@ -294,12 +298,13 @@ export const AU = {
       if (e.k === 'die' && dies < 4) {
         // a flurry of falls in one step becomes a quick upward strum across the step
         const tt = t + dies * SIXTEENTH / 4, foe = this.isFoe(e.team);
+        if (!this.fxRoom(4, foe ? 1.1 : 0.7, tt)) { q.splice(i, 1); dies++; continue; }
         const n = tones[(this.dieIdx++) % tones.length] + (foe ? 12 : 0);
         this.blip(n, tt, foe ? 0.12 : 0.075, e.pan, foe);
         dies++; q.splice(i, 1);
       } else if (e.k === 'spawn' && spawns < 2) {
         const P = this.PENTA, n = P[(this.spawnIdx++) % 6 + 3] + (this.isFoe(e.team) ? 0 : 12);
-        this.glass(n, t + spawns * 0.03, 0.035, e.pan, 0.45, 1.4); spawns++; q.splice(i, 1);
+        if (this.fxRoom(3, 0.45, t)) this.glass(n, t + spawns * 0.03, 0.035, e.pan, 0.45, 1.4); spawns++; q.splice(i, 1);
       } else i++;
     }
     if (q.length > 24) q.splice(0, q.length - 24);
@@ -308,8 +313,10 @@ export const AU = {
   // glassy FM bell with an octave shimmer and a slight chorus; dreamy through the delay and hall
   glass(n, t, a, pan, dur, bright) {
     const ctx = this.ctx, f = mtof(n), out = ctx.createGain(); dur = dur || 0.9; bright = bright || 1;
-    out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(a, t + 0.004); out.gain.exponentialRampToValueAtTime(0.0003, t + dur);
-    for (const det of [-6, 6]) {
+    out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(a, t + 0.008); out.gain.exponentialRampToValueAtTime(0.0003, t + dur);
+    // the chorus pair only when the board is quiet; under load a single carrier sounds the same through the hall
+    const pair = this.fxLoad() < (this.lowPower ? 14 : 26);
+    for (const det of pair ? [-6, 6] : [0]) {
       const car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain();
       car.frequency.value = f; car.detune.value = det; mod.frequency.value = f * 2;
       mg.gain.setValueAtTime(f * 0.9 * bright, t); mg.gain.exponentialRampToValueAtTime(f * 0.02, t + dur * 0.4);
@@ -326,7 +333,7 @@ export const AU = {
   blip(n, t, a, pan, bright) {
     const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain(), f = mtof(n);
     o.type = 'triangle'; o.frequency.setValueAtTime(f * (bright ? 1.5 : 0.75), t); o.frequency.exponentialRampToValueAtTime(f, t + 0.045);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0003, t + 0.22);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0003, t + 0.22);
     const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (p) p.pan.value = pan || 0;
     o.connect(g); const out = p ? (g.connect(p), p) : g; out.connect(this.sfx); out.connect(this.delay);
     o.start(t); o.stop(t + 0.25);
@@ -337,7 +344,8 @@ export const AU = {
     lp.frequency.setValueAtTime(500 + I * 1100, t); lp.frequency.linearRampToValueAtTime(800 + I * 1500, t + dur / 2); lp.frequency.linearRampToValueAtTime(500 + I * 1100, t + dur);
     const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.034, t + 0.9); g.gain.setValueAtTime(0.034, t + dur - 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur + 0.6);
     lp.connect(g); g.connect(this.music); g.connect(this.verb);
-    ch.forEach((n) => [-7, 0, 7].forEach((c, i) => { const o = ctx.createOscillator(); o.type = i === 1 ? 'sine' : 'triangle'; o.frequency.value = mtof(n + 12); o.detune.value = c; o.connect(lp); o.start(t); o.stop(t + dur + 0.7); }));
+    // on a phone the pad keeps its middle voice and one detuned partner (two oscillators a note instead of three)
+    ch.forEach((n) => (this.lowPower ? [0, 7] : [-7, 0, 7]).forEach((c, i, arr) => { const o = ctx.createOscillator(); o.type = c === 0 ? 'sine' : 'triangle'; o.frequency.value = mtof(n + 12); o.detune.value = c; o.connect(lp); o.start(t); o.stop(t + dur + 0.7); }));
   },
   // gayageum pluck with a little bend at the attack (nonghyeon)
   pluck(n, t, a, pan, dest, long) {
@@ -399,17 +407,31 @@ export const AU = {
     });
   },
   now() { return this.ctx ? this.ctx.currentTime + 0.005 : 0; },
+  // effects share a voice budget (in oscillators): when many soldiers rise and fall at once, the extra notes are
+  // dropped rather than piled up, which is what made a busy board crackle on phones. Music is never dropped.
+  fxLive: [],
+  fxLoad() { const now = this.ctx.currentTime; this.fxLive = this.fxLive.filter((v) => v.e > now); let n = 0; for (const v of this.fxLive) n += v.w; return n; },
+  fxRoom(w, dur, t) { if (!this.ctx) return false; const cap = this.lowPower ? 34 : 60; if (this.fxLoad() + w > cap) return false; this.fxLive.push({ e: (t || this.ctx.currentTime) + dur, w }); return true; },
   ok() { return !!(this.ctx && this.ks); },
   voiceAt(team, n, t, a, pan) { team ? this.bell(n, t, a * 0.55, 1.0, pan, this.sfx) : this.pluck(n, t, a * 1.4, pan, this.sfx); },
   chordNow() { return this.CHORDS[Math.floor(this.step / 16) % 4]; },
   holdNote(count, team, pan) {
-    if (!this.ok()) return;
+    // the rising notes follow the player's own press; the rival's presses stay silent, and a note sounds every
+    // second soldier (the old every-sixteenth ratchet with two fingers down was the grinding sound)
+    if (!this.ok() || (this.playerTeam >= 0 && this.isFoe(team))) return;
+    const tq = this.ctx.currentTime; if (tq - (this.holdAt || -9) < SIXTEENTH * 1.9 || !this.fxRoom(3, 0.6)) return; this.holdAt = tq;
     const ch = this.chordNow(), tones = []; for (const o of [12, 24, 36]) for (const n of ch) tones.push(n + o); tones.sort((a, b) => a - b);
     const n = tones[Math.min(tones.length - 1, (count - 1) >> 1)], t = this.qTime(1);
-    this.pluck(n, t, 0.14, pan, this.sfx); this.glass(n + 12, t, 0.05 + Math.min(0.04, count * 0.0015), pan, 0.5, 0.8 + Math.min(1, count / 30));
+    this.pluck(n, t, 0.14, pan, this.sfx); if ((this.holdN = (this.holdN || 0) + 1) % 3 === 0) this.glass(n + 12, t, 0.05 + Math.min(0.04, count * 0.0015), pan, 0.5, 0.8 + Math.min(0.6, count / 40));
   },
   stamp(team, big, pan, far) {
     if (!this.ok()) return;
+    // the rival's seals and any seal on a crowded board get the short version: the woodblock on the beat and one bell.
+    // Every seal ringing four or five long bells at once was the bulk of the grinding on a busy board.
+    if ((this.playerTeam >= 0 && this.isFoe(team)) || !this.fxRoom(big ? 16 : 13, 1.6)) {
+      if (!this.fxRoom(4, 0.6)) return; const t = this.qTime(2), ch = this.chordNow();
+      this.woodblock(t, this.isFoe(team) ? 0.12 : 0.2); this.glass(ch[0] + 24, t, 0.03, pan, 0.6, 0.8); return;
+    }
     if (far) { const t0 = this.qTime(2); this.haegeum(this.chordNow()[0] + 24, t0 - SIXTEENTH, SIXTEENTH * 3, 0.05); this.buk(t0, 0.3); }
     const ctx = this.ctx, now = this.now(), t = this.qTime(2), ch = this.chordNow();
     // the brush lifts: a short airy swell that lands on the beat
@@ -431,9 +453,9 @@ export const AU = {
     const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (p) p.pan.value = pan || 0;
     n.connect(f).connect(g); (p ? (g.connect(p), p) : g).connect(this.sfx); n.start(t, Math.random()); n.stop(t + 0.18);
   },
-  pop(team, pan) { if (!this.ok()) return; const ch = this.chordNow(); this.voiceAt(team, ch[(Math.random() * ch.length) | 0] + 24, this.now(), 0.03, pan); },
-  clash(team, pan) { if (!this.ok()) return; const t = this.now(); this.drum(t, 520 + Math.random() * 200, 420, 0.05, 0.05, 0.03, 1800); },
-  fade(team, pan) { if (!this.ok()) return; const t = this.now(), n = this.PENTA[(Math.random() * 4) | 0] - (team ? 0 : 12); this.voiceAt(team, n, t, 0.04, pan); },
+  pop(team, pan) { if (!this.ok() || !this.fxRoom(2, 1)) return; const ch = this.chordNow(); this.voiceAt(team, ch[(Math.random() * ch.length) | 0] + 24, this.now(), 0.03, pan); },
+  clash(team, pan) { if (!this.ok() || !this.fxRoom(2, 0.08)) return; const t = this.now(); this.drum(t, 520 + Math.random() * 200, 420, 0.05, 0.05, 0.03, 1800); },
+  fade(team, pan) { if (!this.ok() || !this.fxRoom(2, 1)) return; const t = this.now(), n = this.PENTA[(Math.random() * 4) | 0] - (team ? 0 : 12); this.voiceAt(team, n, t, 0.04, pan); },
   // a captured group: go stones dropped into the bowl
   capture(count, pan, captorIsFoe) {
     if (!this.ok()) return;
