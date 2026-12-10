@@ -105,12 +105,90 @@ export function t(key, v) { const P = PACKS[lang]; const s = (P && P.js[key]) ||
 // text that lives in data files (scenarios, opponents): Korean in the file, translations in the packs
 export function tx(key, ko, v) { const P = PACKS[lang]; return fill((P && P.js[key]) || ko, v); }
 
+// the rulebook explains the controls for the device in hand: these replace the touch wording when a mouse is in use
+const PC_HTML = {
+ "ko": {
+  "k044": "왼쪽 단추로 떼면 지킨다",
+  "k047": "오른쪽 단추로 떼면 스스로 판단",
+  "k049": "눌러 내고, 어느 단추로 누르느냐로 명한다",
+  "k050": "빈 땅을 마우스로 누르고 있으면 낙관이 찍히고, 누르는 동안 박자에 맞춰 병사가 늘어납니다. 어느 단추로 눌렀느냐에 따라 병사들이 할 일이 정해집니다.",
+  "k051": "<b>진한 낙관</b>: <b>왼쪽 단추</b>로 누르고 있다가 떼면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다.",
+  "k052": "<b>옅은 낙관</b>: <b>오른쪽 단추</b>(또는 Shift를 누른 채 왼쪽 단추)로 누르고 있다가 떼면 병사들이 분대를 이뤄 스스로 판단합니다. 왕 돌격, 상대 무리 포위, 상대 집 허물기, 내 왕 수비 가운데 가장 나은 것을 골라 무리 지어 움직입니다.",
+  "k056": "누른 채 끌면 선이 된다",
+  "k057": "왼쪽 단추를 누른 채 마우스를 끌면 붓이 지나간 자리를 따라 병사들이 늘어서고, 그 자리를 지킵니다. 다가온 적만 상대합니다.",
+  "k065": "상대가 차지한 땅을 왼쪽 단추로 누르고 있으면 마우스 둘레의 내 병사들이 그곳으로 모입니다. 단추를 떼면 그 자리를 지킵니다.",
+  "k067": "같은 곳을 <b>더블클릭</b>하면 근처 병사들이 분대를 이뤄 여러 방향에서 상대 왕을 에워싸며 <b>돌격</b>합니다.",
+  "k128": "왼쪽 단추로 눌렀다 떼기",
+  "k130": "오른쪽 단추로 눌렀다 떼기",
+  "k132": "왼쪽 단추를 누른 채 끌기",
+  "k134": "상대 땅을 왼쪽 단추로 누르기",
+  "k136": "더블클릭",
+  "k139": "위쪽 가운데 ‖ 버튼 또는 Esc 키"
+ },
+ "en": {
+  "k044": "Left button: they hold",
+  "k047": "Right button: they decide",
+  "k049": "Press to raise, the button gives the order",
+  "k050": "Hold a mouse button on empty ground to set a seal; soldiers appear on the beat while you hold. Which button you use decides what they do.",
+  "k051": "<b>Dark seal</b>: hold the <b>left button</b> and release it, and the soldiers gather round the seal and hold that spot.",
+  "k052": "<b>Pale seal</b>: hold the <b>right button</b> (or Shift with the left button) and release it, and they form a squad that thinks for itself. It storms the king, nets an enemy group, breaks enemy land or comes home to defend, whichever looks best.",
+  "k056": "Drag with the button held to draw a wall",
+  "k057": "Hold the left button and drag the mouse: soldiers line up along your brush stroke and hold the line, engaging only enemies that come close.",
+  "k065": "Hold the left button on land the enemy holds and your soldiers around the pointer gather there. When you release, they hold that place.",
+  "k067": "<b>Double-click</b> the same place and nearby soldiers form a squad and <b>charge</b>, closing on the enemy king from several sides.",
+  "k128": "Hold left button, release",
+  "k130": "Hold right button, release",
+  "k132": "Left button drag",
+  "k134": "Hold left button on enemy land",
+  "k136": "Double-click",
+  "k139": "‖ button at top centre, or the Esc key"
+ },
+ "ja": {
+  "k044": "左ボタンで離すと守る",
+  "k047": "右ボタンで離すと自ら判断",
+  "k049": "押して兵を出し、どのボタンかで命じる",
+  "k050": "空き地でマウスのボタンを押し続けると落款が押され、押している間、拍子に合わせて兵が増えます。どのボタンで押したかで兵の役目が決まります。",
+  "k051": "<b>濃い落款</b>：<b>左ボタン</b>で押してから離すと、兵は落款のまわりに集まってその場を守ります。",
+  "k052": "<b>淡い落款</b>：<b>右ボタン</b>（またはShiftを押しながら左ボタン）で押してから離すと、兵は分隊を組んで自ら判断します。王への突撃、石の包囲、相手の地の切り崩し、自分の王の守りのうち最善を選びます。",
+  "k056": "ボタンを押したまま引くと線になる",
+  "k057": "左ボタンを押したままマウスを引くと、筆の跡に沿って兵が並び、その場を守ります。近づいた敵とだけ戦います。",
+  "k065": "相手が押さえた土地を左ボタンで押し続けると、ポインターのまわりの自分の兵がそこへ集まります。ボタンを離すとその場を守ります。",
+  "k067": "同じ場所を<b>ダブルクリック</b>すると、近くの兵が分隊を組み、多方向から相手の王を囲みながら<b>突撃</b>します。",
+  "k128": "左ボタンで押して離す",
+  "k130": "右ボタンで押して離す",
+  "k132": "左ボタンでドラッグ",
+  "k134": "相手の地を左ボタンで押す",
+  "k136": "ダブルクリック",
+  "k139": "上中央の ‖ ボタン、または Esc キー"
+ },
+ "zh": {
+  "k044": "左键松开则守",
+  "k047": "右键松开则自行判断",
+  "k049": "按住出兵，用哪个键决定命令",
+  "k050": "在空地上按住鼠标键会盖上落款，按住期间士兵随节拍增加。用哪个键按决定士兵的任务。",
+  "k051": "<b>浓落款</b>：用<b>左键</b>按住再松开，士兵聚在落款周围守住此地。",
+  "k052": "<b>淡落款</b>：用<b>右键</b>（或按住Shift用左键）按住再松开，士兵组成小队自行判断，在冲击王、包围棋块、破坏对方地盘、回防己方王之中选择最佳。",
+  "k056": "按住键拖动即成线",
+  "k057": "按住左键拖动鼠标，士兵会沿着笔迹排开并守住阵地，只与靠近的敌人交战。",
+  "k065": "在对方占据的土地上按住左键，指针周围的己方士兵会向那里集结。松开后守住该处。",
+  "k067": "在同一处<b>双击</b>，附近士兵组成小队，从多个方向包围对方的王发起<b>冲锋</b>。",
+  "k128": "左键按住后松开",
+  "k130": "右键按住后松开",
+  "k132": "左键拖动",
+  "k134": "在对方地盘按住左键",
+  "k136": "双击",
+  "k139": "上方中间的 ‖ 按钮，或 Esc 键"
+ }
+};
+let pcMode = false;
+export function setPCMode(on) { if (pcMode === !!on) return; pcMode = !!on; applyDom(); }
 export function applyDom() {
   document.documentElement.lang = lang;
   const P = PACKS[lang];
   document.querySelectorAll('[data-t]').forEach((el) => {
     if (el.dataset.ko === undefined) el.dataset.ko = el.innerHTML;
-    el.innerHTML = (P && P.html[el.dataset.t]) || el.dataset.ko;
+    const pc = pcMode && PC_HTML[lang] && PC_HTML[lang][el.dataset.t];
+    el.innerHTML = pc || (P && P.html[el.dataset.t]) || el.dataset.ko;
   });
   document.querySelectorAll('[data-ta]').forEach((el) => {
     const a = el.hasAttribute('aria-label') ? 'aria-label' : 'title';
