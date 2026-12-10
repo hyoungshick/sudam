@@ -1232,8 +1232,7 @@ function loadOppVoice(opp) {
   }
 }
 function playOppVoice(line) {
-  const b = OPPV[line]; if (!b || !AU.ctx || !AU.on) return;
-  const src = AU.ctx.createBufferSource(), g = AU.ctx.createGain(); src.buffer = b; g.gain.value = 0.9; src.connect(g); g.connect(AU.sfx); src.start(AU.ctx.currentTime + 0.05);
+  AU.speak(OPPV[line], 0.9, G && G.opp && G.opp.id === 'gisin' ? 0.3 : 0.06); // 기신 speaks from the mist
 }
 function oppSays(line) {
   if (!G || !G.opp || AUTOPLAY || G.mode !== 'ai') return;
