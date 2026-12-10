@@ -283,7 +283,7 @@ export default {
     'op.dolsoe.hello': '砍柴下棋，使劲砍下去就行。', 'op.dolsoe.win': '哈哈，抓住王就完事了。', 'op.dolsoe.lose': '看来得学学怎么围地了。',
     'op.hunjang.name': '朴先生', 'op.hunjang.role': '私塾先生', 'op.hunjang.about': '在村里私塾教棋的先生。靠着河与边缘围出坚实的地，从不着急。',
     'op.hunjang.hello': '先围边角之地，做出两眼再开战。', 'op.hunjang.win': '基本功必须扎实。', 'op.hunjang.lose': '呵，倒向学生学了一课。',
-    'op.gisin.name': '棋神', 'op.gisin.role': '围棋之神', 'op.gisin.about': '围棋之神。每一手都比谁想得更久、算得更多。只在战胜全部四位的人面前现身。',
+    'op.gisin.name': '棋神', 'op.gisin.role': '围棋之神', 'op.gisin.about': "围棋之神。比谁都算得多，从第一手起就扼住你的王的咽喉。",
     'op.gisin.hello': '你的每一手，我都已算尽。', 'op.gisin.win': '棋盘虽广，路只有一条。', 'op.gisin.lose': '许久没有下得这么痛快了。',
     'op.guksu.name': '国手', 'op.guksu.role': '围棋高手', 'op.guksu.about': '名震八道的老国手。审时度势，领先则守，落后则攻。',
     'op.guksu.hello': '手谈者，以手对话也。', 'op.guksu.win': '今天我的话多了些。', 'op.guksu.lose': '听了一段好故事。'

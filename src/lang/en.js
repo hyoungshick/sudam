@@ -284,7 +284,7 @@ export default {
     'op.dolsoe.hello': 'Go or firewood, you just swing hard.', 'op.dolsoe.win': 'Ha, catch the king and that’s that.', 'op.dolsoe.lose': 'Maybe I should learn to build.',
     'op.hunjang.name': 'Teacher Park', 'op.hunjang.role': 'Village teacher', 'op.hunjang.about': 'He teaches Go at the village school. He builds solid land against the river and the edge and never hurries.',
     'op.hunjang.hello': 'Land from the edge first; fight once you have two eyes.', 'op.hunjang.win': 'The basics must be firm.', 'op.hunjang.lose': 'Ah, the student teaches the teacher.',
-    'op.gisin.name': 'Kishin', 'op.gisin.role': 'God of Go', 'op.gisin.about': 'The god of Go. He thinks longer over each move than anyone and reads far more lines. He shows himself only to one who has beaten all four.',
+    'op.gisin.name': 'Kishin', 'op.gisin.role': 'God of Go', 'op.gisin.about': "The god of Go. He reads more lines than anyone and closes on your king from the very first move.",
     'op.gisin.hello': 'I have already read every move you will make.', 'op.gisin.win': 'The board is wide, yet there is only one path.', 'op.gisin.lose': 'It has been long since I enjoyed a game this much.',
     'op.guksu.name': 'The Master', 'op.guksu.role': 'Champion of Go', 'op.guksu.about': 'An old master famed across the eight provinces. He reads the board: ahead, he holds; behind, he presses.',
     'op.guksu.hello': 'Sudam: a conversation held with the hands.', 'op.guksu.win': 'My story ran longer today.', 'op.guksu.lose': 'I heard a fine story.'
