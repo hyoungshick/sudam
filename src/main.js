@@ -1827,6 +1827,8 @@ function refreshTitle() {
 // title
 $('mPlay').onclick = () => { renderRoster(); go('roster'); };
 $('m2P').onclick = () => openSetup('2p');
+// two players on one screen is hidden for now (it will come back as online play); ?2p shows it for testing
+if (!Q.has('2p')) $('m2P').style.display = 'none';
 $('mScen').onclick = () => { renderScen(); go('scen'); };
 $('mRules').onclick = () => openRules(0);
 
