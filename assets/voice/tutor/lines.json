@@ -1,0 +1,218 @@
+{
+ "tut-open": {
+  "ko": "자, 첫 대국일세. 삼 분 뒤 집과 포로가 많은 쪽이 이기네. 먼저 왕 곁 빈 땅을 꾹 눌렀다 떼어 보게.",
+  "en": "Well, your first game. In three minutes, whoever has more land and prisoners wins. Start by pressing on the empty ground beside your king, then let go.",
+  "ja": "さて、初めての対局じゃ。三分後に地とアゲハマの多い方が勝つ。まずは王のそばの空き地をぐっと押して、離してみなされ。",
+  "zh": "好，第一盘棋。三分钟后，地和提子多的一方获胜。先在王旁边的空地上按住，再松开。"
+ },
+ "tut-seal_ok": {
+  "ko": "그렇지. 낙관 둘레가 자네 땅이 되네. 금빛 선이 지나가면 땅이 굳지.",
+  "en": "That is it. The ground around the seal becomes yours, and it sets once the golden line passes.",
+  "ja": "そうじゃ。落款のまわりがそなたの地になる。金の線が通れば地が固まるぞ。",
+  "zh": "对了。落款周围就成了你的地，金线扫过之后，地就稳了。"
+ },
+ "tut-line": {
+  "ko": "낙관만으로는 동이를 못 따라가네. 강에 기대어 길게 선을 그어 보게. 한 번에 넓게 차지하지.",
+  "en": "Seals alone will not keep up with Dongi. Draw a long line leaning on the river. It takes wide ground in one go.",
+  "ja": "落款だけではトンイに追いつけぬ。川に寄せて長く線を引いてみなされ。一度に広く取れる。",
+  "zh": "光靠落款追不上トンイ。靠着河画一条长线，一下子就能占一大片。"
+ },
+ "tut-line_ok": {
+  "ko": "보게, 집이 훌쩍 늘었지. 강과 가장자리는 공짜 담장일세.",
+  "en": "See how your land jumped. The river and the board edge are walls that cost you nothing.",
+  "ja": "ほれ、地がぐんと増えたじゃろう。川と盤の端はただの塀じゃ。",
+  "zh": "你看，地一下子多了。河和棋盘边缘都是不花钱的墙。"
+ },
+ "tut-invade": {
+  "ko": "동이 무리가 자네 땅에 들어왔네. 열린 쪽을 선으로 막으면 통째로 잡히네.",
+  "en": "A band of Dongi’s has come into your land. Close the open side with a line and the whole band is taken.",
+  "ja": "トンイの一群がそなたの地に入ってきた。開いた側を線でふさげば、まるごと取れるぞ。",
+  "zh": "童伊的一队人闯进了你的地。用线把开口堵上，就能整个吃掉。"
+ },
+ "tut-capture_ok": {
+  "ko": "잘했네. 포로 하나는 집 한 칸과 같은 점수일세.",
+  "en": "Well done. Each prisoner is worth the same as one square of land.",
+  "ja": "よくやった。アゲハマ一つは地一目と同じ点じゃ。",
+  "zh": "干得好。一个提子和一格地的分数一样。"
+ },
+ "tut-pale": {
+  "ko": "병사가 넉넉하군. 꾹 누른 채 손가락을 튕기듯 떼면 옅은 낙관이네. 분대가 스스로 강을 건너 동이 땅을 허물지.",
+  "en": "You have soldiers to spare. Press, then flick your finger as you let go: a pale seal. The squad crosses the river on its own and breaks into Dongi’s land.",
+  "ja": "兵に余裕があるの。押したまま指をはじくように離せば薄い落款じゃ。分隊が自分で川を渡り、トンイの地を崩す。",
+  "zh": "士兵很充足。按住后像弹指一样松开，就是淡落款。分队会自己过河，去拆トンイ的地。"
+ },
+ "tut-pale-pc": {
+  "ko": "병사가 넉넉하군. 오른쪽 단추로 눌렀다 떼면 옅은 낙관이네. 분대가 스스로 강을 건너 동이 땅을 허물지.",
+  "en": "You have soldiers to spare. Press with the right button and let go: a pale seal. The squad crosses the river on its own and breaks into Dongi’s land.",
+  "ja": "兵に余裕があるの。右ボタンで押して離せば薄い落款じゃ。分隊が自分で川を渡り、トンイの地を崩す。",
+  "zh": "士兵很充足。用右键按下再松开，就是淡落款。分队会自己过河，去拆トンイ的地。"
+ },
+ "tut-cmd": {
+  "ko": "이제 힘을 모을 때네. 강 건너 동이 땅을 꾹 누르고 있게. 둘레 병사들이 모여드네.",
+  "en": "Now gather your strength. Keep pressing on Dongi’s land across the river, and the soldiers around will flock there.",
+  "ja": "今こそ力を集める時じゃ。川向こうのトンイの地を押し続けなされ。まわりの兵が集まってくる。",
+  "zh": "现在该聚集力量了。在河对岸トンイ的地上一直按住，周围的士兵就会聚过来。"
+ },
+ "tut-dtap": {
+  "ko": "됐네. 그 자리를 두 번 누르게. 돌격일세.",
+  "en": "Good. Now press that spot twice. Charge!",
+  "ja": "よし。その場所を二度押しなされ。突撃じゃ。",
+  "zh": "好了。在那里连按两下。冲锋！"
+ },
+ "tut-dtap_ok": {
+  "ko": "여러 쪽에서 에워쌀수록 왕이 빨리 무너지네.",
+  "en": "The more sides you close around a king, the faster it falls.",
+  "ja": "多くの方向から囲むほど、王は早く崩れる。",
+  "zh": "从越多方向包围，王就倒得越快。"
+ },
+ "tut-known": {
+  "ko": "허허, 이미 알고 있었구먼.",
+  "en": "Ha, you knew that already.",
+  "ja": "ほほう、もう知っておったか。",
+  "zh": "呵呵，你早就会了。"
+ },
+ "tut-h_behind": {
+  "ko": "동이 집이 더 넓네. 강이나 가장자리에 기대어 진을 더 치게.",
+  "en": "Dongi holds more land. Draw more walls against the river or the edge.",
+  "ja": "トンイの地の方が広いの。川や端に寄せて、もっと陣を張りなされ。",
+  "zh": "トンイ的地更大。靠着河或边缘再多布些阵。"
+ },
+ "tut-h_king": {
+  "ko": "왕이 위태롭네. 왕과 적 사이에 진한 낙관을 찍게.",
+  "en": "Your king is in danger. Set a dark seal between the king and the enemy.",
+  "ja": "王が危ないぞ。王と敵の間に濃い落款を押しなされ。",
+  "zh": "王有危险。在王和敌人之间盖一个浓落款。"
+ },
+ "tut-h_ki": {
+  "ko": "기가 넘치네. 아끼지 말고 쓰게.",
+  "en": "Your ki is overflowing. Do not hoard it, use it.",
+  "ja": "気があふれておる。惜しまず使いなされ。",
+  "zh": "气都满出来了。别舍不得，用掉它。"
+ },
+ "tut-h_idle": {
+  "ko": "손을 쉬면 동이가 앞서가네.",
+  "en": "Rest your hand and Dongi pulls ahead.",
+  "ja": "手を休めるとトンイに先を越されるぞ。",
+  "zh": "手一停，トンイ就领先了。"
+ },
+ "tut-h_ahead": {
+  "ko": "앞섰네. 그래도 방심은 금물일세.",
+  "en": "You are ahead. Still, do not let your guard down.",
+  "ja": "先を行っておる。それでも油断は禁物じゃ。",
+  "zh": "你领先了。不过千万别大意。"
+ },
+ "tut-h_last": {
+  "ko": "삼십 초 남았네. 이제는 지키는 것도 수일세.",
+  "en": "Thirty seconds left. Now holding what you have is a move too.",
+  "ja": "残り三十秒じゃ。ここからは守るのも一手じゃ。",
+  "zh": "还剩三十秒。现在守住也是一步好棋。"
+ },
+ "tut-win": {
+  "ko": "훌륭하네. 이제 혼자서 동이와 두어 보게.",
+  "en": "Splendid. Now try playing Dongi on your own.",
+  "ja": "見事じゃ。今度は一人でトンイと打ってみなされ。",
+  "zh": "漂亮。现在自己和トンイ下一盘吧。"
+ },
+ "tut-lose": {
+  "ko": "괜찮네. 바둑은 지면서 느는 법일세. 다시 두어 보세.",
+  "en": "No matter. One grows at Go by losing. Let us play again.",
+  "ja": "かまわぬ。碁は負けて強くなるものじゃ。もう一局打とう。",
+  "zh": "没关系。棋是输着输着才长进的。再下一盘吧。"
+ },
+ "pz-dyke-intro": {
+  "ko": "동이 무리를 거의 다 둘러쌌네. 그런데 둑이 두 군데 터졌군. 한 수로 막아 보게.",
+  "en": "You have nearly ringed Dongi’s band, but the dyke has burst in two places. Close it in one move.",
+  "ja": "トンイの一群をほぼ囲んだが、堤が二か所切れておる。一手でふさいでみなされ。",
+  "zh": "トンイ的一队快被你围住了，可堤坝破了两处。用一手把它堵上。"
+ },
+ "pz-dyke-hint": {
+  "ko": "두 틈을 한 획으로 이어 긋게.",
+  "en": "Join both gaps in a single stroke.",
+  "ja": "二つのすき間を一筆でつないで引きなされ。",
+  "zh": "一笔把两个缺口连起来。"
+ },
+ "pz-river-intro": {
+  "ko": "기가 얼마 없네. 강가에 선 무리를 잡아 보게.",
+  "en": "You have little ki. Take the band standing by the river.",
+  "ja": "気が少ないの。川辺に立つ一群を取ってみなされ。",
+  "zh": "气不多了。把站在河边的那一队吃掉。"
+ },
+ "pz-river-hint": {
+  "ko": "강도 담장일세. 강에 기대어 반원만 그으면 되네.",
+  "en": "The river is a wall too. A half circle leaning on it is enough.",
+  "ja": "川も塀じゃ。川に寄せて半円を引くだけでよい。",
+  "zh": "河也是墙。靠着河画半个圆就够了。"
+ },
+ "pz-eye-intro": {
+  "ko": "자네 무리가 갇혔네. 곧 상대가 열린 쪽을 막으러 오네. 한 수로 살려 보게.",
+  "en": "Your band is trapped, and the rival is coming to close the open side. Save it in one move.",
+  "ja": "そなたの一群が閉じ込められた。じきに相手が開いた側をふさぎに来る。一手で生かしてみなされ。",
+  "zh": "你的一队被困住了，对方马上要来堵开口。用一手救活它。"
+ },
+ "pz-eye-hint": {
+  "ko": "뚫고 나가려 하지 말고, 열린 쪽에 작은 원을 그려 집을 짓게.",
+  "en": "Do not try to break out. Draw a small circle on the open side and make a home.",
+  "ja": "突き抜けようとせず、開いた側に小さな円を描いて地を作りなされ。",
+  "zh": "别想着突围。在开口那边画个小圆，做出一块地。"
+ },
+ "pz-ford-intro": {
+  "ko": "동이 군사가 몰려오네. 두 수로 왕을 지켜 보게.",
+  "en": "Dongi’s army is coming. Protect your king in two moves.",
+  "ja": "トンイの軍勢が押し寄せてくる。二手で王を守ってみなされ。",
+  "zh": "トンイ的大军压过来了。用两手守住王。"
+ },
+ "pz-ford-hint": {
+  "ko": "적이 어느 다리로 오는지 보게. 그 목을 막고 남은 수로 왕 곁을 지키게.",
+  "en": "Watch which crossing they take. Close that mouth, and use the other move beside your king.",
+  "ja": "敵がどの橋から来るかを見なされ。その口をふさぎ、残る一手で王のそばを守るのじゃ。",
+  "zh": "看清敌人从哪座桥过来。堵住那个口子，剩下一手守在王旁边。"
+ },
+ "pz-empty-intro": {
+  "ko": "가운데 빈 땅이 아직 주인이 없네. 동이도 노리고 있지. 한 수로 먼저 차지하게.",
+  "en": "The empty ground in the middle has no owner yet, and Dongi wants it too. Take it first, in one move.",
+  "ja": "真ん中の空き地はまだ持ち主がおらぬ。トンイも狙っておる。一手で先に取りなされ。",
+  "zh": "中间那块空地还没有主人，トンイ也盯着。用一手抢先占下来。"
+ },
+ "pz-empty-hint": {
+  "ko": "빈 땅의 입구를 막으면 안쪽이 통째로 자네 집이 되네.",
+  "en": "Close the mouth of the empty ground and everything inside becomes your land.",
+  "ja": "空き地の入り口をふさげば、内側がまるごとそなたの地になる。",
+  "zh": "堵住空地的入口，里面就整块成了你的地。"
+ },
+ "pz-neck-intro": {
+  "ko": "동이 왕 둘레가 허술하네. 사십 초 안에 무너뜨려 보게.",
+  "en": "Dongi’s king is poorly guarded. Bring it down within forty seconds.",
+  "ja": "トンイの王のまわりが手薄じゃ。四十秒のうちに崩してみなされ。",
+  "zh": "トンイ的王身边防守很松。四十秒内把它攻倒。"
+ },
+ "pz-neck-hint": {
+  "ko": "한쪽에서만 밀면 버티네. 두 곳에 모아 양쪽에서 돌격하게.",
+  "en": "Push from one side and it holds. Gather in two places and charge from both.",
+  "ja": "片側から押すだけでは持ちこたえる。二か所に集めて両側から突撃しなされ。",
+  "zh": "只从一边推，它扛得住。在两处集合，从两边冲锋。"
+ },
+ "pz-counter-intro": {
+  "ko": "적이 자네 왕으로 몰려가네. 그런데 동이 왕 곁이 비었군.",
+  "en": "The enemy is rushing your king. But Dongi’s own king stands unguarded.",
+  "ja": "敵がそなたの王へ押し寄せておる。だがトンイの王のそばはがら空きじゃな。",
+  "zh": "敌人正冲向你的王。可トンイ的王身边却空着。"
+ },
+ "pz-counter-hint": {
+  "ko": "막으러 돌아가면 늦네. 상대 왕을 먼저 치게.",
+  "en": "Turn back to defend and you will be too late. Strike their king first.",
+  "ja": "守りに戻っては間に合わぬ。相手の王を先に討つのじゃ。",
+  "zh": "回去防守就来不及了。先打对方的王。"
+ },
+ "pz-ok": {
+  "ko": "묘수로군.",
+  "en": "A fine move.",
+  "ja": "妙手じゃな。",
+  "zh": "妙手。"
+ },
+ "pz-fail": {
+  "ko": "아깝네. 다시 보게.",
+  "en": "So close. Look again.",
+  "ja": "惜しいの。もう一度見てみなされ。",
+  "zh": "可惜。再看看。"
+ }
+}
