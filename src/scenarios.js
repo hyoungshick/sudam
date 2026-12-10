@@ -73,7 +73,7 @@ export const SCENARIOS = [
   {
     id: 'atari', title: '단수', tag: '잡기', teach: 'line', free: true,
     brief: '우리 땅에 들어온 적 무리를 내 병사들이 둘러쌌지만 한쪽이 열려 있습니다. 사방이 막힌 무리는 잠시 뒤 통째로 잡혀 포로가 됩니다. 열린 쪽을 선으로 막으세요. 한 무리를 잡으면 또 한 무리가 들어옵니다.',
-    goal: '적 병사 18명 포로로', time: 90, seed: 1303, ai: { level: 1, style: 'tutor' }, ki: [90, 0],
+    goal: '들어온 적 두 무리 모두 잡기', time: 90, seed: 1303, ai: { level: 1, style: 'tutor' }, ki: [90, 0],
     g1: '열린 쪽을 점선처럼 짧게 그어 막으세요',
     g1_pc: '열린 쪽을 마우스 왼쪽 단추를 누른 채 점선처럼 짧게 끌어 막으세요',
     g2: '사방이 막혔습니다. 잠시 뒤 통째로 잡힙니다',
@@ -98,7 +98,7 @@ export const SCENARIOS = [
       }
     },
     guide(A) {
-      if (A.G.prisoners[0] >= 18) return null;
+      if (A.state.wave === 2 && A.tagged('a2') === 0) return null;
       if (A.stats.line > A.state.line0) return { kind: 'note', text: 'g2' };
       // the open side, re-checked as soldiers move: only a wall a person can really draw is shown
       if (!A.drawable(A.state.path)) {
@@ -109,8 +109,9 @@ export const SCENARIOS = [
       if (!A.state.path) return { kind: 'note', text: 'g2' };
       return { kind: 'path', pts: A.state.path, text: A.state.wave === 1 ? 'g1' : 'g3' };
     },
-    progress: (A) => t('scp.pri', { a: A.G.prisoners[0], b: 18 }),
-    check: (A) => A.G.prisoners[0] >= 18 ? 'win' : null,
+    // the bands may be taken whole or beaten in the fight: either way the step ends once both are gone
+    progress: (A) => t('scp.left', { n: A.tagged('a1') + (A.state.wave === 2 ? A.tagged('a2') : 14) }),
+    check: (A) => A.state.wave === 2 && A.tagged('a2') === 0 ? 'win' : null,
     timeout: () => 'lose',
     stars: (A) => A.used <= 35 ? 3 : A.used <= 55 ? 2 : 1,
     starRule: '35초 안에 ★★★, 55초 안에 ★★'
