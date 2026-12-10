@@ -17,7 +17,7 @@ const sn = (sc, f) => (isPC() && sc[f + '_pc'] !== undefined ? tx(`sc.${sc.id}.$
 
 const Q = new URLSearchParams(location.search);
 const AUTOPLAY = Q.has('autoplay');
-const KOMI = Q.has('komi') ? +Q.get('komi') : 6.5; // 덤 for the side that moves second (measured, see docs)
+const KOMI = Q.has('komi') ? +Q.get('komi') : 0; // 덤 for the side that moves second: measured as not needed (docs 5.7), kept as a test switch
 const PILOT = { on: false };
 const SWEEP = +Q.get('sweep') || SWEEP_STEPS; // sixteenths per golden-line pass (?sweep= for tuning) // test hook: the computer plays our side too
 const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
