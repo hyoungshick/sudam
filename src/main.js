@@ -573,7 +573,9 @@ function newGame(mode, keepMap, opts) {
     a.lvN = clamp(+Q.get('lv' + tm) || (tm === 1 ? (sc && sc.ai ? sc.ai.level : opp ? opp.level : opts.level) : 0) || 3, 1, 5); a.lv = LEVELS[a.lvN];
     // an opponent is a level, a thinking time and a temperament on top of a base style
     const o = Q.get('opp' + tm) ? OPPONENTS.find((x) => x.id === Q.get('opp' + tm)) : tm === 1 && !Q.get('ai1') ? opp : null;
-    if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }, o.deep ? { sample: o.deep } : {}, o.reads ? { reads: o.reads } : {}); }
+    if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }, o.lvx || {}, o.deep ? { sample: o.deep } : {}, o.reads ? { reads: o.reads } : {}); }
+    // a lesson's opponent can be tuned the same way: its own thinking time and a few level traits
+    else if (tm === 1 && sc && sc.ai && (sc.ai.think || sc.ai.lvx)) a.lv = Object.assign({}, a.lv, sc.ai.think ? { think: sc.ai.think } : {}, sc.ai.lvx || {});
     if (Q.has('nosq' + tm)) a.lv = Object.assign({}, a.lv, { squads: false });
   });
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
@@ -1538,10 +1540,16 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
     spot: (fx, fy) => snap(fx * W, fy * H),
-    W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
+    W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
     open(fx, fy) { return this.near(fx * W, fy * H); },
+    // the open ground nearest a point (no mountain, stones or water within r), on the given side of the river
+    openGround(fx, fy, r, side) {
+      const x0 = fx * W, y0 = fy * H, flat = (x, y) => { for (let yy = -r; yy <= r; yy += 18) for (let xx = -r; xx <= r; xx += 18) { if (xx * xx + yy * yy > r * r) continue; const tt = gridT(x + xx, y + yy); if (tt !== T.GRASS && tt !== T.FOREST) return false; } return true; };
+      for (let d = 0; d < 320; d += 14) for (let a = 0; a < 6.28; a += 0.35) { const x = x0 + Math.cos(a) * d, y = y0 + Math.sin(a) * d; if ((side === undefined || sideOf(x, y) === side) && flat(x, y)) return snap(x, y); if (d === 0) break; }
+      return snap(x0, y0);
+    },
     can: (p) => !!p && canPlace(0, p.x, p.y),
     liveLand: (tm) => landNow(tm),
     // can a person really draw this: a press at the start makes a wall (not a command), and every point is allowed
