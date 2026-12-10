@@ -81,7 +81,7 @@ export const SCENARIOS = [
       if (!S.done.pale && t >= 85 && (mine >= 35 || t >= 105)) return begin('pale', 'tut.pale', st.pale > 0);
       if (S.done.pale && !S.done.cmd && t >= 112 && t - (S.cmdTry || -9) > 2) {
         // gathering needs enemy-held ground with some of our soldiers near it: looked for every two seconds until it exists
-        S.cmdTry = t; if (st.cmd > 0) { S.done.cmd = S.done.dtap = 1; return; } S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8); if (S.cmdAt) return begin('cmd', 'tut.cmd', false);
+        S.cmdTry = t; if (st.dtap > 0) { S.done.cmd = S.done.dtap = 1; return; } // a charge already made: both are known (a stray press on enemy ground is not) S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8); if (S.cmdAt) return begin('cmd', 'tut.cmd', false);
       }
       // the coach: one word at a time, only when the board asks for it
       if (G.timeLeft <= 30 && !S.once.last) { S.once.last = 1; A.say('tut.h_last'); S.cool = t + 8; return; }
@@ -109,14 +109,17 @@ export const SCENARIOS = [
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.back = S.dir > 0 ? Math.PI : 0;
       const c = A.near(K.x + S.dir * 170, K.y - 10); S.c = c;
-      A.group(1, c.x, c.y, 10, 'wall', 'b');
-      // our soldiers hold the far side and the middle of the near side: two gaps are left, one on each side of the middle
-      A.ring(0, c.x, c.y, 64, S.back + 0.45 * Math.PI, S.back + 1.55 * Math.PI, 12, 'wall');
-      A.ring(0, c.x, c.y, 64, S.back - 0.08 * Math.PI, S.back + 0.08 * Math.PI, 3, 'wall');
+      A.group(1, c.x, c.y, 10, 'wall', 'b'); A.soften('b', 0.3);
+      // the net is judged in eight sectors, as the capture rule does: our soldiers hold six of them, and the two on either
+      // side of the sector facing our king are open (the burst places in the dyke). One stroke across the three closes both.
+      const sec = (k) => -Math.PI + (k + 0.5) * Math.PI / 4; let mid = 0, md = 9;
+      for (let k = 0; k < 8; k++) { const d = Math.abs(((sec(k) - S.back) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); if (d < md) { md = d; mid = k; } }
+      S.mid = sec(mid);
+      for (let k = 0; k < 8; k++) { if (k === (mid + 1) % 8 || k === (mid + 7) % 8) continue; A.ring(0, c.x, c.y, 64, sec(k) - 0.1 * Math.PI, sec(k) + 0.1 * Math.PI, 3, 'wall'); }
     },
     tick(A) { pzTick(A); },
     guide(A) {
-      const S = A.state; if (!A.drawable(S.path)) { S.path = null; for (const r of [74, 80, 86, 68]) { const p = A.arc(S.c.x, S.c.y, r, S.back - 0.56 * Math.PI, S.back + 0.56 * Math.PI, 12); if (A.drawable(p)) { S.path = p; break; } } }
+      const S = A.state; if (!A.drawable(S.path)) { S.path = null; for (const r of [74, 80, 86, 68]) { const p = A.arc(S.c.x, S.c.y, r, S.mid - 0.42 * Math.PI, S.mid + 0.42 * Math.PI, 12); if (A.drawable(p)) { S.path = p; break; } } }
       return S.path ? { kind: 'path', pts: S.path } : null;
     },
     progress: (A) => t('scp.moves', { n: 1 - A.moves() }),
@@ -135,7 +138,9 @@ export const SCENARIOS = [
         const d = Math.abs(y - A.H * 0.4); if (d < best) { best = d; c = { x, y }; }
       }
       S.c = c || A.near(A.riverX(K.y) - S.dir * 60, K.y);
-      A.group(1, S.c.x, S.c.y, 10, 'wall', 'b');
+      A.group(1, S.c.x, S.c.y, 10, 'wall', 'b'); A.soften('b', 0.3);
+      // our soldiers have driven it there and stand back on the land side, too far off to close the net themselves
+      A.ring(0, S.c.x, S.c.y, 150, S.toward + 0.55 * Math.PI, S.toward + 1.45 * Math.PI, 9, 'wall');
     },
     tick(A) { pzTick(A); },
     guide(A) {
@@ -149,20 +154,23 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-eye', pz: 'eye', puzzle: true, title: '급소', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 26, map: 'river-bend', homeR: 9999, noRegen: true, ki: [40, 0], seed: 2003,
+    id: 'pz-eye', pz: 'eye', puzzle: true, eyeReach: 64, title: '급소', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 26, map: 'river-bend', homeR: 9999, noRegen: true, ki: [40, 0], seed: 2003,
     setup(A) {
       const S = A.state, c = A.openGround(0.64, 0.5, 120, 1); S.c = c;
-      A.ring(0, c.x, c.y, 22, 0, Math.PI * 2, 6, 'wall', 'core'); A.ring(0, c.x, c.y, 46, 0, Math.PI * 2 * 11 / 12, 12, 'wall', 'core');
-      A.ring(1, c.x, c.y, 100, -0.1 * Math.PI, 1.3 * Math.PI, 26);
-      A.settle();
+      // a solid band with no land of its own: without an eye it is taken once the net closes
+      A.group(0, c.x, c.y, 18, 'wall', 'core');
+      A.ring(1, c.x, c.y, 100, -0.1 * Math.PI, 1.3 * Math.PI, 28);
       const cands = [];
-      for (let a = 1.35; a <= 1.95; a += 0.1) for (const d of [58, 66, 74]) for (const r of [20, 24, 28]) cands.push(A.arc(c.x + Math.cos(a * Math.PI) * d, c.y + Math.sin(a * Math.PI) * d, r, 0, Math.PI * 2, 12));
+      for (let a = 1.5; a <= 1.72; a += 0.055) for (const d of [60, 64]) for (const r of [22, 25]) cands.push(A.arc(c.x + Math.cos(a * Math.PI) * d, c.y + Math.sin(a * Math.PI) * d, r, 0, Math.PI * 2, 12));
       S.cands = cands;
     },
     tick(A) {
       pzTick(A); const S = A.state;
-      // six seconds after the first touch the rival closes the open side
-      if (A.t >= 6 && !S.closed) { S.closed = true; A.ring(1, S.c.x, S.c.y, 104, 1.3 * Math.PI, 1.95 * Math.PI, 10); }
+      // eight seconds after the first touch the rival closes the open side
+      // a small closed circle drawn beside the band is its eye: its inside counts as settled land straight away
+      // (in a real game the golden line does this a moment later; the puzzle would otherwise hang on its timing)
+      if (A.moves() > 0) { const b = A.lastLine(); if (b && b.anchors.length > 5) { const P = b.anchors; const f = P[0], l = P[P.length - 1]; let x = 0, y = 0; for (const q of P) { x += q[0]; y += q[1]; } x /= P.length; y /= P.length; let r = 0; for (const q of P) r += Math.hypot(q[0] - x, q[1] - y); r /= P.length; if (Math.hypot(f[0] - l[0], f[1] - l[1]) < r * 1.1 && r < 45) A.settleIn(x, y, r * 1.05); } }
+      if (A.t >= 8 && !S.closed) { S.closed = true; A.ring(1, S.c.x, S.c.y, 102, 1.3 * Math.PI, 1.92 * Math.PI, 11); }
     },
     guide(A) { const S = A.state; if (!A.drawable(S.path) && A.t - (S.pt || -9) > 0.5) { S.pt = A.t; S.path = A.bestWall(S.cands, 1); } return S.path ? { kind: 'path', pts: S.path } : null; },
     progress: (A) => t('scp.alive', { n: A.tagged('core'), b: 10 }),
@@ -207,25 +215,25 @@ export const SCENARIOS = [
       pzTick(A); const S = A.state;
       if (A.t >= 7 && !S.came) {
         S.came = true; let ours = 0; for (const s of A.G.soldiers) if (s.team === 0 && Math.hypot(s.x - (S.c.x + Math.cos(S.mouth) * 112), s.y - (S.c.y + Math.sin(S.mouth) * 112)) < 40) ours++;
-        if (ours < 2) A.ring(1, S.c.x, S.c.y, 112, S.mouth - 0.22 * Math.PI, S.mouth + 0.22 * Math.PI, 6, 'wall');
+        // 동이 arrives at the mouth: if our line is already there the ground inside is ours, otherwise he walls it in with us
+        if (ours < 2) { A.ring(1, S.c.x, S.c.y, 112, S.mouth - 0.22 * Math.PI, S.mouth + 0.22 * Math.PI, 6, 'wall'); S.lost = true; } else S.won = true;
       }
-      if (A.moves() > 0 && S.mt !== undefined && A.t - S.mt > 3 && A.landIn(S.c.x, S.c.y, 85, 0) >= 0.6) S.won = true;
     },
     guide(A) {
       const S = A.state; if (!A.drawable(S.path)) { S.path = null; for (const r of [112, 104, 120]) { const p = A.arc(S.c.x, S.c.y, r, S.mouth - 0.3 * Math.PI, S.mouth + 0.3 * Math.PI, 8); if (A.drawable(p)) { S.path = p; break; } } }
       return S.path ? { kind: 'path', pts: S.path } : null;
     },
     progress: (A) => t('scp.moves', { n: 1 - A.moves() }),
-    check: (A) => A.state.won ? 'win' : pzStall(A, 12),
+    check: (A) => A.state.won && A.t >= 8 ? 'win' : A.state.lost && A.t >= 9 ? 'lose' : null,
     timeout: () => 'lose',
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-neck', pz: 'neck', puzzle: true, title: '왕 목덜미', tag: '공격', goal: '40초 안에 상대 왕 무너뜨리기', moves: 99, time: 40, map: 'river-bend', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2006,
+    id: 'pz-neck', pz: 'neck', puzzle: true, title: '왕 목덜미', tag: '공격', goal: '60초 안에 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'river-bend', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2006,
     setup(A) {
       const S = A.state, E = A.G.sides[1].king; S.dir = E.x > A.G.sides[0].king.x ? 1 : -1;
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 8, 'guard');
-      A.ring(1, E.x, E.y, 120, 0.3 * Math.PI, 1.0 * Math.PI, 10); A.ring(1, E.x, E.y, 120, 1.2 * Math.PI, 1.9 * Math.PI, 10);
+      A.ring(1, E.x, E.y, 120, 0.85 * Math.PI, 1.15 * Math.PI, 5);
       // our army already stands on the far bank, short of the castle
       const c = A.spot((E.x - S.dir * 300) / A.W, E.y / A.H); A.group(0, c.x, c.y, 54, 'hold'); S.c = c;
       const m = A.G.sides[0].king; A.ring(0, m.x, m.y, 45, 0, Math.PI * 2, 10, 'guard');
@@ -239,29 +247,29 @@ export const SCENARIOS = [
       return A.stats.cmd > k ? { kind: 'tap2', at: g } : { kind: 'press', at: g };
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
-    check: () => null,
+    check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : null,
     timeout: () => 'lose',
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 무너뜨리기', moves: 99, time: 60, map: 'river-bend', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
+    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'river-bend', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
       // 동이's army is already over the river and marching on our king; his own king has only a few guards
-      const g = A.spot((A.riverX(K.y) - S.dir * 150) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, 34, 'charge');
-      A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 5, 'guard');
-      A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 6, 'guard');
-      const c = A.spot((E.x - S.dir * 260) / A.W, (E.y - 60) / A.H); A.group(0, c.x, c.y, 46, 'hold'); S.c = c;
+      const g = A.spot((A.riverX(K.y) + S.dir * 240) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, 24, 'charge');
+      A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 3, 'guard');
+      A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 10, 'guard');
+      const c = A.spot((E.x - S.dir * 170) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, 52, 'hold'); S.c = c;
       A.settle();
     },
     tick(A) { pzTick(A); },
     guide(A) {
       const S = A.state, E = A.G.sides[1].king;
       if (A.t - (S.gt || -9) > 1.5) { S.gt = A.t; S.g = A.cmdSpot(E.x - S.dir * 140, E.y, 10) || S.g; }
-      if (!S.g) return null; return A.stats.cmd > 0 && A.stats.dtap === 0 ? { kind: 'tap2', at: S.g } : A.stats.dtap > 0 ? null : { kind: 'press', at: S.g };
+      if (!S.g) return null; return A.stats.cmd > A.stats.dtap ? { kind: 'tap2', at: S.g } : { kind: 'press', at: S.g };
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
-    check: () => null,
+    check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : A.G.sides[0].king.hp <= 50 ? 'lose' : null,
     timeout: () => 'lose',
     stars: (A) => A.G.hinted ? 2 : 3
   }

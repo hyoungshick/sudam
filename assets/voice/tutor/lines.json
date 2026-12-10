@@ -180,16 +180,16 @@
   "zh": "堵住空地的入口，里面就整块成了你的地。"
  },
  "pz-neck-intro": {
-  "ko": "동이 왕 둘레가 허술하네. 사십 초 안에 무너뜨려 보게.",
-  "en": "Dongi’s king is poorly guarded. Bring it down within forty seconds.",
-  "ja": "トンイの王のまわりが手薄じゃ。四十秒のうちに崩してみなされ。",
-  "zh": "トンイ的王身边防守很松。四十秒内把它攻倒。"
+  "ko": "동이 왕 둘레가 허술하네. 일 분 안에 기력을 절반으로 꺾어 보게.",
+  "en": "Dongi’s king is poorly guarded. Break half its strength within a minute.",
+  "ja": "トンイの王のまわりが手薄じゃ。一分のうちに気力を半分まで削ってみなされ。",
+  "zh": "童伊的王身边防守很松。一分钟内把它的气力打掉一半。"
  },
  "pz-neck-hint": {
-  "ko": "한쪽에서만 밀면 버티네. 두 곳에 모아 양쪽에서 돌격하게.",
-  "en": "Push from one side and it holds. Gather in two places and charge from both.",
-  "ja": "片側から押すだけでは持ちこたえる。二か所に集めて両側から突撃しなされ。",
-  "zh": "只从一边推，它扛得住。在两处集合，从两边冲锋。"
+  "ko": "모으고 두 번 누르고, 또 모으고 두 번 누르게. 쉬지 않고 밀어붙여야 하네.",
+  "en": "Gather and press twice, then gather and press twice again. Keep pushing without a pause.",
+  "ja": "集めて二度押し、また集めて二度押す。休まず押し続けるのじゃ。",
+  "zh": "集合再连按两下，再集合再连按两下。一刻不停地压上去。"
  },
  "pz-counter-intro": {
   "ko": "적이 자네 왕으로 몰려가네. 그런데 동이 왕 곁이 비었군.",

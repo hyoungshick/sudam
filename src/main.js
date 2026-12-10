@@ -667,8 +667,12 @@ function moveHold(id, x, y) {
     const L = dist(nx, ny, last[0], last[1]); if (L < BRUSH_STEP) break;
     const px = last[0] + (nx - last[0]) / L * BRUSH_STEP, py = last[1] + (ny - last[1]) / L * BRUSH_STEP;
     // a line ends where it first meets ground it cannot stand on (a river, a mountain, the enemy's land): it never jumps across
-    if (!lineOK(h.team, (last[0] + px) / 2, (last[1] + py) / 2) || !lineOK(h.team, px, py)) { h.cut = true; showDeny(h.team, x, y, 'place'); AU.deny(); buzz(h.team, [10, 40, 10]); break; }
-    h.path.push([px, py]); h.len += BRUSH_STEP; last = [px, py]; grew = true;
+    // one bad sample (a speck of rock at the edge of a stroke) is stepped over; ground that stays blocked for two steps ends the line
+    if (!lineOK(h.team, (last[0] + px) / 2, (last[1] + py) / 2) || !lineOK(h.team, px, py)) {
+      if ((h.bad = (h.bad || 0) + 1) >= 2) { h.cut = true; showDeny(h.team, x, y, 'place'); AU.deny(); buzz(h.team, [10, 40, 10]); break; }
+      last = [px, py]; h.skip = last; continue;
+    }
+    h.bad = 0; h.path.push([px, py]); h.len += BRUSH_STEP; last = [px, py]; grew = true;
   }
   if (!grew) return;
   restroke(h);
@@ -690,7 +694,11 @@ function endHold(id, light) {
   if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
   // a flick at the very end is a pale seal, not the start of a line
   const flickLine = light && h.line && (h.path.length <= 4 || performance.now() - h.lineAt < 400);
-  if (h.line && h.path.length >= 3 && !flickLine) { scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; if (h.smat) h.smat.uniforms.cover.value = 1e6; placeLine(h.team, smoothPath(h.path), h.count, false, h.stroke); buzz(h.team, 15); if (h.team === 0) { G.stats.line++; praiseAt('line', L[0], L[1]); } return; }
+  if (h.line && h.path.length >= 3 && !flickLine) {
+    // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
+    const F = h.path[0], E = h.path[h.path.length - 1];
+    if (h.len > 90 && dist(F[0], F[1], E[0], E[1]) < 36 && lineOK(h.team, (F[0] + E[0]) / 2, (F[1] + E[1]) / 2)) { h.path.push([F[0], F[1]]); restroke(h); }
+    scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; if (h.smat) h.smat.uniforms.cover.value = 1e6; placeLine(h.team, smoothPath(h.path), h.count, false, h.stroke); buzz(h.team, 15); if (h.team === 0) { G.stats.line++; praiseAt('line', L[0], L[1]); } return; }
   if (h.stroke) scene.remove(h.stroke);
   const U = h.mesh.material.uniforms;
   if (light) { U.alpha.value = 0.42; U.col.value.lerp(new THREE.Color(0xf4efe4), 0.35); AU.swish(panOf(h.x)); }
@@ -1099,7 +1107,7 @@ function tick16(step) {
 function addInfl(I, x, y, w) { const tx = (x / TC) | 0, ty = (y / TC) | 0; for (const [dx, dy, k] of KERN) { const X = tx + dx, Y = ty + dy; if (X < 0 || Y < 0 || X >= TW || Y >= TH) continue; I[Y * TW + X] += k * w; } }
 function computeTerritory() {
   const I0 = G.infl[0], I1 = G.infl[1]; I0.fill(0); I1.fill(0);
-  for (const s of G.soldiers) addInfl(s.team ? I1 : I0, s.x, s.y, s.mode === 'charge' ? 0.7 : 1);
+  for (const s of G.soldiers) addInfl(s.team ? I1 : I0, s.x, s.y, s.mode === 'charge' ? 0.7 : s.infl || 1);
   for (const sd of G.sides) addInfl(sd.team ? I1 : I0, sd.king.x, sd.king.y, 2);
   classifyLand(I0, I1, G.live);
 }
@@ -1213,7 +1221,7 @@ function checkGroups() {
     let cx = 0, cy = 0; for (const s of gp) { cx += s.x; cy += s.y; } cx /= gp.length; cy /= gp.length;
     let r = 0; for (const s of gp) r = Math.max(r, dist(s.x, s.y, cx, cy));
     // eye space: a group that holds enough empty territory of its own around it is alive, as in Go
-    let eye = 0; const R = r + 30, t0x = Math.floor((cx - R) / TC), t1x = Math.floor((cx + R) / TC), t0y = Math.floor((cy - R) / TC), t1y = Math.floor((cy + R) / TC);
+    let eye = 0; const R = r + (G.scen && G.scen.eyeReach || 30), t0x = Math.floor((cx - R) / TC), t1x = Math.floor((cx + R) / TC), t0y = Math.floor((cy - R) / TC), t1y = Math.floor((cy + R) / TC);
     for (let ty = Math.max(0, t0y); ty <= Math.min(TH - 1, t1y); ty++) for (let tx = Math.max(0, t0x); tx <= Math.min(TW - 1, t1x); tx++) if (G.settled[ty * TW + tx] === tm && (tx * TC + TC / 2 - cx) ** 2 + (ty * TC + TC / 2 - cy) ** 2 < R * R) {
       // as in Go, the ground the stones stand on is not an eye: only empty land of our own counts
       const px = tx * TC + TC / 2, py = ty * TC + TC / 2; let occ = false;
@@ -1580,7 +1588,7 @@ function snap(x, y) {
 }
 function addSoldier(team, x, y, mode, tag) {
   const p = snap(x, y);
-  G.soldiers.push({ team, x: p.x, y: p.y, vx: 0, vy: 0, mode, ax: p.x, ay: p.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: team ? -1.57 : 1.57, atari: 0, tag });
+  G.soldiers.push({ team, x: p.x, y: p.y, vx: 0, vy: 0, mode, ax: p.x, ay: p.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: 1, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: team ? -1.57 : 1.57, atari: 0, tag });
 }
 function scenarioAPI() {
   return {
@@ -1644,10 +1652,15 @@ function scenarioAPI() {
     across: (team) => { let n = 0; for (const s of G.soldiers) if (s.team === team && sideOf(s.x, s.y) !== team) n++; return n; },
     group(team, x, y, n, mode, tag) { for (let i = 0; i < n; i++) { const rr = 9 * Math.sqrt(i), a = i * 2.39996; addSoldier(team, x + Math.cos(a) * rr, y + Math.sin(a) * rr, mode || 'hold', tag); } },
     ring(team, cx, cy, r, a0, a1, n, mode, tag) { for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * (n > 1 ? i / (n - 1) : 0); addSoldier(team, cx + Math.cos(a) * r, cy + Math.sin(a) * r, mode || 'wall', tag); } },
+    // settle at once the ground of ours inside a circle (the golden line's work, without waiting for it)
+    settleIn(x, y, r) { for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) { const c = ty * TW + tx, cx = tx * TC + TC / 2, cy = ty * TC + TC / 2; if ((cx - x) ** 2 + (cy - y) ** 2 <= r * r && G.live[c] === 0) { G.settled[c] = 0; G.str[c] = 4; } } },
+    lastLine: () => { for (let i = G.barracks.length - 1; i >= 0; i--) { const b = G.barracks[i]; if (b.team === 0 && b.anchors) return b; } return null; },
     settle() { rebuildHash(); computeTerritory(); for (let c = 0; c < TN; c++) { const L = G.live[c]; if (L === 0 || L === 1) { G.settled[c] = L; G.str[c] = 4; } } },
     // how much of a circle is this team's land right now (the live map, before the golden line settles it)
     landIn: (x, y, r, team) => { let n = 0, all = 0; for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) { const cx = tx * TC + TC / 2, cy = ty * TC + TC / 2; if ((cx - x) ** 2 + (cy - y) ** 2 > r * r || MAP.tBlock[ty * TW + tx]) continue; all++; if (G.live[ty * TW + tx] === team) n++; } return all ? n / all : 0; },
     moves: () => movesUsed(),
+    // a puzzle's prey band claims no ground of its own, so the net around it can be drawn whenever the player is ready
+    soften: (tag, w) => { for (const s of G.soldiers) if (s.tag === tag) s.infl = w; },
     tagged: (tag) => { let n = 0; for (const s of G.soldiers) if (s.tag === tag) n++; return n; }
   };
 }
@@ -2429,6 +2442,7 @@ async function boot() {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a0 = performance.now();
     if (G && !uiOpen() && !G.frozen) for (let k = 0; k < SPEEDUP; k++) update(dt * (G.slow || 1));
+    else if (G && G.frozen && !uiOpen()) updateHud(); // a puzzle being studied still shows its clock and goal
     const a1 = performance.now();
     drawFrame(dt);
     const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
