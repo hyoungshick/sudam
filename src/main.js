@@ -576,7 +576,7 @@ function newGame(mode, keepMap, opts) {
     if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }, o.deep ? { sample: o.deep } : {}, o.reads ? { reads: o.reads } : {}); }
     if (Q.has('nosq' + tm)) a.lv = Object.assign({}, a.lv, { squads: false });
   });
-  G.opp = opp;
+  G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
   G.aiOn = mode === 'ai' && (!sc || !!sc.ai);
   G.scen = sc; G.scState = {};
@@ -666,13 +666,13 @@ function endHold(id, light) {
   if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
   // a flick at the very end is a pale seal, not the start of a line
   const flickLine = light && h.line && (h.path.length <= 4 || performance.now() - h.lineAt < 400);
-  if (h.line && h.path.length >= 3 && !flickLine) { scene.remove(h.mesh); h.mesh.material.dispose(); placeLine(h.team, h.path, h.count, false, h.stroke); if (h.team === 0) G.stats.line++; return; }
+  if (h.line && h.path.length >= 3 && !flickLine) { scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; placeLine(h.team, h.path, h.count, false, h.stroke); if (h.team === 0) { G.stats.line++; praiseAt('line', L[0], L[1]); } return; }
   if (h.stroke) scene.remove(h.stroke);
   const U = h.mesh.material.uniforms;
   if (light) { U.alpha.value = 0.42; U.col.value.lerp(new THREE.Color(0xf4efe4), 0.35); AU.swish(panOf(h.x)); }
   else U.col.value.multiplyScalar(0.8);
   placePoint(h.team, h.x, h.y, h.count, false, h.mesh, light ? 'free' : 'hold');
-  if (h.team === 0) G.stats[light ? 'pale' : 'dark']++;
+  if (h.team === 0) { G.stats[light ? 'pale' : 'dark']++; praiseAt(light ? 'pale' : 'dark', h.x, h.y); }
   if (h.team === 0 || G.mode === '2p') {
     if (light) hintOnce('pale', t(isPC() ? 'hint.pale.pc' : 'hint.pale'));
     else hintOnce('dark', t(isPC() ? 'hint.dark.pc' : 'hint.dark'), 2);
@@ -1248,7 +1248,7 @@ function update(dt) {
   }
   G.time += dt;
   if (G.over) return;
-  G.timeLeft -= dt;
+  if (!(G.scen && G.scen.free)) G.timeLeft -= dt; // the first lessons have no clock: nothing to lose while learning a gesture
   // the beat clock: audio time when the music runs, otherwise simulated
   if (AU.running() && SPEEDUP === 1) G.clock = AU.clockTime(); else G.clock += dt;
   const step = Math.floor(G.clock / SIXTEENTH);
@@ -1517,6 +1517,7 @@ function endScenario(result, how) {
     setTimeout(() => showScreen('over'), 1800);
     return;
   }
+  if (win && next) { for (let i = 0; i < 24; i++) setTimeout(() => { if (G) splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2); }, i * 30); setTimeout(() => cheerNext(stars, SCENARIOS.indexOf(next)), 500); return; }
   fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: win ? stars : null, starRule: sn(sc, 'starRule'), note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
   setTimeout(() => showScreen('over'), 1400);
 }
@@ -2129,7 +2130,7 @@ function renderScen() {
     const locked = i > 0 && !(SCEN[SCENARIOS[i - 1].id] > 0) && !(st > 0);
     const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '');
     b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span>`;
-    if (locked) b.disabled = true; else b.onclick = () => openBrief(i);
+    if (locked) b.disabled = true; else b.onclick = () => startScenario(i);
     box.appendChild(b);
   });
   $('scenStars').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
@@ -2141,7 +2142,32 @@ function openBrief(i) {
   go('brief');
 }
 $('bStart').onclick = () => startScenario(curScen);
-function startScenario(i) { mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts); }
+function startScenario(i) {
+  mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
+  // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
+  const sc = SCENARIOS[i], el = $('learnIntro');
+  $('liNo').textContent = t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liGoal').textContent = sn(sc, 'goal');
+  el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+}
+// a word of praise where the player just did what the lesson teaches
+let praiseT = 0;
+function praiseAt(kind, x, y) {
+  const sc = G && G.scen; if (!sc || G.over || !sc.teach) return;
+  const want = [].concat(sc.teach); if (!want.includes(kind) || performance.now() - praiseT < 700) return;
+  praiseT = performance.now();
+  const [sx, sy] = scr(x, y), el = document.createElement('div');
+  el.className = 'praise brush'; el.textContent = t('praise.' + ((Math.random() * 5) | 0)); el.style.left = sx + 'px'; el.style.top = sy + 'px';
+  document.body.appendChild(el); setTimeout(() => el.remove(), 1300); AU.stone(false);
+}
+// clearing a step: stars stamped on the board, then the next step begins by itself (a tap goes on at once)
+function cheerNext(stars, next) {
+  const el = $('learnCheer'); $('lcWord').textContent = t('cheer.' + ((Math.random() * 4) | 0));
+  const box = $('lcStars'); box.innerHTML = '';
+  for (let k = 0; k < 3; k++) { const st = document.createElement('span'); st.textContent = k < stars ? '★' : '☆'; st.className = k < stars ? 'on' : ''; st.style.animationDelay = (0.35 + k * 0.28) + 's'; box.appendChild(st); if (k < stars) setTimeout(() => AU.stone(true), 350 + k * 280); }
+  el.classList.remove('hidden', 'go'); void el.offsetWidth; el.classList.add('go');
+  let done = false; const g0 = G; const go = () => { if (done) return; done = true; el.classList.add('hidden'); el.onclick = null; if (G === g0 && curScreen === null) startScenario(next); };
+  el.onclick = go; setTimeout(go, 2800);
+}
 
 // rulebook: pages, dots, swipe and arrow keys
 const pageEls = [...document.querySelectorAll('#pages .page')];
@@ -2226,12 +2252,12 @@ let lastFarTap = { t: 0, x: 0, y: 0 };
 function pressAt(id, x, y, pale, sx, sy) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = performance.now();
-  if (sx !== undefined && now - lastFarTap.t < 380 && Math.hypot(sx - lastFarTap.x, sy - lastFarTap.y) < 60) { lastFarTap.t = 0; if (chargeOrder(0, x, y)) G.stats.dtap++; return 'charge'; }
+  if (sx !== undefined && now - lastFarTap.t < 380 && Math.hypot(sx - lastFarTap.x, sy - lastFarTap.y) < 60) { lastFarTap.t = 0; if (chargeOrder(0, x, y)) { G.stats.dtap++; praiseAt('dtap', x, y); } return 'charge'; }
   if (sx !== undefined) lastFarTap = { t: now, x: sx, y: sy };
   // empty ground takes a seal; ground the enemy holds is where you lead your soldiers instead
   const why = placeWhy(0, x, y), enemyHeld = why && enemyBlock(0, x, y) !== '';
   if (!why || !enemyHeld) { beginHold(id, 0, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
-  beginCmd(0, x, y); cmdPointer.set(id, 0); G.stats.cmd++; return 'cmd';
+  beginCmd(0, x, y); cmdPointer.set(id, 0); G.stats.cmd++; praiseAt('cmd', x, y); return 'cmd';
 }
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
