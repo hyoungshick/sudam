@@ -87,7 +87,7 @@ const KO = {
   tn0: '청군', tn1: '홍군', tn2: '황군', tn3: '녹군', tn4: '자군', tn5: '갈군',
   pig0: '쪽빛', pig1: '주홍', pig2: '송화', pig3: '청록', pig4: '자주', pig5: '대자', pig6: '연지', pig7: '하늘',
   lv1: '입문', lv2: '초급', lv3: '중급', lv4: '상급', lv5: '고수', lv6: '신',
-  'scp.terr': '집 {a} / {b}', 'scp.pri': '포로 {a} / {b}', 'scp.left': "남은 적 {n}", 'scp.alive': '살아남은 병사 {n} / {b}', 'scp.hp': '왕 기력 {n}, 끝까지 지키기', 'scp.ehp': '상대 왕 기력 {n}, 50 이하로', 'scp.score': '점수 {a} 대 {b}',
+  'scp.terr': '집 {a} / {b}', 'scp.pri': '포로 {a} / {b}', 'scp.left': "남은 적 {n}", 'scp.moves': "남은 수 {n}", 'scp.alive': '살아남은 병사 {n} / {b}', 'scp.hp': '왕 기력 {n}, 끝까지 지키기', 'scp.ehp': '상대 왕 기력 {n}, 50 이하로', 'scp.score': '점수 {a} 대 {b}',
   'sq.king': '왕 돌격', 'sq.hunt': '포위', 'sq.raid': '집 허물기', 'sq.defend': '왕 수비', 'sq.join': '합류', 'sq.rally': '집결'
 };
 

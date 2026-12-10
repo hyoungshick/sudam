@@ -252,6 +252,22 @@
   #guideCv { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
   #guideText { position: absolute; left: 50%; bottom: max(52px, calc(env(safe-area-inset-bottom) + 50px)); transform: translateX(-50%); max-width: min(560px, 86vw); background: rgba(247,241,228,0.94); border-left: 3px solid var(--seal); padding: 7px 12px; font-size: 13px; line-height: 1.45; box-shadow: var(--sh); border-radius: 3px; display: none; word-break: keep-all; }
   body.freeplay #timer { visibility: hidden; }
+  #btnHint { display: none; width: auto; padding: 0 12px; font-size: 18px; }
+  body.puzzle #btnHint { display: inline-flex; align-items: center; }
+  body.studying #timer { opacity: 0.35; }
+  /* 박 훈장's bubble (the first game) */
+  #tutor { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; align-items: center; max-width: min(620px, 92vw); padding: 8px 14px 8px 8px; background: rgba(247,241,228,0.94); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 18px rgba(32,31,35,0.12); pointer-events: none; zoom: var(--ui, 1); }
+  #tutor.hidden { display: none; }
+  #tutor.in { animation: tuIn 0.35s ease-out both; }
+  #tutor.out { animation: tuOut 0.35s ease-in both; }
+  @keyframes tuIn { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+  @keyframes tuOut { from { opacity: 1; } to { opacity: 0; transform: translate(-50%, 6px); } }
+  #tutorFace { width: 52px; height: 52px; flex: none; border-radius: 50%; overflow: hidden; background: #efe6d2; }
+  #tutorFace svg { width: 100%; height: 100%; display: block; }
+  #tutorName { font-size: 15px; color: var(--ink3); line-height: 1; }
+  #tutorText { font-size: 15px; line-height: 1.45; color: var(--ink); margin-top: 3px; }
+  body.slowmo #vign { opacity: 1; box-shadow: inset 0 0 160px 30px rgba(32,31,35,0.28); transition: opacity 0.4s; }
+  body.tutoring #guideText { display: none !important; }
   #learnIntro { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); padding: 14px 60px 18px; background: radial-gradient(ellipse at center, rgba(243,236,220,0.85) 30%, rgba(243,236,220,0) 72%); text-align: center; pointer-events: none; z-index: 6; opacity: 0; color: var(--ink); text-shadow: 0 0 14px var(--paper), 0 0 4px var(--paper); }
   #learnIntro.go { animation: liShow 2.8s ease forwards; }
   @keyframes liShow { 0% { opacity: 0; margin-top: 10px; } 15%, 70% { opacity: 1; margin-top: 0; } 100% { opacity: 0; margin-top: -6px; } }
@@ -348,6 +364,7 @@
 
 <!-- ======================= in-game HUD -->
 <div id="vign"></div>
+<div id="tutor" class="hidden"><div id="tutorFace"></div><div id="tutorBody"><div id="tutorName" class="brush"></div><div id="tutorText"></div></div></div>
 <div id="learnIntro"><div id="liNo"></div><div id="liTitle" class="brush"></div><div id="liGoal"></div></div>
 <div id="learnCheer" class="hidden"><div id="lcWord" class="brush"></div><div id="lcStars"></div></div>
 <canvas id="guideCv"></canvas>
@@ -367,6 +384,7 @@
   <div id="goal"></div>
   <div id="topBtns">
     <button data-ta="a04" class="ibtn" id="btnSound" aria-label="소리 끄기"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path class="wave" d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/><path class="mute" d="M16 9l5 6M21 9l-5 6"/></svg></button>
+    <button class="ibtn hintbtn brush" id="btnHint" type="button">훈수</button>
     <button data-ta="a05" class="ibtn" id="btnPause" aria-label="일시정지"><svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></svg></button>
   </div>
   <div id="holdLabel" class="brush"></div>
