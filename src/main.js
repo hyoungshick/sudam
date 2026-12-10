@@ -1697,7 +1697,8 @@ function renderScen() {
   const box = $('scenCards'); box.innerHTML = ''; let total = 0;
   SCENARIOS.forEach((sc, i) => {
     const st = SCEN[sc.id] || 0; total += st;
-    const locked = i > 0 && !(SCEN[SCENARIOS[i - 1].id] > 0);
+    // a step opens once the one before it is cleared, and stays open once cleared itself (old progress survives new steps)
+    const locked = i > 0 && !(SCEN[SCENARIOS[i - 1].id] > 0) && !(st > 0);
     const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '');
     b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span>`;
     if (locked) b.disabled = true; else b.onclick = () => openBrief(i);
