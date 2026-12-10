@@ -1,7 +1,7 @@
 <!DOCTYPE html><meta charset="utf-8"><script type="module">
 import { AU } from '../src/audio.js';
 import { SIXTEENTH } from '../src/map.js';
-const SR = 48000, LEN = 14;
+const MUSIC = location.search.includes('music'); const SR = 48000, LEN = MUSIC ? 92 : 14;
 const ctx = new OfflineAudioContext(2, SR * LEN, SR);
 window.AudioContext = function () { return ctx; };
 AU.init();
@@ -12,6 +12,12 @@ const rnd = (() => { let a = 7; return () => { a = (a * 16807) % 2147483647; ret
 for (let s = 0; s < LEN / SIXTEENTH - 4; s++) {
   const t = s * SIXTEENTH; fake = t - 0.02; AU.step = s;
   AU.intensity = t < 7.2 ? 0.2 : t < 12 ? 0.7 : 0.3;
+  if (MUSIC) {
+    // four sections of 19.2 s each with a calm start, battle in the middle, and the dark gyemyeon section at the end
+    AU.intensity = t < 10 ? 0.2 : t < 30 ? 0.45 : t < 60 ? 0.75 : 0.5; AU.tension = t > 77 ? 1 : 0; AU.climax = t > 62 && t < 77;
+    if (t > 30 && rnd() < 0.25) AU.die(rnd() < 0.6 ? 1 : 0, rnd() - 0.5);
+    AU.playStep(s, t); continue;
+  }
   if (t >= 2.4 && t < 4.8) AU.holdNote(s - 15, 0, -0.3);
   if (Math.abs(t - 4.8) < 1e-6) AU.stamp(0, true, -0.3);
   if (t > 4.9 && t < 7.2) { AU.spawn(0, -0.3); AU.spawn(0, -0.2); }

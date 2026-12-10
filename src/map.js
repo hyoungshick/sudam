@@ -14,7 +14,7 @@ export const CFG = {
   // 300 soldiers a side: about the number of stones a full Go game puts on the board
   cap: 300, maxBatch: 48, cooldown: 1.0, kiMax: 120, kiStart: 40, kiCost: 1, kiRegen: 1.6,
   speed: 30, kingSpeed: 40, sepR: 9.5, contactR: 13, fightR: 40, aggro: 75, koBase: 0.2, encircleMul: 1.9,
-  kingR: 70, kingHP: 100, cmdR: 260, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.82, groupMax: 90
+  kingR: 70, kingHP: 100, cmdR: 260, lineGap: 14, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.66, groupMax: 90
 };
 export const SIXTEENTH = 60 / CFG.bpm / 4;
 export const SWEEP_STEPS = 32; // the sweep line crosses the board every two bars
