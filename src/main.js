@@ -141,7 +141,7 @@ function sealTex(tm) {
   const pts = []; for (let i = 0; i < 40; i++) { const s = i / 40 * 4, side = Math.floor(s), u = s - side, j = () => (r() - 0.5) * 5; const p = [[14 + u * 100, 14], [114, 14 + u * 100], [114 - u * 100, 114], [14, 114 - u * 100]][side]; pts.push([p[0] + j(), p[1] + j()]); }
   pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill();
   x.globalCompositeOperation = 'destination-out';
-  x.font = '78px "Sudam Hanja", "Gowun Batang", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('陣', 64, 66);
+  x.font = 'bold 70px "Gowun Batang", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('진', 64, 68);
   x.lineWidth = 5; x.strokeRect(24, 24, 80, 80);
   for (let i = 0; i < 40; i++) { x.beginPath(); x.arc(14 + r() * 100, 14 + r() * 100, r() * 2.5, 0, 6.283); x.fill(); }
   return canvasTex(c);
@@ -1353,7 +1353,7 @@ function runIdent(done) {
 const PERF = { u: 0, d: 0, n: 0 };
 async function boot() {
   paperGrain();
-  try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('76px "Sudam Hanja"', '陣氣王勝敗手談')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
+  try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('76px "Sudam Hanja"', '氣王勝敗'), document.fonts.load('bold 70px "Gowun Batang"', '진')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
   TREES = treeAtlas(); FAR = farRangeTex(); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
   buildTeamTextures(); buildPicker();
   window.addEventListener('resize', fitCamera);
