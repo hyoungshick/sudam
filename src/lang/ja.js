@@ -283,7 +283,7 @@ export default {
     'op.dolsoe.hello': '斧も碁も、強く振り下ろせばいい。', 'op.dolsoe.win': 'ははっ、王を取ればいいのさ。', 'op.dolsoe.lose': '地の作り方も覚えないとな。',
     'op.hunjang.name': '朴先生', 'op.hunjang.role': '書堂の先生', 'op.hunjang.about': '村の書堂で碁を教える先生。川と盤端に寄せて堅い地を作り、急ぎません。',
     'op.hunjang.hello': '地は隅と辺から、戦いは二眼を作ってから。', 'op.hunjang.win': '基本が堅くなければならん。', 'op.hunjang.lose': 'ほう、弟子に教わるとはな。',
-    'op.gisin.name': '棋神', 'op.gisin.role': '碁の神', 'op.gisin.about': '碁の神。一手ごとに誰よりも長く考え、誰よりも多くの手を読みます。四人すべてに勝った者にだけ姿を現します。',
+    'op.gisin.name': '棋神', 'op.gisin.role': '碁の神', 'op.gisin.about': "碁の神。誰よりも多くの手を読み、最初の一手から王の息の根を締めにかかります。",
     'op.gisin.hello': 'お前の手は、もうすべて読んである。', 'op.gisin.win': '盤は広いが、道は一つ。', 'op.gisin.lose': 'これほど楽しい手談は久しぶりだ。',
     'op.guksu.name': '国手', 'op.guksu.role': '碁の名人', 'op.guksu.about': '八道に名をとどろかせた老名人。形勢を読み、優勢なら守り、劣勢なら攻め立てます。',
     'op.guksu.hello': '手談とは、手で交わす話のことよ。', 'op.guksu.win': '今日はわしの話が長かったな。', 'op.guksu.lose': 'よい話を聞かせてもらった。'
