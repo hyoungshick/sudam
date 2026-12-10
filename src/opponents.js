@@ -5,9 +5,11 @@
 const INK = '#201f23';
 
 export const OPPONENTS = [
-  { id: 'dongi', name: '동이', role: '동자승', level: 1, think: [3.2, 5.2], style: 'builder',
-    sty: { line: 1.2 },
-    about: '절 마당에서 바둑돌을 줍다 배운 꼬마 스님. 천천히, 생각나는 대로 집을 짓습니다.',
+  // the first rival plays the balanced style: builds, guards and now and then walks soldiers toward the king
+  { id: 'dongi', name: '동이', role: '동자승', level: 1, think: [2.6, 4.0], style: 'balanced',
+    sty: { line: 1.3, charge: 0.3, chargeMin: 60, guard: 16, invade: 0.15 },
+    lvx: { react: 0.65, keep: 6, cmd: true, invade: 0.15, charge: 0.35, guard: 0.9, batch: 0.65 },
+    about: '절 마당에서 바둑돌을 줍다 배운 꼬마 스님. 집을 짓다가도 틈이 보이면 슬금슬금 왕 쪽으로 다가옵니다.',
     hello: '스님이 그러셨어요. 천천히 두면 진다고요.', win: '어, 제가 이겼어요?', lose: '다음엔 더 빨리 둘게요.',
     capture: '와, 잡았다!', kinghit: '왕님, 거기 계셨어요?', danger: '스님, 살려 주세요!' },
   { id: 'dolsoe', name: '돌쇠', role: '나무꾼', level: 2, think: [2.2, 3.4], style: 'raider',
