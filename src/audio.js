@@ -33,6 +33,22 @@ export const AU = {
     dl.connect(mg, 0, 0); dr.connect(mg, 0, 1); mg.connect(dlv).connect(comp); dlv.connect(this.verb);
     this.buildStrings();
     this.ambience();
+    this.loadVoices();
+  },
+  // short Korean call-outs (assets/voice); missing files are simply skipped
+  voices: {},
+  loadVoices() {
+    for (const k of ['battle-start', 'king-danger', 'victory', 'defeat']) {
+      fetch(`./assets/voice/${k}-ko.wav`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.voices[k] = buf; }).catch(() => {});
+    }
+  },
+  sayAt: {},
+  say(k, gap) {
+    const b = this.voices[k]; if (!b || !this.ctx) return;
+    const now = this.ctx.currentTime; if (gap && now - (this.sayAt[k] || -99) < gap) return; this.sayAt[k] = now;
+    const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = b; g.gain.value = 0.85;
+    s.connect(g); g.connect(this.sfx); const v = this.ctx.createGain(); v.gain.value = 0.15; g.connect(v).connect(this.verb);
+    s.start(now + 0.03);
   },
   // Karplus-Strong gayageum strings, one buffer per pentatonic note
   buildStrings() {

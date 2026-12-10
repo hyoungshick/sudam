@@ -10,7 +10,7 @@ A real-time territory strategy game by HERSOFT. Engrave barracks with your finge
 
     npx serve . -l 8080
 
-Debug options: `?notitle` skips the HERSOFT ident, `?autoplay` lets two computer players fight, `?speed=4` runs the simulation faster.
+Debug options: `?notitle` skips the HERSOFT ident, `?autoplay` lets two computer players fight, `?speed=4` runs the simulation faster, `?seed=4242` fixes the map, `?ai0=builder&ai1=raider` sets computer styles (balanced, builder, raider), `?lowfx` turns off the ink post-process.
 
 ## Layout
 

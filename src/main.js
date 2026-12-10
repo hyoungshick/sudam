@@ -153,11 +153,11 @@ terrTex.minFilter = terrTex.magFilter = THREE.LinearFilter; terrTex.needsUpdate 
 const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
 const terrainMat = new THREE.ShaderMaterial({
   uniforms: terrainU,
-  vertexShader: `attribute float aForest; attribute float aStone; attribute float aWet;
-    varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet;
-    void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix)*normal); vF = aForest; vS = aStone; vWet = aWet; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform float uSweep; uniform float uSweepOn; uniform vec3 uLight;
-    varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet;
+  vertexShader: `attribute float aForest; attribute float aStone; attribute float aWet; attribute float aMt;
+    varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
+    void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix)*normal); vF = aForest; vS = aStone; vWet = aWet; vMt = aMt; gl_Position = projectionMatrix*viewMatrix*w; }`,
+  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform float uSweep; uniform float uSweepOn; uniform vec3 uLight; uniform float uT;
+    varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
     ${NOISE_GLSL}
     void main(){
       float h = vW.y; vec3 n = normalize(vN); vec2 p = vW.xz;
@@ -176,12 +176,16 @@ const terrainMat = new THREE.ShaderMaterial({
       ink += dots*(mount*0.5 + vF*0.35);
       ink += vS*(0.28*smoothstep(0.45, 0.75, vnoise(p*3.1)) + 0.1);
       ink += vWet*0.06;
+      ink += (1.0-mount)*0.07*smoothstep(0.62, 0.9, vnoise(vec2(p.x*0.12, p.y*1.7)));
       vec3 col = uPaper;
       col = mix(col, L(vec3(0.84,0.86,0.75)), (1.0-mount)*0.4*(0.6+0.4*grain)*(1.0-vWet));
       col = mix(col, L(vec3(0.70,0.77,0.69)), vF*0.5);
       col = mix(col, L(vec3(0.56,0.65,0.62)), mount*0.35*(1.0-shade));
       col = mix(col, L(vec3(0.88,0.84,0.74)), vWet*0.5);
       col = mix(col, uInk, clamp(ink, 0.0, 0.9));
+      // clouds of mist wrap the feet of the mountains so the peaks float, as in a landscape scroll
+      float mist = smoothstep(0.15, 0.6, vMt) * smoothstep(0.8, 2.0, h) * (1.0 - smoothstep(3.2, 5.5, h)) * smoothstep(0.4, 0.75, fbm(p*0.12 + vec2(uT*0.015, 0.0)));
+      col = mix(col, uPaper, mist*0.7);
       // territory: pigment soaks into the paper with ragged, pooled edges
       vec2 tuv = vec2(vW.x/180.0 + 0.5, vW.z/84.0 + 0.5) + (vec2(vnoise(p*0.45), vnoise(p*0.45 + 7.0)) - 0.5)*0.012;
       vec4 tt = texture2D(uTerr, tuv);
@@ -309,15 +313,17 @@ function buildWorld() {
   if (world) { scene.remove(world.group); disposeGroup(world.group); }
   const group = new THREE.Group(); scene.add(group);
   const SX = 240, SZ = 112, geo = new THREE.PlaneGeometry(W / 10, H / 10, SX, SZ); geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position, aF = new Float32Array(pos.count), aS = new Float32Array(pos.count), aWt = new Float32Array(pos.count);
+  const pos = geo.attributes.position, aF = new Float32Array(pos.count), aS = new Float32Array(pos.count), aWt = new Float32Array(pos.count), aM = new Float32Array(pos.count);
+  const mparts = MAP.mountains.flat();
   const near = (x, y, t) => { let k = 0; for (const [dx, dy] of [[0, 0], [8, 0], [-8, 0], [0, 8], [0, -8]]) if (gridT(clamp(x + dx, 0, W - 1), clamp(y + dy, 0, H - 1)) === t) k++; return k / 5; };
   for (let i = 0; i < pos.count; i++) {
     const X = pos.getX(i), Z = pos.getZ(i), x = (X + W / 20) * 10, y = (Z + H / 20) * 10;
     pos.setY(i, heightAt(MAP, x, y));
     aF[i] = near(x, y, T.FOREST); aS[i] = near(x, y, T.STONE);
     aWt[i] = smooth(CFG.riverHalf + 24, CFG.riverHalf + 4, Math.abs(x - riverX(MAP, y)));
+    let mm = 0; for (const p of mparts) mm = Math.max(mm, 1 - dist(x, y, p.x, p.y) / (p.r * 2.1)); aM[i] = clamp(mm, 0, 1);
   }
-  geo.setAttribute('aForest', new THREE.BufferAttribute(aF, 1)); geo.setAttribute('aStone', new THREE.BufferAttribute(aS, 1)); geo.setAttribute('aWet', new THREE.BufferAttribute(aWt, 1));
+  geo.setAttribute('aForest', new THREE.BufferAttribute(aF, 1)); geo.setAttribute('aStone', new THREE.BufferAttribute(aS, 1)); geo.setAttribute('aWet', new THREE.BufferAttribute(aWt, 1)); geo.setAttribute('aMt', new THREE.BufferAttribute(aM, 1));
   geo.computeVertexNormals();
   const terrain = new THREE.Mesh(geo, terrainMat); group.add(terrain);
   // water only under the river corridor, inset from the board ends so it never shows beneath the edge
@@ -354,7 +360,7 @@ function buildWorld() {
   const tg = new THREE.PlaneGeometry(1, 1); tg.translate(0, 0.5, 0);
   const vars = new Float32Array(tspots.length); tg.setAttribute('aVar', new THREE.InstancedBufferAttribute(vars, 1));
   const treeMat = new THREE.ShaderMaterial({
-    transparent: true, uniforms: { map: { value: TREES } },
+    transparent: true, depthWrite: false, uniforms: { map: { value: TREES } },
     vertexShader: `attribute float aVar; varying vec2 vUv; void main(){ vUv = vec2((uv.x + aVar)/4.0, uv.y);
       vec4 c = modelViewMatrix*instanceMatrix*vec4(0.0,0.0,0.0,1.0); float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
       c.xy += position.xy*vec2(sx, sy); gl_Position = projectionMatrix*c; }`,
@@ -446,7 +452,7 @@ function splash(x, y, color, n, spread, size) { const gy = groundY(x, y); for (l
 
 // ===================================================================== game state
 let G = null;
-let mapSeed = (Date.now() & 0xffff) + 1;
+let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
 const objMeshes = [];
 const KERN = []; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const d = Math.hypot(dx, dy); if (d <= 3.2) KERN.push([dx, dy, 1 - d / 3.4]); }
 
@@ -469,6 +475,10 @@ function newGame(mode, keepMap) {
     flags: [], groupT: 0, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
     ai: [{ t: 0, next: 1.5, cmdT: 12 }, { t: 0, next: 1.0, cmdT: 10 }]
   };
+  const keys = Object.keys(STYLES);
+  G.ai.forEach((a, tm) => { const q = Q.get('ai' + tm); a.sty = STYLES[q] || (tm === 1 && mode === 'ai' && !AUTOPLAY ? STYLES[keys[(Math.random() * keys.length) | 0]] : STYLES.balanced); a.styKey = Object.keys(STYLES).find((k) => STYLES[k] === a.sty); });
+  if (mode === 'ai' && !AUTOPLAY) setTimeout(() => toast(`상대는 ${G.ai[1].sty.name}으로 둡니다`), 900);
+  setTimeout(() => AU.say('battle-start'), 300);
   for (let i = 0; i < 2; i++) refreshField(i);
   hide('menu'); hide('over');
   AU.climax = false; AU.countdown = false;
@@ -599,6 +609,12 @@ function chargeOrder(team, x, y) {
 }
 
 // ===================================================================== computer opponent
+// three playing styles so that different plans meet: territory first, raids on the king, or a mix
+const STYLES = {
+  balanced: { name: '균형형', line: 1, charge: 0.6, chargeMin: 40, cmd: 1, dtapMin: 120, guard: 14 },
+  builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18 },
+  raider: { name: '공격 위주', line: 0.65, charge: 0.9, chargeMin: 30, cmd: 1.4, dtapMin: 50, guard: 8 }
+};
 function findSpot(tm, x, y, spread, test) { for (let i = 0; i < 60; i++) { const k = 1 + i / 10, px = x + (Math.random() - 0.5) * spread * k, py = y + (Math.random() - 0.5) * spread * k; if ((test || canPlace)(tm, px, py)) return { x: px, y: py }; } return null; }
 function aiThink(tm, dt) {
   const sd = G.sides[tm], st = G.ai[tm], c = G.cmds[tm];
@@ -618,11 +634,12 @@ function aiThink(tm, dt) {
     const p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
     if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, Math.round(near.length * 1.4 + 6)), true); return; }
   }
-  if (guards < 14 && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, 14, true); return; } }
+  const sty = st.sty;
+  if (guards < sty.guard && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, 14, true); return; } }
   // 2. push soldiers on the near bank across to claim ground on the far side
   // at full strength, send the most advanced soldiers at the king
   st.chargeT = (st.chargeT === undefined ? 20 : st.chargeT) - (G.time - (st.lt || G.time)); st.lt = G.time;
-  if (!c && st.chargeT <= 0 && (left < 30 || sd.ki > CFG.kiMax * 0.7) && mine.length > 120) {
+  if (!c && st.chargeT <= 0 && (left < 30 || sd.ki > CFG.kiMax * 0.7 || sty.charge > 0.9) && mine.length > sty.dtapMin) {
     st.chargeT = 10 + Math.random() * 8;
     let best = null, bn = 0;
     for (const s of mine) { if (s.mode === 'guard' || sideOf(s.x, s.y) === tm || Math.random() < 0.7) continue; let n = 0; for (const o of mine) if (o.mode !== 'guard' && o.mode !== 'charge' && dist(o.x, o.y, s.x, s.y) < CFG.cmdR) n++; if (n > bn) { bn = n; best = s; } }
@@ -631,7 +648,7 @@ function aiThink(tm, dt) {
   if (!c && st.cmdT <= 0 && mine.length > 40) {
     // pick a spot on the far side that many of our soldiers can reach and few enemies hold; late in the game, lean toward the enemy king
     const full = left < 20 || sd.ki > CFG.kiMax * 0.8;
-    st.cmdT = full ? 3 + Math.random() * 3 : 6 + Math.random() * 5;
+    st.cmdT = (full ? 3 + Math.random() * 3 : 6 + Math.random() * 5) * sty.cmd;
     const ek = G.sides[1 - tm].king; let best = null, bs = -1e9;
     for (let i = 0; i < 24; i++) {
       const by = 60 + Math.random() * (H - 120), rx = riverX(MAP, by), tx = tm ? rx - 60 - Math.random() * (rx - 120) : rx + 60 + Math.random() * (W - rx - 120);
@@ -644,10 +661,10 @@ function aiThink(tm, dt) {
     if (best) { beginCmd(tm, best.x, best.y, true); return; }
   }
   // 3. lines that wall off ground, leaning on the river and the rim like stones on the edge of the board
-  const lineChance = mine.length < 90 ? 0.75 : 0.4;
+  const lineChance = Math.min(0.95, (mine.length < 90 ? 0.75 : 0.4) * sty.line);
   if (canN >= 10 && Math.random() < lineChance) { const L = aiLine(tm); if (L) { placeLine(tm, L, Math.min(canN, 12 + ((Math.random() * 12) | 0)), true); return; } }
   // 4. a charge at the king through the crossing with the fewest defenders
-  if (mine.length >= 40 && canN >= 16 && Math.random() < 0.6) {
+  if (mine.length >= sty.chargeMin && canN >= 16 && Math.random() < sty.charge) {
     let best = null, bs = 1e9;
     for (const by of MAP.bridges.concat([MAP.ford])) { const sc = foes.filter((s) => dist(s.x, s.y, riverX(MAP, by), by) < 280).length + Math.random() * 4; if (sc < bs) { bs = sc; best = by; } }
     const p = findSpot(tm, riverX(MAP, best) + (tm ? 1 : -1) * (90 + Math.random() * 120), best + (Math.random() - 0.5) * 140, 100);
@@ -929,6 +946,7 @@ function update(dt) {
       if (bits(sectorMask(s.x, s.y, 28, 1 - s.team)) >= 5) p *= CFG.encircleMul;
       p *= tt === T.FOREST ? 0.7 : tt === T.FORD ? 1.5 : tt === T.MOUNT ? 0.85 : 1;
       p *= he - hs > 0.8 ? 1.3 : hs - he > 0.8 ? 0.75 : 1;
+      if (s.mode === 'charge' && f >= 8) p *= 0.7; // a charging column keeps its momentum
       if (Math.random() < p) kos.push(s);
       if (Math.random() < 0.5 * dt) { s.flash = 0.12; if (G.budget.clash-- > 0) AU.clash(s.team, panOf(s.x)); emit(toX((s.x + nearE.x) / 2), groundY(s.x, s.y) + 1, toZ((s.y + nearE.y) / 2), (Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.35, INK, 0.5); }
     } else {
@@ -953,7 +971,7 @@ function update(dt) {
         if (nearE && nd2 < 30 * 30) { const d = Math.sqrt(nd2), ux = (nearE.x - s.x) / d, uy = (nearE.y - s.y) / d; if (ux * mx + uy * my > 0.3) { mx = mx * 0.4 + ux * 0.6; my = my * 0.4 + uy * 0.6; } }
       }
     }
-    const sw = Math.sin(G.time * 8 + s.ph) * 0.3, base = CFG.speed * SPEED[gridT(s.x, s.y)] * spd;
+    const sw = Math.sin(G.time * 8 + s.ph) * 0.3, base = CFG.speed * SPEED[gridT(s.x, s.y)] * spd * (s.mode === 'charge' ? 1.25 : 1);
     const tvx = (mx - my * sw) * base + sx * 5, tvy = (my + mx * sw) * base + sy * 5;
     s.vx += (tvx - s.vx) * Math.min(1, dt * 7); s.vy += (tvy - s.vy) * Math.min(1, dt * 7);
     const h0 = groundY(s.x, s.y), nx0 = s.x + s.vx * dt, ny0 = s.y + s.vy * dt, h1 = groundY(nx0, ny0);
@@ -969,11 +987,11 @@ function update(dt) {
     // pressure: enemies inside the ring outnumbering the defenders; touching soldiers count double
     forNear(k.x, k.y, CFG.kingR, (s) => { const d = dist(s.x, s.y, k.x, k.y); if (d > CFG.kingR) return; if (s.team !== sd.team) { att += d < 27 ? 2 : 1; if (d < 27 && Math.random() < 0.1 * dt) kos.push(s); } else def++; });
     const eff = Math.max(0, att - def * 0.8), mul = k.sectors >= 6 ? 2.6 : k.sectors >= 4 ? 1.4 : 0.5;
-    k.dps = Math.min(26, eff * 0.4 * mul);
+    k.dps = Math.min(28, eff * 0.6 * mul);
     if (k.dps > 0) {
       k.hp = Math.max(0, k.hp - k.dps * dt); k.hitT = 0.15;
       if (Math.random() < dt * 6) splash(k.x, k.y, TEAMS[sd.team].col, 1, 2, 0.6);
-      if (G.time - k.alarmAt > 2.5) { k.alarmAt = G.time; if (sd.team === 0 || G.mode === '2p') AU.alarm(); }
+      if (G.time - k.alarmAt > 2.5) { k.alarmAt = G.time; if (sd.team === 0 || G.mode === '2p') { AU.alarm(); if (k.hp < 70) AU.say('king-danger', 9); } }
     }
     if (k.hp <= 0 && !G.over) endGame(1 - sd.team, 'king');
   }
@@ -1007,7 +1025,8 @@ function endGame(winner, how) {
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
   AU.countdown = false; AU.climax = false;
-  AU.sting(winner >= 0 && (G.mode === '2p' || winner === 0));
+  const won = winner >= 0 && (G.mode === '2p' || winner === 0);
+  AU.sting(won); setTimeout(() => AU.say(won ? 'victory' : 'defeat'), 700);
   if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
   $('overTitle').textContent = winner < 0 ? '무승부' : G.mode === '2p' ? `${who} 승리` : (winner === 0 ? '승리' : '패배');
@@ -1020,7 +1039,7 @@ const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vect
 const WHITE = new THREE.Color(0xffffff);
 function drawFrame(dt) {
   const t = performance.now() / 1000;
-  waterU.uT.value = t;
+  waterU.uT.value = t; terrainU.uT.value = t;
   if (world) for (const s of world.mists) { s.position.x += s.userData.v * dt; if (s.position.x > 110) s.position.x = -110; if (s.position.x < -110) s.position.x = 110; }
   // ink drops
   for (let i = 0; i < PMAX; i++) {
@@ -1099,8 +1118,61 @@ function drawFrame(dt) {
   });
 }
 
+// ===================================================================== ink pass: outlines, brush wobble, bleed, granulation
+const FX = !Q.has('lowfx');
+let rt = null;
+const fxCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fxScene = new THREE.Scene();
+const fxU = { tCol: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: camera.near }, uFar: { value: camera.far }, uInk: { value: INK }, uPaper: { value: PAPER }, uLw: { value: 1 } };
+const fxMat = new THREE.ShaderMaterial({
+  uniforms: fxU, depthTest: false, depthWrite: false,
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `uniform sampler2D tCol; uniform sampler2D tDepth; uniform vec2 uRes; uniform float uNear; uniform float uFar; uniform vec3 uInk; uniform vec3 uPaper; uniform float uLw; varying vec2 vUv;
+    ${NOISE_GLSL}
+    float lin(float d){ float z = d*2.0 - 1.0; return 2.0*uNear*uFar/(uFar + uNear - z*(uFar - uNear)); }
+    void main(){
+      vec2 px = uLw/uRes;
+      vec2 q = vUv*uRes/uLw;
+      vec2 uv = vUv + (vec2(vnoise(q*0.045), vnoise(q*0.045 + 17.0)) - 0.5)*px*2.4;
+      vec3 c = texture2D(tCol, uv).rgb;
+      float r0 = texture2D(tDepth, uv).r;
+      float rl = texture2D(tDepth, uv - vec2(px.x, 0.0)).r, rr = texture2D(tDepth, uv + vec2(px.x, 0.0)).r;
+      float ru = texture2D(tDepth, uv + vec2(0.0, px.y)).r, rd = texture2D(tDepth, uv - vec2(0.0, px.y)).r;
+      float edge = 0.0;
+      if (max(max(r0, rl), max(max(rr, ru), rd)) < 0.99999) {
+        float d0 = lin(r0);
+        float lap = abs(lin(rl) + lin(rr) + lin(ru) + lin(rd) - 4.0*d0) / d0;
+        edge = smoothstep(0.006, 0.02, lap);
+      }
+      float press = 0.45 + 0.55*smoothstep(0.2, 0.8, vnoise(q*0.03));
+      // ink spreads a little into the paper around dark strokes
+      vec3 mn = min(min(texture2D(tCol, uv + vec2(px.x*1.6, 0.0)).rgb, texture2D(tCol, uv - vec2(px.x*1.6, 0.0)).rgb), min(texture2D(tCol, uv + vec2(0.0, px.y*1.6)).rgb, texture2D(tCol, uv - vec2(0.0, px.y*1.6)).rgb));
+      c = mix(c, min(c, mn), 0.3);
+      // pigment granulates in the grain of the paper
+      float gran = vnoise(gl_FragCoord.xy*0.8)*0.6 + vnoise(gl_FragCoord.xy*0.21)*0.4;
+      float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+      c *= 1.0 - (gran - 0.5)*0.14*(0.35 + sat*2.5);
+      c = mix(c, uInk, edge*press*0.8);
+      gl_FragColor = vec4(c, 1.0);
+      #include <colorspace_fragment>
+    }`
+});
+fxScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fxMat));
+function makeTarget() {
+  if (!FX || !renderer.capabilities.isWebGL2) return;
+  if (rt) { rt.depthTexture.dispose(); rt.dispose(); }
+  const pr = renderer.getPixelRatio(), w = Math.floor(innerWidth * pr), h = Math.floor(innerHeight * pr);
+  rt = new THREE.WebGLRenderTarget(w, h, { samples: 4, type: THREE.HalfFloatType });
+  rt.depthTexture = new THREE.DepthTexture(w, h); rt.depthTexture.type = THREE.UnsignedIntType;
+  fxU.tCol.value = rt.texture; fxU.tDepth.value = rt.depthTexture; fxU.uRes.value.set(w, h); fxU.uLw.value = Math.max(1, pr * 0.85);
+}
+function renderFrame() {
+  if (rt) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(fxScene, fxCam); }
+  else renderer.render(scene, camera);
+}
+
 function fitCamera() {
   renderer.setSize(innerWidth, innerHeight, false);
+  makeTarget();
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   pMat.uniforms.uScale.value = innerHeight * renderer.getPixelRatio() / (2 * Math.tan(camera.fov * Math.PI / 360));
   const el = 56 * Math.PI / 180, dir = new THREE.Vector3(0, Math.sin(el), Math.cos(el));
@@ -1221,7 +1293,7 @@ async function boot() {
     drawFrame(dt);
     const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
     const b = camera.userData.base; if (b) { const tt = now / 1000; camera.position.set(b.x + Math.sin(tt * 0.11) * 1.0, b.y + Math.sin(tt * 0.17) * 0.35, b.z); camera.lookAt(camTarget); }
-    renderer.render(scene, camera);
+    renderFrame();
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
