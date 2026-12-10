@@ -4,7 +4,7 @@ import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_
 import { AU } from './audio.js';
 import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
-import { t, tx, getLang, setLang, applyDom, LANGS } from './i18n.js';
+import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -2191,7 +2191,7 @@ function setPage(n) {
   $('pageNo').textContent = `${page + 1} / ${pageEls.length}`;
   $('pgPrev').disabled = page === 0; $('pgNext').textContent = page === pageEls.length - 1 ? t('rules.close') : t('rules.next');
 }
-function openRules(n) { document.body.classList.toggle('pc', isPC()); setPage(n || 0); go('rules'); }
+function openRules(n) { document.body.classList.toggle('pc', isPC()); setPCMode(isPC()); setPage(n || 0); go('rules'); }
 $('pgPrev').onclick = () => setPage(page - 1);
 $('pgNext').onclick = () => { if (page === pageEls.length - 1) showScreen(back.rules === undefined ? 'title' : back.rules); else setPage(page + 1); };
 // turning pages by swiping left or right: touch events on phones (a pointer is cancelled once the browser starts panning),
