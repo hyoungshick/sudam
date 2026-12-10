@@ -301,12 +301,12 @@ function sealMesh(tm) {
 // brush stroke along a drawn formation line
 const strokeMat = (tm) => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
-  uniforms: { col: { value: TEAMS[tm].dark.clone() }, alpha: { value: 0.85 } },
+  uniforms: { col: { value: TEAMS[tm].dark.clone() }, alpha: { value: 0.85 }, cover: { value: 1e6 } },
   vertexShader: 'attribute vec2 aUV; varying vec2 vS; void main(){ vS = aUV; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-  fragmentShader: `uniform vec3 col; uniform float alpha; varying vec2 vS; ${NOISE_GLSL}
+  fragmentShader: `uniform vec3 col; uniform float alpha; uniform float cover; varying vec2 vS; ${NOISE_GLSL}
     void main(){ float edge = 1.0 - smoothstep(0.55, 1.0, abs(vS.y));
       float dry = smoothstep(0.2, 0.55, vnoise(vec2(vS.x*0.12, vS.y*7.0)));
-      float A = edge*(0.35 + 0.65*dry)*alpha; if (A < 0.01) discard; gl_FragColor = vec4(col, A);
+      float A = edge*(0.35 + 0.65*dry)*alpha*mix(1.0, 0.28, smoothstep(cover - 0.4, cover + 0.4, vS.x)); if (A < 0.01) discard; gl_FragColor = vec4(col, A);
       #include <colorspace_fragment>
     }`
 });
@@ -648,27 +648,46 @@ function beginHold(id, team, x, y) {
   G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult });
   if (mult > 1 && (team === 0 || G.mode === '2p')) toast(t('far'));
 }
+// drawing a line. The stroke always follows the hand (up to the longest line there is); soldiers stand only on the part
+// the current count reaches, and the rest of the stroke is drawn faint until more soldiers arrive. A lazy brush that
+// trails the finger by a few units steadies the jitter, and the stroke is laid down in small even steps so fast curves
+// stay curves instead of long straight chords.
+const BRUSH_LAG = 5, BRUSH_STEP = 8, LINE_MAX = 460;
 function moveHold(id, x, y) {
   const h = G.holds.get(id); if (!h) return;
-  const last = h.path[h.path.length - 1];
-  if (!h.line && dist(x, y, h.x, h.y) > 26) { h.line = true; h.lineAt = performance.now(); }
-  if (!h.line || h.cut || h.len > Math.min(460, 40 + h.count * CFG.lineGap) || dist(x, y, last[0], last[1]) < 12) return;
-  // a line ends where it first meets ground it cannot stand on (a river, a mountain, the enemy's land): it never jumps across
-  const d = dist(x, y, last[0], last[1]), n = Math.ceil(d / 6); let ok = [last[0], last[1]], blocked = false;
-  for (let i = 1; i <= n; i++) { const px = last[0] + (x - last[0]) * i / n, py = last[1] + (y - last[1]) * i / n; if (!lineOK(h.team, px, py)) { blocked = true; break; } ok = [px, py]; }
-  if (blocked) { h.cut = true; showDeny(h.team, x, y, 'place'); AU.deny(); if (dist(ok[0], ok[1], last[0], last[1]) < 4) return; x = ok[0]; y = ok[1]; }
-  h.len += dist(x, y, last[0], last[1]); h.path.push([x, y]);
-  if (h.stroke) { scene.remove(h.stroke); h.stroke.geometry.dispose(); }
-  h.stroke = strokeMesh(h.team, h.path, 1.6); scene.add(h.stroke);
+  if (!h.line && dist(x, y, h.x, h.y) > 26) { h.line = true; h.lineAt = performance.now(); h.brush = [h.x, h.y]; buzz(h.team, 8); }
+  if (!h.line || h.cut) return;
+  const [bx, by] = h.brush, d = dist(x, y, bx, by); if (d <= BRUSH_LAG) return;
+  const nx = x - (x - bx) / d * BRUSH_LAG, ny = y - (y - by) / d * BRUSH_LAG; h.brush = [nx, ny];
+  let last = h.path[h.path.length - 1], grew = false;
+  while (h.len < LINE_MAX) {
+    const L = dist(nx, ny, last[0], last[1]); if (L < BRUSH_STEP) break;
+    const px = last[0] + (nx - last[0]) / L * BRUSH_STEP, py = last[1] + (ny - last[1]) / L * BRUSH_STEP;
+    // a line ends where it first meets ground it cannot stand on (a river, a mountain, the enemy's land): it never jumps across
+    if (!lineOK(h.team, (last[0] + px) / 2, (last[1] + py) / 2) || !lineOK(h.team, px, py)) { h.cut = true; showDeny(h.team, x, y, 'place'); AU.deny(); buzz(h.team, [10, 40, 10]); break; }
+    h.path.push([px, py]); h.len += BRUSH_STEP; last = [px, py]; grew = true;
+  }
+  if (!grew) return;
+  restroke(h);
   AU.swish(panOf(x));
 }
+// the stroke of a line being drawn, with its reach (how far the soldiers held so far will go) shown on it
+function restroke(h) {
+  if (!h.smat) h.smat = strokeMat(h.team);
+  if (h.stroke) { scene.remove(h.stroke); h.stroke.geometry.dispose(); }
+  h.stroke = strokeMesh(h.team, h.path, 1.6, h.smat); scene.add(h.stroke);
+  coverStroke(h);
+}
+function coverStroke(h) { if (h.smat) h.smat.uniforms.cover.value = Math.max(30, h.count * CFG.lineGap) / 10; }
+// a light tap of the phone's motor at the moments a hand should feel: a line begins, it is set down, it hits a wall
+function buzz(team, pattern) { if (team !== 0 && G.mode !== '2p') return; if (lastPointer !== 'touch' || !navigator.vibrate) return; try { navigator.vibrate(pattern); } catch (_) { /* ignore */ } }
 function endHold(id, light) {
   const h = G.holds.get(id); if (!h) return;
   G.holds.delete(id);
   if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
   // a flick at the very end is a pale seal, not the start of a line
   const flickLine = light && h.line && (h.path.length <= 4 || performance.now() - h.lineAt < 400);
-  if (h.line && h.path.length >= 3 && !flickLine) { scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; placeLine(h.team, h.path, h.count, false, h.stroke); if (h.team === 0) { G.stats.line++; praiseAt('line', L[0], L[1]); } return; }
+  if (h.line && h.path.length >= 3 && !flickLine) { scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; if (h.smat) h.smat.uniforms.cover.value = 1e6; placeLine(h.team, smoothPath(h.path), h.count, false, h.stroke); buzz(h.team, 15); if (h.team === 0) { G.stats.line++; praiseAt('line', L[0], L[1]); } return; }
   if (h.stroke) scene.remove(h.stroke);
   const U = h.mesh.material.uniforms;
   if (light) { U.alpha.value = 0.42; U.col.value.lerp(new THREE.Color(0xf4efe4), 0.35); AU.swish(panOf(h.x)); }
@@ -680,7 +699,15 @@ function endHold(id, light) {
     else hintOnce('dark', t(isPC() ? 'hint.dark.pc' : 'hint.dark'), 2);
   }
 }
-function strokeMesh(tm, path, width) {
+// one pass of corner cutting (Chaikin): a hand-drawn polyline becomes a brush curve, ends kept where they were
+function smoothPath(p) {
+  if (p.length < 3) return p.slice();
+  const o = [p[0]];
+  for (let i = 0; i < p.length - 1; i++) { const [ax, ay] = p[i], [bx, by] = p[i + 1]; if (i > 0) o.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25]); if (i < p.length - 2) o.push([ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]); }
+  o.push(p[p.length - 1]); return o;
+}
+function strokeMesh(tm, path, width, mat) {
+  path = smoothPath(path);
   const pts = path.map(([x, y]) => new THREE.Vector3(toX(x), groundY(x, y) + 0.18, toZ(y)));
   const n = pts.length, P = new Float32Array(n * 2 * 3), UV = new Float32Array(n * 2 * 2), idx = [];
   let along = 0;
@@ -693,7 +720,7 @@ function strokeMesh(tm, path, width) {
     if (i < n - 1) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aUV', new THREE.BufferAttribute(UV, 2)); g.setIndex(idx);
-  const m = new THREE.Mesh(g, strokeMat(tm)); m.renderOrder = 3; return m;
+  const m = new THREE.Mesh(g, mat || strokeMat(tm)); m.renderOrder = 3; return m;
 }
 function spend(tm, count, paid, mult) { if (paid) return true; const c = count * CFG.kiCost * (mult || 1); if (G.sides[tm].ki < c) return false; G.sides[tm].ki -= c; return true; }
 function placePoint(team, x, y, count, aiPays, mesh, how) {
@@ -1043,6 +1070,7 @@ function tick16(step) {
     const sd = G.sides[h.team], k = h.t > 8 ? 2 : 1;
     const cost = CFG.kiCost * (h.mult || 1);
     for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
+    if (h.line) coverStroke(h);
   }
   G.budget = { clash: 2, pop: 2, fade: 2 };
   for (const b of G.barracks) {
@@ -2241,7 +2269,15 @@ function pickGround(e) {
   if (!world) return null;
   ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
   const hit = ray.intersectObject(world.terrain, false)[0]; if (!hit) return null;
+  pickY = hit.point.y;
   return { x: (hit.point.x + W / 20) * 10, y: (hit.point.z + H / 20) * 10 };
+}
+// the in-between samples of a fast stroke: a flat plane at the height of the last real hit is close enough and far cheaper
+let pickY = 0; const pickPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), pickV = new THREE.Vector3();
+function pickFast(e) {
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+  pickPlane.constant = -pickY; if (!ray.ray.intersectPlane(pickPlane, pickV)) return null;
+  return { x: (pickV.x + W / 20) * 10, y: (pickV.z + H / 20) * 10 };
 }
 const cmdPointer = new Map(), trail = new Map();
 const pushTrail = (e) => { const a = trail.get(e.pointerId) || []; a.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); while (a.length > 12) a.shift(); trail.set(e.pointerId, a); };
@@ -2288,6 +2324,8 @@ canvas.addEventListener('pointermove', (e) => {
   if (!G || G.over) return;
   if (!G.holds.has(e.pointerId) && !cmdPointer.has(e.pointerId)) return;
   pushTrail(e);
+  // a quick hand moves further between frames than one event shows: the browser keeps the samples in between
+  if (G.holds.has(e.pointerId) && e.getCoalescedEvents) { const ce = e.getCoalescedEvents(); for (let i = 0; i < ce.length - 1; i++) { const q = pickFast(ce[i]); if (q) moveAt(e.pointerId, q.x, q.y); } }
   const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y);
 });
 const release = (e) => { if (!G) return; pushTrail(e); releaseAt(e.pointerId, e.type === 'pointerup' && isFlick(e)); };
