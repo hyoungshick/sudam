@@ -246,6 +246,25 @@
   .ibtn svg .mute { display: none; }
   #guideCv { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
   #guideText { position: absolute; left: 50%; bottom: max(52px, calc(env(safe-area-inset-bottom) + 50px)); transform: translateX(-50%); max-width: min(560px, 86vw); background: rgba(247,241,228,0.94); border-left: 3px solid var(--seal); padding: 7px 12px; font-size: 13px; line-height: 1.45; box-shadow: var(--sh); border-radius: 3px; display: none; word-break: keep-all; }
+  body.freeplay #timer { visibility: hidden; }
+  #learnIntro { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); padding: 14px 60px 18px; background: radial-gradient(ellipse at center, rgba(243,236,220,0.85) 30%, rgba(243,236,220,0) 72%); text-align: center; pointer-events: none; z-index: 6; opacity: 0; color: var(--ink); text-shadow: 0 0 14px var(--paper), 0 0 4px var(--paper); }
+  #learnIntro.go { animation: liShow 2.8s ease forwards; }
+  @keyframes liShow { 0% { opacity: 0; margin-top: 10px; } 15%, 70% { opacity: 1; margin-top: 0; } 100% { opacity: 0; margin-top: -6px; } }
+  #liNo { font-size: calc(13px * var(--ui, 1)); letter-spacing: 0.3em; color: var(--ink3); }
+  #liTitle { font-size: calc(52px * var(--ui, 1)); line-height: 1.1; }
+  #liGoal { font-size: calc(15px * var(--ui, 1)); color: #a5281c; margin-top: 4px; }
+  .praise { position: fixed; z-index: 6; pointer-events: none; transform: translate(-50%, -100%); font-size: calc(30px * var(--ui, 1)); color: var(--ink); text-shadow: 0 0 10px var(--paper), 0 0 3px var(--paper); animation: prPop 1.25s ease-out forwards; }
+  @keyframes prPop { 0% { opacity: 0; transform: translate(-50%, -60%) scale(0.7); } 18% { opacity: 1; transform: translate(-50%, -120%) scale(1.05); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -190%) scale(1); } }
+  #learnCheer { position: fixed; inset: 0; z-index: 7; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(243,236,220,0.75), rgba(243,236,220,0) 70%); cursor: pointer; }
+  #learnCheer.hidden { display: none; }
+  #lcWord { font-size: calc(78px * var(--ui, 1)); color: var(--ink); opacity: 0; }
+  #learnCheer.go #lcWord { animation: lcIn 0.5s cubic-bezier(.2,1.4,.4,1) forwards; }
+  @keyframes lcIn { from { opacity: 0; transform: scale(1.6); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+  #lcStars { display: flex; gap: 10px; margin-top: 6px; }
+  #lcStars span { font-size: calc(46px * var(--ui, 1)); color: var(--line); opacity: 0; }
+  #lcStars span.on { color: var(--gold); }
+  #learnCheer.go #lcStars span { animation: stStamp 0.35s cubic-bezier(.2,1.6,.4,1) forwards; }
+  @keyframes stStamp { from { opacity: 0; transform: scale(2.2) rotate(-12deg); } to { opacity: 1; transform: none; } }
   .bar.flash, .meta.flash { animation: hudFlash 0.9s ease-out; }
   @keyframes hudFlash { 0%, 40% { background-color: rgba(165,40,28,0.45); color: #a5281c; } }
   #pcKeys { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); display: none; pointer-events: auto; text-align: left; font: 11px/1.5 var(--fs); color: var(--ink2); background: rgba(247,241,228,0.88); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px 6px 8px; cursor: pointer; box-shadow: var(--sh); }
@@ -324,6 +343,8 @@
 
 <!-- ======================= in-game HUD -->
 <div id="vign"></div>
+<div id="learnIntro"><div id="liNo"></div><div id="liTitle" class="brush"></div><div id="liGoal"></div></div>
+<div id="learnCheer" class="hidden"><div id="lcWord" class="brush"></div><div id="lcStars"></div></div>
 <canvas id="guideCv"></canvas>
 <div id="hud">
   <div class="side" id="sideL">

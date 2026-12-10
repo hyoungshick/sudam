@@ -10,7 +10,7 @@ const arc = (cx, cy, r, a0, a1, n) => { const out = []; for (let i = 0; i <= n; 
 
 export const SCENARIOS = [
   {
-    id: 'first-seal', title: '첫 낙관', tag: '기본',
+    id: 'first-seal', title: '첫 낙관', tag: '기본', teach: 'dark', free: true,
     brief: '빈 땅을 꾹 누르고 있으면 박자에 맞춰 병사가 늘어납니다. 손가락을 멈춘 채 떼면 진한 낙관이 찍히고, 병사들이 그 자리를 지킵니다. 금빛 선이 지나가면 병사 둘레가 내 집으로 물듭니다.',
     goal: '집 120 만들기', time: 100, seed: 1101, ai: { level: 1, style: 'tutor' }, ki: [120, 0],
     g1: '여기를 꾹 누르세요. 병사가 열 명쯤 모이면 손가락을 멈춘 채 떼세요',
@@ -39,7 +39,7 @@ export const SCENARIOS = [
     starRule: '45초 안에 ★★★, 70초 안에 ★★'
   },
   {
-    id: 'pale-seal', title: '옅은 낙관', tag: '기본',
+    id: 'pale-seal', title: '옅은 낙관', tag: '기본', teach: 'pale', free: true,
     brief: '꾹 눌러 병사를 모은 뒤 손가락을 튕기듯 떼면 옅은 낙관이 찍힙니다. 옅은 낙관의 병사들은 분대를 이뤄 스스로 판단합니다. 길을 찾아 강을 건너고, 상대 왕을 치거나 집을 허물고, 내 왕이 위험하면 돌아옵니다.',
     goal: '내 병사 6명 이상 강 건너기', time: 90, seed: 1250, ai: { level: 1, style: 'tutor' }, ki: [100, 0],
     g1: '꾹 눌러 병사를 모은 뒤, 손가락을 화살표처럼 튕기듯 떼세요',
@@ -60,7 +60,7 @@ export const SCENARIOS = [
     starRule: '40초 안에 ★★★, 60초 안에 ★★'
   },
   {
-    id: 'line', title: '진 치기', tag: '기본',
+    id: 'line', title: '진 치기', tag: '기본', teach: 'line', free: true,
     brief: '누른 채 손가락을 그으면 붓이 지나간 자리를 따라 병사들이 늘어섭니다. 강과 판 가장자리도 담장 역할을 하니, 강에 기대어 반원을 그리면 적은 병사로 넓은 집이 생깁니다.',
     goal: '집 240 만들기', time: 120, seed: 1202, ai: { level: 1, style: 'tutor' }, ki: [140, 0],
     g1: '점선을 따라 누른 채 손가락을 그어 보세요. 선이 짧게 끝나면 조금 더 오래 누른 뒤 그으세요',
@@ -90,7 +90,7 @@ export const SCENARIOS = [
     starRule: '60초 안에 ★★★, 90초 안에 ★★'
   },
   {
-    id: 'atari', title: '단수', tag: '잡기',
+    id: 'atari', title: '단수', tag: '잡기', teach: 'line', free: true,
     brief: '우리 땅에 들어온 적 무리를 내 병사들이 둘러쌌지만 한쪽이 열려 있습니다. 사방이 막힌 무리는 잠시 뒤 통째로 잡혀 포로가 됩니다. 열린 쪽을 선으로 막으세요.',
     goal: '적 병사 8명 이상 포로로', time: 60, seed: 1303, ai: { level: 1, style: 'tutor' }, ki: [60, 0],
     g1: '열린 쪽을 점선처럼 짧게 그어 막으세요',
@@ -121,7 +121,7 @@ export const SCENARIOS = [
     starRule: '20초 안에 ★★★, 35초 안에 ★★'
   },
   {
-    id: 'two-eyes', title: '두 눈', tag: '살리기',
+    id: 'two-eyes', title: '두 눈', tag: '살리기', teach: 'line',
     brief: '적진 깊숙이 들어간 내 무리가 둘러싸이고 있습니다. 상대는 10초와 24초에 열린 쪽을 막으러 옵니다. 바둑에서 빈 집을 가진 돌은 죽지 않듯, 무리 곁에 작은 원을 그려 내 집을 만들면 통째로 잡히지 않습니다.',
     goal: '40초 뒤 무리 10명 이상 생존', time: 40, seed: 1404, ai: { level: 1, style: 'builder' }, ki: [90, 60],
     g1: '무리 옆 열린 쪽에 점선처럼 작은 원을 그리세요',
@@ -159,7 +159,7 @@ export const SCENARIOS = [
     starRule: '16명 이상 ★★★, 13명 이상 ★★'
   },
   {
-    id: 'guard-king', title: '왕을 지켜라', tag: '수비',
+    id: 'guard-king', title: '왕을 지켜라', tag: '수비', teach: 'dark',
     brief: '공격 위주의 상대가 강을 건너 몰려옵니다. 왕도 바둑돌처럼 여덟 방향의 활로가 있어, 네 방향 이상 막혀야 기력이 닳습니다. 왕 곁에 진한 낙관을 찍어 활로를 지키세요.',
     goal: '75초 동안 왕 지키기', time: 75, seed: 1505, ai: { level: 2, style: 'raider' }, ki: [100, 90],
     g1: '왕과 강 사이를 꾹 눌러 진한 낙관을 찍으세요',
@@ -195,7 +195,7 @@ export const SCENARIOS = [
     starRule: '왕 기력 70 이상 ★★★, 40 이상 ★★'
   },
   {
-    id: 'castle', title: '지휘와 돌격', tag: '공격',
+    id: 'castle', title: '지휘와 돌격', tag: '공격', teach: ['cmd', 'dtap'],
     brief: '상대 땅을 꾹 누르고 있으면 손가락 둘레의 내 병사들이 그곳으로 모입니다. 모인 곳을 두 번 두드리면 병사들이 분대를 이뤄 여러 방향에서 상대 왕을 에워싸며 돌격합니다.',
     goal: '상대 왕 기력 50 이하로', time: 150, seed: 1606, ai: { level: 1, style: 'tutor' }, ki: [120, 60],
     g1: '강 건너 상대 땅을 꾹 누른 채 잠시 기다리세요. 둘레 병사들이 모여듭니다',
