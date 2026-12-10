@@ -627,7 +627,7 @@ function beginHold(id, team, x, y) {
   const sd = G.sides[team];
   if (sd.cool > 0) { showDeny(team, x, y, 'cool'); return; }
   const why = placeWhy(team, x, y);
-  if (why) { splash(x, y, INK, 6, 2, 0.6); showDeny(team, x, y, 'place'); toast(t('deny.short')); AU.deny(); return; }
+  if (why) { showDeny(team, x, y, 'place'); AU.deny(); return; }
   if (CFG.cap - used(team) <= 0) { showDeny(team, x, y, 'cap'); toast(t('cap')); AU.deny(); return; }
   const mult = kiMult(team, x, y);
   if (sd.ki < CFG.kiCost * mult) { showDeny(team, x, y, 'ki'); toast(t('noki')); AU.deny(); return; }
@@ -639,7 +639,7 @@ function moveHold(id, x, y) {
   const h = G.holds.get(id); if (!h) return;
   const last = h.path[h.path.length - 1];
   if (!h.line && dist(x, y, h.x, h.y) > 26) { h.line = true; h.lineAt = performance.now(); }
-  if (h.line && dist(x, y, last[0], last[1]) >= 12 && !lineOK(h.team, x, y) && (!G.denyFx || performance.now() - G.denyFx.t0 > 700)) showDeny(h.team, x, y, 'place');
+  if (h.line && dist(x, y, last[0], last[1]) >= 12 && !lineOK(h.team, x, y) && (!G.denyFx || performance.now() - G.denyFx.t0 > 900)) { showDeny(h.team, x, y, 'place'); AU.deny(); }
   if (!h.line || h.len > Math.min(460, 40 + h.count * CFG.lineGap) || dist(x, y, last[0], last[1]) < 12 || !lineOK(h.team, x, y)) return;
   h.len += dist(x, y, last[0], last[1]); h.path.push([x, y]);
   if (h.stroke) { scene.remove(h.stroke); h.stroke.geometry.dispose(); }
@@ -1584,23 +1584,29 @@ let guideShown = '';
 function showDeny(team, x, y, kind) {
   const fx = { x, y, kind, t0: performance.now(), pts: [], near: [] };
   if (kind === 'place') {
-    for (let dy = -126; dy <= 126; dy += 14) for (let dx = -126; dx <= 126; dx += 14) { const d = Math.hypot(dx, dy); if (d <= 126 && (G.holds.size ? !lineOK(team, x + dx, y + dy) : placeWhy(team, x + dx, y + dy))) fx.pts.push([x + dx, y + dy, d]); }
-    const foe = 1 - team, k = G.sides[foe].king; if (dist(x, y, k.x, k.y) < CFG.kingNoSeal + 40) fx.king = { x: k.x, y: k.y };
-    forNear(x, y, 60, (o) => { if (o.team === foe && fx.near.length < 8 && dist(o.x, o.y, x, y) < 58) fx.near.push(o); });
+    for (let dy = -168; dy <= 168; dy += 14) for (let dx = -168; dx <= 168; dx += 14) { const d = Math.hypot(dx, dy); if (d <= 168 && (G.holds.size ? !lineOK(team, x + dx, y + dy) : placeWhy(team, x + dx, y + dy))) fx.pts.push([x + dx, y + dy, d]); }
   }
   if (kind === 'ki' || kind === 'cap') { const sx = team ? 'R' : 'L', el = kind === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   G.denyFx = fx;
 }
+// the closed ground shows as a faint wash that fades away; overlapping spots are merged first so the wash stays even
+const denyCv = document.createElement('canvas'), dx2 = denyCv.getContext('2d');
 function drawDeny(now) {
   const fx = G && G.denyFx; if (!fx) return;
-  const a = (now - fx.t0) / 2200; if (a >= 1) { G.denyFx = null; return; }
-  const al = 1 - a * a * a, red = 'rgba(165,40,28,', [cx, cy] = scr(fx.x, fx.y);
-  gx.lineCap = 'round';
-  for (const [px, py, d] of fx.pts) { const [sx, sy] = scr(px, py), o = al * 0.6 * (1 - d / 160); gx.strokeStyle = red + o + ')'; gx.lineWidth = 1.8; gx.beginPath(); gx.moveTo(sx - 4, sy + 4); gx.lineTo(sx + 4, sy - 4); gx.stroke(); }
-  if (fx.king) { const [kx, ky] = scr(fx.king.x, fx.king.y), [ex] = scr(fx.king.x + CFG.kingNoSeal, fx.king.y), r = Math.abs(ex - kx); gx.setLineDash([8, 7]); gx.beginPath(); gx.arc(kx, ky, r, 0, Math.PI * 2); gx.strokeStyle = red + al * 0.8 + ')'; gx.lineWidth = 2.5; gx.stroke(); gx.setLineDash([]); }
-  for (const o of fx.near) { const [sx, sy] = scr(o.x, o.y); gx.beginPath(); gx.arc(sx, sy, 9, 0, Math.PI * 2); gx.strokeStyle = red + al + ')'; gx.lineWidth = 2.5; gx.stroke(); }
-  if (fx.kind === 'cool') { const sd = G.sides[0], k = 1 - clamp(sd.cool / CFG.cooldown, 0, 1); gx.beginPath(); gx.arc(cx, cy, 16, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); gx.strokeStyle = 'rgba(32,31,35,' + al * 0.85 + ')'; gx.lineWidth = 3; gx.stroke(); if (sd.cool <= 0) G.denyFx = null; return; }
-  if (fx.kind === 'place') { gx.strokeStyle = red + al + ')'; gx.lineWidth = 3.5; gx.beginPath(); gx.moveTo(cx - 8, cy - 8); gx.lineTo(cx + 8, cy + 8); gx.moveTo(cx + 8, cy - 8); gx.lineTo(cx - 8, cy + 8); gx.stroke(); }
+  const a = (now - fx.t0) / 1300; if (a >= 1) { G.denyFx = null; return; }
+  const al = (1 - a) * (1 - a * 0.5), [cx, cy] = scr(fx.x, fx.y);
+  if (fx.kind === 'cool') { const sd = G.sides[0], k = 1 - clamp(sd.cool / CFG.cooldown, 0, 1); gx.beginPath(); gx.arc(cx, cy, 16, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); gx.strokeStyle = 'rgba(32,31,35,' + al * 0.7 + ')'; gx.lineWidth = 3; gx.stroke(); if (sd.cool <= 0) G.denyFx = null; return; }
+  if (!fx.pts.length) return;
+  if (denyCv.width !== gcv.width || denyCv.height !== gcv.height) { denyCv.width = gcv.width; denyCv.height = gcv.height; }
+  const dpr = gcv.width / innerWidth, r = Math.abs(scr(fx.x + 11, fx.y)[0] - cx) + 2;
+  dx2.setTransform(dpr, 0, 0, dpr, 0, 0); dx2.clearRect(0, 0, innerWidth, innerHeight); dx2.fillStyle = '#9b2f22'; dx2.beginPath();
+  for (const [px, py] of fx.pts) { const [sx, sy] = scr(px, py); dx2.moveTo(sx + r, sy); dx2.arc(sx, sy, r, 0, Math.PI * 2); }
+  dx2.fill();
+  // fade toward the edge of the sampled area so it never shows as a hard disc
+  const [ex] = scr(fx.x + 168, fx.y), R = Math.abs(ex - cx), gr = dx2.createRadialGradient(cx, cy, R * 0.35, cx, cy, R);
+  gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  dx2.globalCompositeOperation = 'destination-in'; dx2.fillStyle = gr; dx2.fillRect(0, 0, innerWidth, innerHeight); dx2.globalCompositeOperation = 'source-over';
+  gx.save(); gx.setTransform(1, 0, 0, 1, 0, 0); gx.globalAlpha = al * 0.26; gx.filter = 'blur(' + Math.round(4 * dpr) + 'px)'; gx.drawImage(denyCv, 0, 0); gx.restore();
 }
 function scr(x, y) { gv.set(toX(x), groundY(x, y), toZ(y)).project(camera); return [(gv.x + 1) / 2 * innerWidth, (1 - gv.y) / 2 * innerHeight]; }
 function drawGuide(now) {
