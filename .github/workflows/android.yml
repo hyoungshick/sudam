@@ -70,12 +70,40 @@ jobs:
           done
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"v7.${{ github.run_number }}\"/" app/build.gradle
           grep -n "versionCode\|versionName" app/build.gradle
+      # every build must carry the same signature, or a phone refuses it as an update; the key lives in repository secrets
       - name: Build
         working-directory: app/android
+        env:
+          SUDAM_KEYSTORE_B64: ${{ secrets.SUDAM_KEYSTORE_B64 }}
+          SUDAM_KEYSTORE_PASSWORD: ${{ secrets.SUDAM_KEYSTORE_PASSWORD }}
+          SUDAM_KEY_ALIAS: ${{ secrets.SUDAM_KEY_ALIAS }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../../sudam-v7-${{ github.run_number }}.apk
+          if [ -n "$SUDAM_KEYSTORE_B64" ]; then
+            echo "$SUDAM_KEYSTORE_B64" | base64 -d > $RUNNER_TEMP/sudam.jks
+            export SUDAM_KEYSTORE=$RUNNER_TEMP/sudam.jks
+            cat >> app/build.gradle <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  sudam {
+                      storeFile file(System.getenv('SUDAM_KEYSTORE'))
+                      storePassword System.getenv('SUDAM_KEYSTORE_PASSWORD')
+                      keyAlias System.getenv('SUDAM_KEY_ALIAS')
+                      keyPassword System.getenv('SUDAM_KEYSTORE_PASSWORD')
+                  }
+              }
+              buildTypes { release { signingConfig signingConfigs.sudam; minifyEnabled false } }
+          }
+          GRADLE
+            ./gradlew assembleRelease --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk ../../sudam-v7-${{ github.run_number }}.apk
+            echo "signed with the SUDAM key"
+          else
+            echo "::warning::SUDAM_KEYSTORE_B64 is not set; building a debug APK whose signature changes every build"
+            ./gradlew assembleDebug --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk ../../sudam-v7-${{ github.run_number }}.apk
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: sudam-apk
@@ -87,5 +115,5 @@ jobs:
           tag_name: android-v7.${{ github.run_number }}
           name: 수담 Android v7.${{ github.run_number }}
           prerelease: true
-          body: Debug-signed APK for testing on Android phones and tablets. Allow installs from unknown sources to install it.
+          body: APK for Android phones and tablets. Allow installs from unknown sources to install it. Builds signed with the SUDAM key update each other in place.
           files: sudam-v7-${{ github.run_number }}.apk
