@@ -2,9 +2,11 @@
 import * as THREE from 'three';
 import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, cellIndex, tIndex, walkableT, genMap, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
 import { AU } from './audio.js';
+import { SCENARIOS } from './scenarios.js';
 
 const Q = new URLSearchParams(location.search);
 const AUTOPLAY = Q.has('autoplay');
+const PILOT = { on: false }; // test hook: the computer plays our side too
 const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
 const $ = (id) => document.getElementById(id);
 const show = (id) => $(id).classList.remove('hidden');
@@ -474,8 +476,11 @@ let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
 const objMeshes = [];
 const KERN = []; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const d = Math.hypot(dx, dy); if (d <= 3.2) KERN.push([dx, dy, 1 - d / 3.4]); }
 
-function newGame(mode, keepMap) {
-  if (!keepMap || !MAP) { MAP = genMap(mapSeed); buildWorld(); }
+function newGame(mode, keepMap, opts) {
+  opts = opts || {};
+  const sc = opts.scenario || null;
+  if (sc) { if (!MAP || MAP.seed0 !== sc.seed) { MAP = genMap(sc.seed); MAP.seed0 = sc.seed; buildWorld(); } }
+  else if (!keepMap || !MAP || MAP.seed0 !== mapSeed) { MAP = genMap(mapSeed); MAP.seed0 = mapSeed; buildWorld(); }
   clearGame();
   setTeams(); buildTeamTextures();
   const sides = [0, 1].map((tm) => {
@@ -494,12 +499,21 @@ function newGame(mode, keepMap) {
     ai: [{ t: 0, next: 1.5, cmdT: 12 }, { t: 0, next: 1.0, cmdT: 10 }]
   };
   const keys = Object.keys(STYLES);
-  G.ai.forEach((a, tm) => { const q = Q.get('ai' + tm); a.sty = STYLES[q] || (tm === 1 && mode === 'ai' && !AUTOPLAY ? STYLES[keys[(Math.random() * keys.length) | 0]] : STYLES.balanced); a.styKey = Object.keys(STYLES).find((k) => STYLES[k] === a.sty); });
-  if (mode === 'ai' && !AUTOPLAY) setTimeout(() => toast(`상대는 ${G.ai[1].sty.name}으로 둡니다`), 900);
+  const wantStyle = sc && sc.ai ? sc.ai.style : opts.style;
+  G.ai.forEach((a, tm) => {
+    const q = Q.get('ai' + tm) || (tm === 1 ? wantStyle : null);
+    a.sty = STYLES[q] || (tm === 1 && mode === 'ai' && !AUTOPLAY ? STYLES[keys[(Math.random() * keys.length) | 0]] : STYLES.balanced);
+    a.styKey = keys.find((k) => STYLES[k] === a.sty);
+    a.lvN = clamp(+Q.get('lv' + tm) || (tm === 1 ? (sc && sc.ai ? sc.ai.level : opts.level) : 0) || 3, 1, 5); a.lv = LEVELS[a.lvN];
+  });
+  G.aiOn = mode === 'ai' && (!sc || !!sc.ai);
+  G.scen = sc; G.scState = {};
+  if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); }
+  else if (mode === 'ai' && !AUTOPLAY) setTimeout(() => toast(`상대: ${G.ai[1].lv.name} · ${G.ai[1].sty.name}`), 900);
   setTimeout(() => AU.say('battle-start'), 300);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
-  hide('menu'); hide('over');
+  showScreen(null);
   AU.climax = false; AU.countdown = false;
 }
 function clearGame() {
@@ -645,49 +659,87 @@ const STYLES = {
   builder: { name: '집 위주', line: 1.5, charge: 0.12, chargeMin: 90, cmd: 0.8, dtapMin: 220, guard: 18, invade: 0.15, deep: 0, home: 1, reserve: 12 },
   raider: { name: '공격 위주', line: 0.65, charge: 0.9, chargeMin: 30, cmd: 1.4, dtapMin: 50, guard: 8, invade: 0.3, deep: 0.7, home: 0 }
 };
+// five levels: how fast the computer thinks, how widely it looks, how surely it defends, which tactics it uses
+const LEVELS = [null,
+  // 입문: slow, never double-taps, barely defends
+  { name: '입문', think: [3.0, 5.0], sample: 0.4, react: 0.45, watch: 220, keep: 0, dtap: false, cmd: false, invade: 0, deep: 0, charge: 0.35, guard: 0.7, tactics: false, batch: 0.5 },
+  // 초급: eager to attack but careless at home
+  { name: '초급', think: [1.8, 3.0], sample: 0.5, react: 0.65, watch: 260, keep: 6, dtap: true, cmd: true, invade: 0.8, deep: 0.8, charge: 0.9, guard: 0.85, tactics: false, batch: 0.7 },
+  // 중급 and up: measured attacks, ki kept back for the king, quicker reading
+  { name: '중급', think: [1.0, 1.8], sample: 1, react: 0.9, watch: 320, keep: 14, dtap: true, cmd: true, invade: 0.5, deep: 0.3, charge: 0.7, guard: 1, tactics: false, batch: 1 },
+  { name: '상급', think: [0.5, 1.1], sample: 1.6, react: 1, watch: 350, keep: 18, dtap: true, cmd: true, invade: 0.55, deep: 0.35, charge: 0.75, guard: 1.1, tactics: true, batch: 1, eager: true },
+  { name: '고수', think: [0.3, 0.65], sample: 2.2, react: 1, watch: 380, keep: 20, dtap: true, cmd: true, invade: 0.6, deep: 0.4, charge: 0.8, guard: 1.15, tactics: true, batch: 1, eager: true, adapt: true }
+];
+// a small knot of soldiers that holds a spot and fights whatever comes near (a short closed stroke)
+function placeKnot(tm, x, y, n) { const pts = []; for (let i = 0; i <= 6; i++) { const a = i / 6 * Math.PI * 2; pts.push([x + Math.cos(a) * 14, y + Math.sin(a) * 14]); } return placeLine(tm, pts, n, true); }
 function findSpot(tm, x, y, spread, test) { for (let i = 0; i < 60; i++) { const k = 1 + i / 10, px = x + (Math.random() - 0.5) * spread * k, py = y + (Math.random() - 0.5) * spread * k; if ((test || canPlace)(tm, px, py)) return { x: px, y: py }; } return null; }
 function aiThink(tm, dt) {
   const sd = G.sides[tm], st = G.ai[tm], c = G.cmds[tm];
   st.t += dt; st.cmdT -= dt;
   if (c && c.ai) { c.life -= dt; if (c.life <= 0) endCmd(tm); }
   if (st.t < st.next) return;
-  st.t = 0; st.next = 0.5 + Math.random() * 0.9;
+  const lv = st.lv || LEVELS[3];
+  const did = (k) => { st.acts = st.acts || {}; st.acts[k] = (st.acts[k] || 0) + 1; return true; };
+  st.t = 0; st.next = lv.think[0] + Math.random() * (lv.think[1] - lv.think[0]);
   if (sd.cool > 0) return;
+  const tries = (n) => Math.max(4, Math.round(n * lv.sample));
   const left = CFG.cap - used(tm), canN = Math.min(Math.floor(sd.ki / CFG.kiCost), left, CFG.maxBatch);
   const K = sd.king, foes = [], mine = [];
   for (const s of G.soldiers) (s.team === tm ? mine : foes).push(s);
   // 1. the king comes first
-  const near = foes.filter((s) => dist(s.x, s.y, K.x, K.y) < 280);
+  const near = foes.filter((s) => dist(s.x, s.y, K.x, K.y) < lv.watch);
+  // a careful player keeps some ki back while enemies are on the way to the king
+  const threat = lv.keep && foes.some((s) => s.mode === 'charge' && dist(s.x, s.y, K.x, K.y) < lv.watch * 1.8);
   const guards = mine.filter((s) => s.mode === 'guard').length + G.barracks.filter((b) => b.team === tm && b.mode === 'guard').reduce((a, b) => a + b.queue, 0);
-  if (near.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6) {
+  if (near.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6 && Math.random() < lv.react) {
     const cx = near.reduce((a, s) => a + s.x, 0) / near.length, cy = near.reduce((a, s) => a + s.y, 0) / near.length;
     const p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
-    if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, Math.round(near.length * 1.4 + 6)), true); return; }
+    if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, Math.round(near.length * 1.4 + 6)), true); did('defend'); return; }
   }
   // reading the position: a balanced player behind on points late in the game goes for the king, ahead it holds
   let sty = st.sty;
-  if (sty.adapt && G.timeLeft < 100) {
+  sty = Object.assign({}, sty, { invade: sty.invade * lv.invade, deep: sty.deep * lv.deep, charge: Math.min(0.95, sty.charge * lv.charge), guard: Math.round(sty.guard * lv.guard), cmd: lv.cmd ? sty.cmd : 99 });
+  if ((sty.adapt || lv.adapt) && G.timeLeft < 100) {
     const lead = G.score[tm] - G.score[1 - tm];
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
     else if (lead > 40) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 });
   }
-  const spare = Math.min(Math.floor(Math.max(0, sd.ki - (sty.reserve || 0)) / CFG.kiCost), left, CFG.maxBatch);
-  if (guards < sty.guard && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, 14, true); return; } }
+  const spare = Math.min(Math.floor(Math.max(0, sd.ki - Math.max(sty.reserve || 0, threat ? lv.keep : 0)) / CFG.kiCost), left, CFG.maxBatch);
+  // stronger players never sit on a full purse of ki
+  const flush = lv.eager && sd.ki > CFG.kiMax * 0.8;
+  if (guards < sty.guard && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, 14, true); did('guard'); return; } }
+  // tactics (상급 and up): rescue our own group in atari, or finish closing the net on an enemy group
+  if (lv.tactics && spare >= 8) {
+    const mineAt = G.ataris.find((a) => a.team === tm);
+    if (mineAt) {
+      let best = null, bn = 0;
+      for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2, x = mineAt.x + Math.cos(a) * (mineAt.r + 55), y = mineAt.y + Math.sin(a) * (mineAt.r + 55); if (!canPlace(tm, x, y)) continue; let n = 0; for (const f of foes) if ((f.x - x) ** 2 + (f.y - y) ** 2 < 80 * 80) n++; if (n > bn) { bn = n; best = { x, y }; } }
+      if (best && placeKnot(tm, best.x, best.y, Math.min(spare, 16)) && did('rescue')) return;
+    }
+    const prey = (G.groups || []).filter((g) => g.team !== tm && g.n >= 4 && g.n <= 60 && bits(g.blocked) >= 5 && bits(g.blocked) < 8).sort((a, b) => b.n - a.n)[0];
+    if (prey) {
+      for (let k = 0; k < 8; k++) {
+        if (prey.blocked & (1 << k)) continue;
+        const a = -Math.PI + (k + 0.5) * Math.PI / 4, x = prey.x + Math.cos(a) * (prey.r + 60), y = prey.y + Math.sin(a) * (prey.r + 60);
+        if (canPlace(tm, x, y) && placeKnot(tm, x, y, Math.min(spare, 12)) && did('prey')) return;
+      }
+    }
+  }
   // 2. push soldiers on the near bank across to claim ground on the far side
   // at full strength, send the most advanced soldiers at the king
   st.chargeT = (st.chargeT === undefined ? 20 : st.chargeT) - (G.time - (st.lt || G.time)); st.lt = G.time;
-  if (!c && st.chargeT <= 0 && (left < 30 || sd.ki > CFG.kiMax * 0.7 || sty.charge > 0.9) && mine.length > sty.dtapMin) {
+  if (!c && lv.dtap && st.chargeT <= 0 && (left < 30 || sd.ki > CFG.kiMax * 0.7 || sty.charge > 0.9) && mine.length > sty.dtapMin) {
     st.chargeT = 10 + Math.random() * 8;
     let best = null, bn = 0;
     for (const s of mine) { if (s.mode === 'guard' || sideOf(s.x, s.y) === tm || Math.random() < 0.7) continue; let n = 0; for (const o of mine) if (o.mode !== 'guard' && o.mode !== 'charge' && dist(o.x, o.y, s.x, s.y) < CFG.cmdR) n++; if (n > bn) { bn = n; best = s; } }
-    if (best && bn >= 15 && chargeOrder(tm, best.x, best.y)) return;
+    if (best && bn >= 15 && chargeOrder(tm, best.x, best.y) && did('dtap')) return;
   }
   if (!c && st.cmdT <= 0 && mine.length > 40) {
     // pick a spot on the far side that many of our soldiers can reach and few enemies hold; late in the game, lean toward the enemy king
     const full = left < 20 || sd.ki > CFG.kiMax * 0.8;
     st.cmdT = (full ? 3 + Math.random() * 3 : 6 + Math.random() * 5) * sty.cmd;
     const ek = G.sides[1 - tm].king; let best = null, bs = -1e9;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < tries(24); i++) {
       const by = 60 + Math.random() * (H - 120), rx = riverX(MAP, by), tx = tm ? rx - 60 - Math.random() * (rx - 120) : rx + 60 + Math.random() * (W - rx - 120);
       if (!walkable(tx, by) || sideOf(tx, by) === tm) continue;
       let ready = 0, foe = 0; for (const s of mine) if (s.mode !== 'guard' && dist(s.x, s.y, tx, by) < CFG.cmdR) ready++; for (const s of foes) if (dist(s.x, s.y, tx, by) < 120) foe++;
@@ -695,12 +747,12 @@ function aiThink(tm, dt) {
       const sc = ready - foe * 1.6 - (full ? dist(tx, by, ek.x, ek.y) * 0.08 : 0) - G.infl[tm][tIndex(tx, by)] * 6 + Math.random() * 6;
       if (sc > bs) { bs = sc; best = { x: tx, y: by }; }
     }
-    if (best) { beginCmd(tm, best.x, best.y, true); return; }
+    if (best) { beginCmd(tm, best.x, best.y, true); did('cmd'); return; }
   }
   // 3. invade: drop a small ring of soldiers into empty ground inside the opponent's framework
   if (spare >= 12 && mine.length > 30 && Math.random() < sty.invade) {
     let best = null, bs = -1e9;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < tries(30); i++) {
       const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), x = tm ? 90 + Math.random() * (rx - 150) : rx + 60 + Math.random() * (W - rx - 150);
       if (!canPlace(tm, x, y)) continue;
       const tx = (x / TC) | 0, ty = (y / TC) | 0; let foeLand = 0;
@@ -710,29 +762,29 @@ function aiThink(tm, dt) {
     }
     if (best && bs > 8) {
       const ring = []; for (let i = 0; i <= 10; i++) { const a = i / 10 * Math.PI * 1.6, x = best.x + Math.cos(a) * 45, y = best.y + Math.sin(a) * 45; if (lineOK(tm, x, y)) ring.push([x, y]); }
-      if (ring.length >= 5 && placeLine(tm, ring, Math.min(spare, 14 + ((Math.random() * 8) | 0)), true)) return;
+      if (ring.length >= 5 && placeLine(tm, ring, Math.min(spare, Math.round((14 + ((Math.random() * 8) | 0)) * lv.batch)), true) && did('invade')) return;
     }
   }
   // 4. lines that wall off ground, leaning on the river and the rim like stones on the edge of the board
-  const lineChance = Math.min(0.95, (mine.length < 90 ? 0.75 : 0.4) * sty.line);
-  if (spare >= 10 && Math.random() < lineChance) { const L = aiLine(tm); if (L) { placeLine(tm, L, Math.min(spare, 12 + ((Math.random() * 12) | 0)), true); return; } }
+  const lineChance = flush ? 0.95 : Math.min(0.95, (mine.length < 90 ? 0.75 : 0.4) * sty.line);
+  if (spare >= 10 && Math.random() < lineChance) { const L = aiLine(tm, tries(36)); if (L) { placeLine(tm, L, Math.min(spare, Math.round((12 + ((Math.random() * 12) | 0)) * lv.batch)), true); did('line'); return; } }
   // 5. a charge at the king: stamped deep on the far bank, or from the crossing with the fewest defenders
   if (mine.length >= sty.chargeMin && spare >= 16 && Math.random() < sty.charge) {
     const ek = G.sides[1 - tm].king;
     if (Math.random() < sty.deep) {
       let p = null, pd = 1e9;
       for (let i = 0; i < 40; i++) { const a = Math.random() * 6.28, r = 240 + Math.random() * 220, x = ek.x + Math.cos(a) * r, y = ek.y + Math.sin(a) * r; if (canPlace(tm, x, y) && G.infl[1 - tm][tIndex(x, y)] < 0.3) { const d = dist(x, y, ek.x, ek.y); if (d < pd) { pd = d; p = { x, y }; } } }
-      if (p && placePoint(tm, p.x, p.y, Math.min(Math.floor(spare / 1.5), 18 + ((Math.random() * 14) | 0)), true)) return;
+      if (p && placePoint(tm, p.x, p.y, Math.min(Math.floor(spare / 1.5), 18 + ((Math.random() * 14) | 0)), true) && did('deep')) return;
     }
     let best = null, bs = 1e9;
     for (const by of MAP.bridges.concat([MAP.ford])) { const sc = foes.filter((s) => dist(s.x, s.y, riverX(MAP, by), by) < 280).length + Math.random() * 4; if (sc < bs) { bs = sc; best = by; } }
     const p = findSpot(tm, riverX(MAP, best) + (tm ? 1 : -1) * (90 + Math.random() * 120), best + (Math.random() - 0.5) * 140, 100);
-    if (p) placePoint(tm, p.x, p.y, Math.min(spare, 16 + ((Math.random() * 16) | 0)), true);
+    if (p && placePoint(tm, p.x, p.y, Math.min(spare, 16 + ((Math.random() * 16) | 0)), true)) did('charge');
   }
 }
-function aiLine(tm) {
+function aiLine(tm, n) {
   const ek = G.sides[1 - tm].king, K = G.sides[tm].king, home = G.ai[tm].sty.home || 0; let best = null, bs = -1e9;
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < (n || 36); i++) {
     const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), x = tm ? rx + 90 + Math.random() * (W - rx - 180) : 90 + Math.random() * (rx - 180);
     if (!canPlace(tm, x, y)) continue;
     const ti = tIndex(x, y);
@@ -875,21 +927,27 @@ function checkGroups() {
   for (const s of G.soldiers) forNear(s.x, s.y, 22, (o) => { if (o !== s && o.team === s.team && (o.x - s.x) ** 2 + (o.y - s.y) ** 2 < 22 * 22) { const a = find(s), b = find(o); if (a !== b) parent.set(a, b); } });
   const groups = new Map();
   for (const s of G.soldiers) { const r = find(s); (groups.get(r) || groups.set(r, []).get(r)).push(s); }
-  G.ataris = [];
+  G.ataris = []; G.groups = [];
   const caught = [];
   for (const gp of groups.values()) {
     const tm = gp[0].team;
     if (gp.length > CFG.groupMax) { for (const s of gp) s.atari = 0; continue; }
     let cx = 0, cy = 0; for (const s of gp) { cx += s.x; cy += s.y; } cx /= gp.length; cy /= gp.length;
     let r = 0; for (const s of gp) r = Math.max(r, dist(s.x, s.y, cx, cy));
-    // eye space: a group that holds enough of its own territory around it is alive, as in Go
+    // eye space: a group that holds enough empty territory of its own around it is alive, as in Go
     let eye = 0; const R = r + 30, t0x = Math.floor((cx - R) / TC), t1x = Math.floor((cx + R) / TC), t0y = Math.floor((cy - R) / TC), t1y = Math.floor((cy + R) / TC);
-    for (let ty = Math.max(0, t0y); ty <= Math.min(TH - 1, t1y); ty++) for (let tx = Math.max(0, t0x); tx <= Math.min(TW - 1, t1x); tx++) if (G.settled[ty * TW + tx] === tm && (tx * TC + TC / 2 - cx) ** 2 + (ty * TC + TC / 2 - cy) ** 2 < R * R) eye++;
+    for (let ty = Math.max(0, t0y); ty <= Math.min(TH - 1, t1y); ty++) for (let tx = Math.max(0, t0x); tx <= Math.min(TW - 1, t1x); tx++) if (G.settled[ty * TW + tx] === tm && (tx * TC + TC / 2 - cx) ** 2 + (ty * TC + TC / 2 - cy) ** 2 < R * R) {
+      // as in Go, the ground the stones stand on is not an eye: only empty land of our own counts
+      const px = tx * TC + TC / 2, py = ty * TC + TC / 2; let occ = false;
+      forNear(px, py, 24, (o) => { if (!occ && o.team === tm && (o.x - px) ** 2 + (o.y - py) ** 2 < 24 * 24) occ = true; });
+      if (!occ) eye++;
+    }
     if (eye >= CFG.eyeCells) { for (const s of gp) s.atari = 0; continue; }
     let enemy = 0;
     forNear(cx, cy, r + 70, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d < r * 0.5 || d > r + 70) return; enemy |= 1 << ((((Math.atan2(o.y - cy, o.x - cx) + Math.PI) / (Math.PI / 4)) | 0) % 8); });
     let blocked = enemy;
     for (let k = 0; k < 8; k++) { if (blocked & (1 << k)) continue; const a = -Math.PI + (k + 0.5) * Math.PI / 4, px = cx + Math.cos(a) * (r + 30), py = cy + Math.sin(a) * (r + 30); if (!walkable(px, py)) blocked |= 1 << k; }
+    G.groups.push({ team: tm, x: cx, y: cy, r, n: gp.length, blocked });
     const prev = gp.reduce((m, s) => Math.max(m, s.atari), 0);
     if (bits(blocked) === 8 && bits(enemy) >= 5) {
       const a = prev + 0.5; for (const s of gp) s.atari = a;
@@ -934,8 +992,9 @@ function update(dt) {
     sd.cool = Math.max(0, sd.cool - dt);
     sd.ki = Math.min(CFG.kiMax, sd.ki + (CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3) * dt);
   }
-  if (G.mode === 'ai') aiThink(1, dt);
-  if (AUTOPLAY) aiThink(0, dt);
+  if (G.mode === 'ai' && G.aiOn) aiThink(1, dt);
+  if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { endScenario(r); return; } }
+  if (AUTOPLAY || PILOT.on) aiThink(0, dt);
 
   rebuildHash();
   G.fieldT -= dt; if (G.fieldT <= 0) { G.fieldT = 0.2; if (G.fieldJob % 2 === 0) rebuildDensity(); refreshField(G.fieldJob % 2); G.fieldJob++; }
@@ -944,10 +1003,11 @@ function update(dt) {
   G.groupT -= dt; if (G.groupT <= 0) { G.groupT = 0.5; checkGroups(); rebuildHash(); }
 
   // finger command: soldiers within reach of the finger gather there; far ones carry on
+  // (the computer only gathers soldiers already across the river, so its home walls stay put)
   for (const tm of [0, 1]) {
     const c = G.cmds[tm]; if (!c) continue;
     c.recruitT -= dt; if (c.recruitT > 0) continue; c.recruitT = 0.2;
-    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && s.mode === 'charge') && dist(s.x, s.y, c.x, c.y) < CFG.cmdR) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
+    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && (s.mode === 'charge' || sideOf(s.x, s.y) === tm)) && dist(s.x, s.y, c.x, c.y) < CFG.cmdR) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
   }
 
   // kings: move to the safest nearby spot, never through enemy soldiers
@@ -1027,6 +1087,8 @@ function update(dt) {
       if (s.mode === 'guard') {
         if (nearE && dist(nearE.x, nearE.y, myKing.x, myKing.y) < 240) to(nearE.x, nearE.y);
         else { const d = dist(s.x, s.y, myKing.x, myKing.y); if (d > 70) to(myKing.x, myKing.y); else if (d < 30) { mx = (s.x - myKing.x) / (d || 1) * 0.5; my = (s.y - myKing.y) / (d || 1) * 0.5; } else { mx = -(s.y - myKing.y) / d * 0.25; my = (s.x - myKing.x) / d * 0.25; } }
+      } else if (s.mode === 'wall') {
+        if (dist(s.x, s.y, s.ax, s.ay) > 4) to(s.ax, s.ay, 30);
       } else if (s.mode === 'hold') {
         if (nearE && dist(nearE.x, nearE.y, s.ax, s.ay) < 65) to(nearE.x, nearE.y);
         else if (dist(s.x, s.y, s.ax, s.ay) > 5) to(s.ax, s.ay, 30); else { mx = Math.cos(G.time * 0.7 + s.ph) * 0.12; my = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
@@ -1096,10 +1158,11 @@ function update(dt) {
   if (G.timeLeft <= 0 && !G.over) {
     // removing dead stones, as at the end of a Go game: soldiers left inside the opponent's territory are their prisoners
     G.dead = [0, 0];
-    for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { G.dead[1 - s.team]++; G.prisoners[1 - s.team]++; splash(s.x, s.y, INK, 3, 2, 0.8); }
-    G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
+    if (!G.scen || G.scen.dead) for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { G.dead[1 - s.team]++; G.prisoners[1 - s.team]++; splash(s.x, s.y, INK, 3, 2, 0.8); }
+    if (!G.scen || G.scen.dead) G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
     G.score = [G.terr[0] + G.prisoners[0], G.terr[1] + G.prisoners[1]];
-    endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
+    if (G.scen) endScenario(G.scen.timeout(scenarioAPI()));
+    else endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
   }
   updateHud();
 }
@@ -1111,6 +1174,7 @@ function flowDirTo(s, tx, ty) {
 }
 
 function endGame(winner, how) {
+  if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
   G.over = { winner, how };
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
@@ -1120,12 +1184,52 @@ function endGame(winner, how) {
   if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
   const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === 0;
-  $('overTitle').className = won0 === null ? 'brush' : 'hz';
-  $('overTitle').textContent = won0 === null ? '무승부' : won0 ? '勝' : '敗';
-  $('overKo').textContent = won0 === null ? '' : G.mode === '2p' ? `${who} 승리` : won0 ? '승리' : '패배';
-  const tally = (tm) => `${G.score[tm]}` + (G.prisoners[tm] ? ` (집 ${G.terr[tm]}, 포로 ${G.prisoners[tm]}${G.dead && G.dead[tm] ? `, 그중 사석 ${G.dead[tm]}` : ''})` : '');
-  $('overSub').textContent = how === 'king' ? `${who}이 ${loser} 왕의 기력을 모두 꺾었습니다` : `${TEAMS[0].name} ${tally(0)} 대 ${TEAMS[1].name} ${tally(1)}`;
-  setTimeout(() => show('over'), 1600);
+  let note = '';
+  if (G.mode === 'ai' && !AUTOPLAY && PREF.auto && winner >= 0) {
+    const before = PREF.level; PREF.level = clamp(PREF.level + (winner === 0 ? 1 : -1), 1, 5); savePref();
+    note = PREF.level > before ? `다음 상대는 한 단계 올라 ${LEVELS[PREF.level].name}입니다` : PREF.level < before ? `다음 상대는 한 단계 내려 ${LEVELS[PREF.level].name}입니다` : `다음 상대도 ${LEVELS[PREF.level].name}입니다`;
+  }
+  fillResult({
+    big: won0 === null ? '和' : won0 ? '勝' : '敗', small: won0 === null ? '두 나라의 점수가 같습니다' : G.mode === '2p' ? `${who} 승리` : won0 ? '승리' : '패배',
+    reason: how === 'king' ? `${who}이 ${loser} 왕의 기력을 모두 꺾었습니다` : '3분이 지나 집과 포로를 셉니다', table: true, note, next: null
+  });
+  setTimeout(() => showScreen('over'), 1600);
+}
+function endScenario(result, how) {
+  if (G.over) return;
+  G.over = { winner: result === 'win' ? 0 : 1, how: how || 'scenario', result };
+  for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
+  G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
+  AU.countdown = false; AU.climax = false;
+  const win = result === 'win', sc = G.scen, A = scenarioAPI(), stars = win ? sc.stars(A) : 0;
+  AU.sting(win); setTimeout(() => AU.say(win ? 'victory' : 'defeat'), 700);
+  const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
+  const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
+  fillResult({ big: win ? '勝' : '敗', small: win ? `${sc.title} 성공` : `${sc.title} 실패`, reason: `목표: ${sc.goal}`, stars: win ? stars : null, starRule: sc.starRule, table: sc.id === 'comeback' || sc.id === 'master', next });
+  setTimeout(() => showScreen('over'), 1400);
+}
+
+// ===================================================================== scenario helpers
+function snap(x, y) {
+  for (let r = 0; r <= 240; r += 8) for (let k = 0; k < (r ? 12 : 1); k++) {
+    const a = k / 12 * Math.PI * 2, px = clamp(x + Math.cos(a) * r, 40, W - 40), py = clamp(y + Math.sin(a) * r, 40, H - 40), t = gridT(px, py);
+    if (walkable(px, py) && t !== T.FORD && t !== T.BRIDGE && Math.abs(px - riverX(MAP, py)) > CFG.riverHalf + 10) return { x: px, y: py };
+  }
+  return { x, y };
+}
+function addSoldier(team, x, y, mode, tag) {
+  const p = snap(x, y);
+  G.soldiers.push({ team, x: p.x, y: p.y, vx: 0, vy: 0, mode, ax: p.x, ay: p.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: team ? -1.57 : 1.57, atari: 0, tag });
+}
+function scenarioAPI() {
+  return {
+    get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
+    spot: (fx, fy) => snap(fx * W, fy * H),
+    group(team, x, y, n, mode, tag) { for (let i = 0; i < n; i++) { const rr = 9 * Math.sqrt(i), a = i * 2.39996; addSoldier(team, x + Math.cos(a) * rr, y + Math.sin(a) * rr, mode || 'hold', tag); } },
+    ring(team, cx, cy, r, a0, a1, n, mode, tag) { for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * (n > 1 ? i / (n - 1) : 0); addSoldier(team, cx + Math.cos(a) * r, cy + Math.sin(a) * r, mode || 'wall', tag); } },
+    settle() { rebuildHash(); computeTerritory(); for (let c = 0; c < TN; c++) { const L = G.live[c]; if (L === 0 || L === 1) { G.settled[c] = L; G.str[c] = 4; } } },
+    tagged: (tag) => { let n = 0; for (const s of G.soldiers) if (s.tag === tag) n++; return n; }
+  };
 }
 
 // ===================================================================== drawing
@@ -1293,7 +1397,59 @@ function updateHud() {
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
     $('meta' + sx).textContent = `병사 ${used(tm)}/${CFG.cap}` + (G.prisoners[tm] ? ` · 포로 ${G.prisoners[tm]}` : '') + (sd.flagsN ? ` · 깃발 ${sd.flagsN}` : '');
   }
-  const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; $('timer').classList.toggle('hot', s <= 30);
+  const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = fmtTime(s); $('timer').classList.toggle('hot', s <= 30);
+  const gl = $('goal');
+  if (G.scen) { gl.style.display = 'block'; gl.innerHTML = `<b>목표</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
+}
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// ===================================================================== saved preferences
+const loadJSON = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
+const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* storage unavailable */ } };
+const PREF = Object.assign({ level: 2, auto: true, style: 'random' }, loadJSON('sudam.pref') || {});
+const SCEN = loadJSON('sudam.scen') || {};
+function savePref() { saveJSON('sudam.pref', PREF); }
+function saveScen() { saveJSON('sudam.scen', SCEN); }
+const LEVEL_HINT = [null, '천천히 두고 빈틈이 많습니다', '기본기를 갖춘 상대입니다', '침입과 돌격을 섞어 둡니다', '갇힌 무리를 구하고 반쯤 갇힌 무리를 노립니다', '형세를 읽고 빈틈을 찌릅니다'];
+const STYLE_OPTS = [['random', '무작위'], ['balanced', '균형형'], ['builder', '집 위주'], ['raider', '공격 위주']];
+
+// ===================================================================== screens
+const SCREENS = ['title', 'setup', 'scen', 'brief', 'rules', 'pause', 'over'];
+const back = {};
+let curScreen = null, lastStart = null, nextScen = null;
+function showScreen(id) {
+  for (const k of SCREENS) $(k).classList.add('hidden');
+  if (id) $(id).classList.remove('hidden');
+  curScreen = id;
+  document.body.classList.toggle('ingame', !!G && (id === null || id === 'pause' || id === 'over' || (id === 'rules' && back.rules === 'pause')));
+  if (id === 'title') refreshTitle();
+}
+function go(id) { back[id] = curScreen; showScreen(id); }
+const uiOpen = () => curScreen !== null;
+document.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => { const id = b.closest('.screen').id; showScreen(back[id] === undefined ? 'title' : back[id]); }; });
+function refreshTitle() {
+  $('mPlaySub').textContent = `난이도 ${PREF.auto ? '자동 · ' : ''}${LEVELS[PREF.level].name}`;
+  let st = 0; for (const sc of SCENARIOS) st += SCEN[sc.id] || 0;
+  $('mScenSub').textContent = `★ ${st} / ${SCENARIOS.length * 3}`;
+}
+
+// title
+$('mPlay').onclick = () => openSetup('ai');
+$('m2P').onclick = () => openSetup('2p');
+$('mScen').onclick = () => { renderScen(); go('scen'); };
+$('mRules').onclick = () => openRules(0);
+
+// match setup
+let setupMode = 'ai';
+function openSetup(mode) {
+  setupMode = mode;
+  $('setupEye').textContent = mode === 'ai' ? '대국 준비' : '둘이서 대국 준비';
+  $('setupTitle').textContent = mode === 'ai' ? '컴퓨터와 대국' : '한 기기로 마주 앉아';
+  $('pickALabel').textContent = mode === 'ai' ? '나' : '왼쪽';
+  $('pickBLabel').textContent = mode === 'ai' ? '상대' : '오른쪽';
+  $('rowLevel').style.display = $('rowStyle').style.display = mode === 'ai' ? '' : 'none';
+  buildPicker(); buildSegs(); $('mapHint').textContent = `지도 ${mapSeed}`;
+  go('setup');
 }
 function buildPicker() {
   for (const [who, el] of [[0, $('pickA')], [1, $('pickB')]]) {
@@ -1309,6 +1465,100 @@ function buildPicker() {
   $('pickAName').textContent = PIGMENTS[pick[0]].name; $('pickAName').style.color = PIGMENTS[pick[0]].hex;
   $('pickBName').textContent = PIGMENTS[pick[1]].name; $('pickBName').style.color = PIGMENTS[pick[1]].hex;
 }
+function segButtons(el, opts, isOn, choose) {
+  el.innerHTML = '';
+  for (const [v, label] of opts) { const b = document.createElement('button'); b.textContent = label; if (isOn(v)) b.classList.add('on'); b.onclick = () => { choose(v); buildSegs(); }; el.appendChild(b); }
+}
+function buildSegs() {
+  segButtons($('segLevel'), [['auto', '자동']].concat([1, 2, 3, 4, 5].map((n) => [n, LEVELS[n].name])), (v) => v === 'auto' ? PREF.auto : !PREF.auto && PREF.level === v, (v) => { if (v === 'auto') PREF.auto = true; else { PREF.auto = false; PREF.level = v; } savePref(); });
+  $('levelHint').textContent = PREF.auto ? `지금은 ${LEVELS[PREF.level].name}입니다. 이기면 한 단계 오르고, 지면 한 단계 내려갑니다.` : LEVEL_HINT[PREF.level];
+  segButtons($('segStyle'), STYLE_OPTS, (v) => PREF.style === v, (v) => { PREF.style = v; savePref(); });
+}
+$('btnNewMap').onclick = () => { mapSeed = (mapSeed * 31 + 7) & 0xffff || 1; clearGame(); MAP = genMap(mapSeed); MAP.seed0 = mapSeed; buildWorld(); $('mapHint').textContent = `지도 ${mapSeed}`; };
+$('btnStart').onclick = () => startMatch(setupMode);
+function startMatch(mode) {
+  AU.init(); AU.startMusic();
+  const opts = mode === 'ai' ? { level: PREF.level, style: PREF.style === 'random' ? null : PREF.style } : {};
+  lastStart = { mode, opts };
+  newGame(mode, true, opts);
+}
+
+// scenarios
+let curScen = 0;
+function renderScen() {
+  const box = $('scenCards'); box.innerHTML = ''; let total = 0;
+  SCENARIOS.forEach((sc, i) => {
+    const st = SCEN[sc.id] || 0; total += st;
+    const locked = i > 0 && !(SCEN[SCENARIOS[i - 1].id] > 0);
+    const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '');
+    b.innerHTML = `<span class="tg">${sc.tag}</span><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="nm">${sc.title}</span><span class="gl">${locked ? '앞 시나리오를 풀면 열립니다' : sc.goal}</span><span class="st">${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span>`;
+    if (locked) b.disabled = true; else b.onclick = () => openBrief(i);
+    box.appendChild(b);
+  });
+  $('scenStars').textContent = `★ ${total} / ${SCENARIOS.length * 3}`;
+}
+function openBrief(i) {
+  const sc = SCENARIOS[i]; curScen = i;
+  $('bNo').textContent = `시나리오 ${i + 1} · ${sc.tag}`; $('bTitle').textContent = sc.title; $('bText').textContent = sc.brief;
+  $('bGoal').textContent = `목표 · ${sc.goal}`; $('bTime').textContent = `제한 시간 ${fmtTime(sc.time)}`; $('bStarRule').textContent = sc.starRule;
+  go('brief');
+}
+$('bStart').onclick = () => startScenario(curScen);
+function startScenario(i) { AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts); }
+
+// rulebook: pages, dots, swipe and arrow keys
+const pageEls = [...document.querySelectorAll('#pages .page')];
+let page = 0;
+pageEls.forEach((_, i) => { const d = document.createElement('button'); d.setAttribute('aria-label', `${i + 1}쪽`); d.onclick = () => setPage(i); $('dots').appendChild(d); });
+function setPage(n) {
+  page = clamp(n, 0, pageEls.length - 1);
+  pageEls.forEach((p, i) => p.classList.toggle('on', i === page));
+  [...$('dots').children].forEach((d, i) => d.classList.toggle('on', i === page));
+  $('pageNo').textContent = `${page + 1} / ${pageEls.length}`;
+  $('pgPrev').disabled = page === 0; $('pgNext').textContent = page === pageEls.length - 1 ? '덮기' : '다음 ›';
+}
+function openRules(n) { setPage(n || 0); go('rules'); }
+$('pgPrev').onclick = () => setPage(page - 1);
+$('pgNext').onclick = () => { if (page === pageEls.length - 1) showScreen(back.rules === undefined ? 'title' : back.rules); else setPage(page + 1); };
+let swipeX = null;
+$('pages').addEventListener('pointerdown', (e) => { swipeX = e.clientX; });
+$('pages').addEventListener('pointerup', (e) => { if (swipeX === null) return; const d = e.clientX - swipeX; swipeX = null; if (Math.abs(d) > 40) setPage(page + (d < 0 ? 1 : -1)); });
+window.addEventListener('keydown', (e) => {
+  if (curScreen === 'rules') { if (e.key === 'ArrowRight') setPage(page + 1); if (e.key === 'ArrowLeft') setPage(page - 1); }
+  if (e.key === 'Escape') { if (curScreen === null && G && !G.over) go('pause'); else if (curScreen && curScreen !== 'title' && curScreen !== 'over') showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); }
+});
+
+// in game
+$('btnPause').onclick = () => { if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); go('pause'); } };
+$('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? '소리 끄기' : '소리 켜기'); };
+$('pResume').onclick = () => showScreen(null);
+$('pRules').onclick = () => openRules(0);
+$('pRestart').onclick = () => restart();
+$('pQuit').onclick = () => { clearGame(); showScreen('title'); };
+function restart() { if (!lastStart) return; if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario)); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
+
+// result
+function fillResult(o) {
+  $('rBig').className = o.big === '和' ? 'brush' : 'hz'; $('rBig').textContent = o.big === '和' ? '무승부' : o.big;
+  $('rSmall').textContent = o.small; $('rReason').textContent = o.reason;
+  $('rStars').textContent = o.stars == null ? '' : '★'.repeat(o.stars) + '☆'.repeat(3 - o.stars);
+  $('rStarRule').textContent = o.stars == null ? '' : o.starRule;
+  const t = $('rTable');
+  if (o.table) {
+    const d = (tm) => G.dead && G.dead[tm] ? ` <small>(사석 ${G.dead[tm]})</small>` : '';
+    t.innerHTML = `<tr><th></th><th style="color:${TEAMS[0].css}">${TEAMS[0].name}</th><th style="color:${TEAMS[1].css}">${TEAMS[1].name}</th></tr>`
+      + `<tr><td>집</td><td class="n">${G.terr[0]}</td><td class="n">${G.terr[1]}</td></tr>`
+      + `<tr><td>포로</td><td class="n">${G.prisoners[0]}${d(0)}</td><td class="n">${G.prisoners[1]}${d(1)}</td></tr>`
+      + `<tr class="sum"><td>점수</td><td class="n">${G.score[0]}</td><td class="n">${G.score[1]}</td></tr>`;
+    t.style.display = '';
+  } else t.style.display = 'none';
+  $('rNote').textContent = o.note || '';
+  nextScen = o.next; $('rNext').style.display = o.next ? '' : 'none';
+  $('rAgain').className = o.next ? 'btn ghost' : 'btn';
+}
+$('rAgain').onclick = () => restart();
+$('rNext').onclick = () => { if (nextScen) startScenario(SCENARIOS.indexOf(nextScen)); };
+$('rQuit').onclick = () => { clearGame(); showScreen('title'); };
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(e) {
   if (!world) return null;
@@ -1320,7 +1570,7 @@ const cmdPointer = new Map();
 let lastFarTap = { t: 0, x: 0, y: 0 };
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
-  if (!G || G.over || !$('menu').classList.contains('hidden')) return;
+  if (!G || G.over || uiOpen()) return;
   AU.init(); AU.startMusic();
   const p = pickGround(e); if (!p) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
@@ -1343,13 +1593,7 @@ canvas.addEventListener('pointermove', (e) => {
 const release = (e) => { if (!G) return; endHold(e.pointerId); if (cmdPointer.has(e.pointerId)) { endCmd(cmdPointer.get(e.pointerId)); cmdPointer.delete(e.pointerId); } };
 canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-$('btnAI').onclick = () => { AU.init(); AU.startMusic(); newGame('ai', true); };
-$('btn2P').onclick = () => { AU.init(); AU.startMusic(); newGame('2p', true); };
-$('btnNewMap').onclick = () => { mapSeed = (mapSeed * 31 + 7) & 0xffffff; clearGame(); MAP = genMap(mapSeed); buildWorld(); };
-$('btnAgain').onclick = () => newGame(G ? G.mode : 'ai', true);
-$('btnOverMenu').onclick = () => { hide('over'); buildPicker(); show('menu'); };
-$('btnMenu').onclick = () => { if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); } buildPicker(); show('menu'); };
-$('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); $('btnSound').textContent = AU.on ? '소리 켜짐' : '소리 꺼짐'; };
+
 
 // ===================================================================== HERSOFT ident (same as GlobeRun)
 function identChime() {
@@ -1377,14 +1621,14 @@ async function boot() {
   paperGrain();
   try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('76px "Sudam Hanja"', '氣王勝敗'), document.fonts.load('bold 70px "Gowun Batang"', '진')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
   TREES = treeAtlas(); FAR = farRangeTex(); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
-  buildTeamTextures(); buildPicker();
+  buildTeamTextures();
   window.addEventListener('resize', fitCamera);
   MAP = genMap(mapSeed); buildWorld(); fitCamera(); uploadTerritory();
   let last = performance.now();
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a0 = performance.now();
-    if (G && $('menu').classList.contains('hidden')) for (let k = 0; k < SPEEDUP; k++) update(dt);
+    if (G && !uiOpen()) for (let k = 0; k < SPEEDUP; k++) update(dt);
     const a1 = performance.now();
     drawFrame(dt);
     const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
@@ -1394,7 +1638,7 @@ async function boot() {
   };
   requestAnimationFrame(frame);
   window.__rtsBooted = true;
-  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); show('menu'); });
+  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); });
 }
 boot();
-window.__rts = { get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
