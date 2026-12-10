@@ -2045,19 +2045,25 @@ function showMapLine() {
   $('mapName').textContent = e ? mapName(e) : mapForce ? t('map.' + mapForce.id) : mapChoice ? mapChoice.name || '' : t('mapn.' + (mapSeed % 8));
   if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (mapForce || mapChoice) drawMini($('mapMini'), mapForce || mapChoice); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
 }
+// picking a map: a tap selects a card and shows what the map is like; the choice is made with the button
 function openMaps() {
-  $('mapsEye').textContent = t('map.eye'); $('mapsTitle').textContent = t('map.title');
+  $('mapsEye').textContent = t('map.eye'); $('mapsTitle').textContent = t('map.title'); $('mapUse').textContent = t('map.use');
   const box = $('mapCards'); box.innerHTML = '';
-  const about = (e) => { $('mapAbout').textContent = `${mapName(e)} · ${e.about[getLang()] || e.about.ko}`; };
+  let sel = MAPS.find((x) => mapChoice && x.id === mapChoice.id) || MAPS[0];
+  const pick = (e) => { sel = e; for (const c of box.children) c.classList.toggle('on', c.dataset.id === e.id); $('mapAbout').textContent = `${mapName(e)} · ${e.about[getLang()] || e.about.ko}`; };
   for (const e of MAPS) {
-    const b = document.createElement('button'); b.className = 'mcard' + (mapChoice && mapChoice.id === e.id ? ' on' : '');
+    const b = document.createElement('button'); b.className = 'mcard'; b.dataset.id = e.id;
     const cv = document.createElement('canvas'); drawMini(cv, MAPSPEC[e.id]);
     const nm = document.createElement('span'); nm.className = 'brush'; nm.textContent = mapName(e);
-    b.append(cv, nm); b.onmouseenter = () => about(e); b.onfocus = () => about(e);
-    b.onclick = () => { mapChoice = MAPSPEC[e.id]; mapChoice.id = e.id; try { localStorage.setItem('sudam.map', e.id); } catch (_) { /* ignore */ } rerollMap(); clearGame(); MAP = makeMap(); buildWorld(); showMapLine(); showScreen('setup'); };
+    b.append(cv, nm); b.onclick = () => pick(e); b.ondblclick = () => { pick(e); $('mapUse').click(); };
     box.appendChild(b);
   }
-  const cur = MAPS.find((x) => mapChoice && x.id === mapChoice.id) || MAPS[0]; if (cur) about(cur);
+  $('mapUse').onclick = () => {
+    if (!sel) return;
+    if (!(mapChoice && mapChoice.id === sel.id)) { mapChoice = MAPSPEC[sel.id]; mapChoice.id = sel.id; try { localStorage.setItem('sudam.map', sel.id); } catch (_) { /* ignore */ } rerollMap(); clearGame(); MAP = makeMap(); buildWorld(); }
+    showMapLine(); showScreen('setup');
+  };
+  if (sel) pick(sel);
   go('maps');
 }
 $('btnNewMap').onclick = () => openMaps();

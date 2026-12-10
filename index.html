@@ -118,7 +118,7 @@
   .mcard { border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.35); padding: 6px; cursor: pointer; font: inherit; color: inherit; display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .mcard canvas { width: 100%; aspect-ratio: 180 / 84; border-radius: 2px; }
   .mcard span { font-size: 16px; }
-  @media (max-height: 430px) { .mcards { gap: 6px; } .mcard { padding: 4px; } .mcard canvas { width: 82%; } .mcard span { font-size: 14px; } #mapAbout { min-height: 0 !important; margin-top: 4px !important; } }
+  @media (max-height: 430px) { .mcards { gap: 6px; } .mcard { padding: 4px; } .mcard canvas { width: 68%; } #maps .actions { margin-top: 4px; } .mcard span { font-size: 14px; } #mapAbout { min-height: 0 !important; margin-top: 4px !important; } }
   .mcard.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink) inset; background: rgba(255,255,255,0.7); }
   .ocards { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
   .ocard { position: relative; border: 1px solid var(--line); border-radius: 4px; background: rgba(255,255,255,0.35); padding: 6px 4px 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 1px; font: inherit; color: inherit; }
@@ -368,6 +368,7 @@
     <div class="sheet-head"><div><div class="eyebrow" id="mapsEye"></div><h2 class="sheet-title brush" id="mapsTitle"></h2></div></div>
     <div class="mcards" id="mapCards"></div>
     <div class="hint" id="mapAbout" style="margin-top:8px;min-height:30px;font-size:12px;line-height:1.5"></div>
+    <div class="actions"><button data-t="k022" class="btn ghost" data-back>뒤로</button><button class="btn" id="mapUse"></button></div>
   </div>
 </div>
 

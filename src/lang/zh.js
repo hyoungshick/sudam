@@ -243,6 +243,7 @@ export default {
     "mapn.6": "雪中寒林",
     "mapn.7": "白云深处",
     "deny.short": "这里不能放置",
+    "map.use": "选这张地图",
     'op.dongi.capture': "哇，抓到了！", 'op.dongi.kinghit': "咦，王在那边吗？", 'op.dongi.danger': "师父，救命！",
     'op.dolsoe.capture': "一下子全收了！", 'op.dolsoe.kinghit': "看到你王的脖子了！", 'op.dolsoe.danger': "哎呀，我的王！",
     'op.hunjang.capture': "不懂死活，就是这个下场。", 'op.hunjang.kinghit': "王的身边太空虚了。", 'op.hunjang.danger': "呵，是我大意了。",
