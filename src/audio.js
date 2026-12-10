@@ -9,6 +9,7 @@ const mtof = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
 export const AU = {
   ctx: null, on: true, t0: 0, step: 0, nextTime: 0, timer: null, intensity: 0.15, climax: false, countdown: false, settleQ: [],
+  fxQ: [], playerTeam: 0, dieIdx: 0, spawnIdx: 0,
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -104,6 +105,58 @@ export const AU = {
     // territory settled by the sweep line sounds on the grid, two notes per step at most
     for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); this.voiceAt(q.team, q.n, t + k * 0.012, 0.075, q.pan); }
     if (this.settleQ.length > 12) this.settleQ.length = 12;
+    this.playFx(t, ch);
+  },
+  // ------------------------------------------------------------------ Lumines-style effects
+  // Every effect waits for the next sixteenth and takes its pitch from the chord that is playing,
+  // so a battle sounds like a melody being written over the music rather than noise on top of it.
+  isFoe(team) { return this.playerTeam < 0 ? team === 1 : team !== this.playerTeam; },
+  playFx(t, ch) {
+    const q = this.fxQ; if (!q.length) return;
+    const tones = []; for (const o of [24, 36]) for (const n of ch) tones.push(n + o); tones.sort((a, b) => a - b);
+    let dies = 0, spawns = 0;
+    for (let i = 0; i < q.length && (dies < 4 || spawns < 2);) {
+      const e = q[i];
+      if (e.k === 'die' && dies < 4) {
+        // a flurry of falls in one step becomes a quick upward strum across the step
+        const tt = t + dies * SIXTEENTH / 4, foe = this.isFoe(e.team);
+        const n = tones[(this.dieIdx++) % tones.length] + (foe ? 12 : 0);
+        this.blip(n, tt, foe ? 0.12 : 0.075, e.pan, foe);
+        dies++; q.splice(i, 1);
+      } else if (e.k === 'spawn' && spawns < 2) {
+        const P = this.PENTA, n = P[(this.spawnIdx++) % 6 + 3] + (this.isFoe(e.team) ? 0 : 12);
+        this.glass(n, t + spawns * 0.03, 0.035, e.pan, 0.45, 1.4); spawns++; q.splice(i, 1);
+      } else i++;
+    }
+    if (q.length > 24) q.splice(0, q.length - 24);
+  },
+  qTime(div) { const now = this.ctx.currentTime + 0.012; if (!this.timer) return now; const S = SIXTEENTH * (div || 1); return this.t0 + Math.ceil((now - this.t0) / S) * S; },
+  // glassy FM bell with an octave shimmer and a slight chorus; dreamy through the delay and hall
+  glass(n, t, a, pan, dur, bright) {
+    const ctx = this.ctx, f = mtof(n), out = ctx.createGain(); dur = dur || 0.9; bright = bright || 1;
+    out.gain.setValueAtTime(0.0001, t); out.gain.linearRampToValueAtTime(a, t + 0.004); out.gain.exponentialRampToValueAtTime(0.0003, t + dur);
+    for (const det of [-6, 6]) {
+      const car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain();
+      car.frequency.value = f; car.detune.value = det; mod.frequency.value = f * 2;
+      mg.gain.setValueAtTime(f * 0.9 * bright, t); mg.gain.exponentialRampToValueAtTime(f * 0.02, t + dur * 0.4);
+      mod.connect(mg).connect(car.frequency); car.connect(out); car.start(t); mod.start(t); car.stop(t + dur + 0.05); mod.stop(t + dur + 0.05);
+    }
+    const sh = ctx.createOscillator(), sg = ctx.createGain(); sh.type = 'sine'; sh.frequency.value = f * 2;
+    sg.gain.setValueAtTime(0.0001, t); sg.gain.linearRampToValueAtTime(0.35, t + 0.01); sg.gain.exponentialRampToValueAtTime(0.0003, t + dur * 0.7);
+    sh.connect(sg).connect(out); sh.start(t); sh.stop(t + dur);
+    const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (p) p.pan.value = pan || 0;
+    const o = p ? (out.connect(p), p) : out;
+    o.connect(this.sfx); const dv = ctx.createGain(); dv.gain.value = 0.9; o.connect(dv).connect(this.delay); const rv = ctx.createGain(); rv.gain.value = 1.3; o.connect(rv).connect(this.verb);
+  },
+  // a soldier falls: a bubbly pitch drop onto a chord tone, with a glass tail an octave up
+  blip(n, t, a, pan, bright) {
+    const ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain(), f = mtof(n);
+    o.type = 'triangle'; o.frequency.setValueAtTime(f * (bright ? 1.5 : 0.75), t); o.frequency.exponentialRampToValueAtTime(f, t + 0.045);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0003, t + 0.22);
+    const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (p) p.pan.value = pan || 0;
+    o.connect(g); const out = p ? (g.connect(p), p) : g; out.connect(this.sfx); out.connect(this.delay);
+    o.start(t); o.stop(t + 0.25);
+    this.glass(n + 12, t + 0.01, a * (bright ? 0.5 : 0.3), pan, bright ? 1.1 : 0.7, bright ? 1.2 : 0.6);
   },
   pad(ch, t, dur, I) {
     const ctx = this.ctx, lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.4;
@@ -164,13 +217,26 @@ export const AU = {
   ok() { return !!(this.ctx && this.ks); },
   voiceAt(team, n, t, a, pan) { team ? this.bell(n, t, a * 0.55, 1.0, pan, this.sfx) : this.pluck(n, t, a * 1.4, pan, this.sfx); },
   chordNow() { return this.CHORDS[Math.floor(this.step / 16) % 4]; },
-  holdNote(count, team, pan) { if (!this.ok()) return; const P = [62, 64, 66, 69, 71], n = P[(count - 1) % 5] + 12 * Math.min(Math.floor((count - 1) / 5), 2) - (team ? 0 : 12); this.voiceAt(team, n, this.now(), 0.06, pan); },
+  holdNote(count, team, pan) {
+    if (!this.ok()) return;
+    const ch = this.chordNow(), tones = []; for (const o of [12, 24, 36]) for (const n of ch) tones.push(n + o); tones.sort((a, b) => a - b);
+    const n = tones[Math.min(tones.length - 1, (count - 1) >> 1)], t = this.qTime(1);
+    this.pluck(n, t, 0.14, pan, this.sfx); this.glass(n + 12, t, 0.05 + Math.min(0.04, count * 0.0015), pan, 0.5, 0.8 + Math.min(1, count / 30));
+  },
   stamp(team, big, pan) {
     if (!this.ok()) return;
-    const t = this.now();
-    this.woodblock(t, 0.25); this.kung(t + 0.01, 0.3);
-    this.chordNow().slice(0, big ? 5 : 3).forEach((n, i) => this.voiceAt(team, n + 24, t + i * 0.05, 0.05, pan));
+    const ctx = this.ctx, now = this.now(), t = this.qTime(2), ch = this.chordNow();
+    // the brush lifts: a short airy swell that lands on the beat
+    const n = ctx.createBufferSource(); n.buffer = this.noise; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.9;
+    bp.frequency.setValueAtTime(900, now); bp.frequency.exponentialRampToValueAtTime(5200, t);
+    const ng = ctx.createGain(); ng.gain.setValueAtTime(0.0001, now); ng.gain.exponentialRampToValueAtTime(0.05, t); ng.gain.exponentialRampToValueAtTime(0.0003, t + 0.12);
+    n.connect(bp).connect(ng).connect(this.sfx); n.start(now, Math.random()); n.stop(t + 0.15);
+    this.woodblock(t, 0.22); this.kung(t, 0.32);
+    ch.slice(0, big ? 5 : 4).forEach((m, i) => { this.glass(m + 24, t + i * 0.028, 0.045, pan, 1.6, 1); if (i < 2) this.pluck(m + 12, t + i * 0.028, 0.1, pan, this.sfx); });
+    if (big) this.glass(ch[0] + 48, t + 0.15, 0.03, pan, 2.0, 1.5);
   },
+  spawn(team, pan) { if (this.ok()) this.fxQ.push({ k: 'spawn', team, pan }); },
+  die(team, pan) { if (this.ok()) this.fxQ.push({ k: 'die', team, pan }); },
   swishAt: 0,
   swish(pan) {
     if (!this.ok()) return; const ctx = this.ctx, t = this.now(); if (t - this.swishAt < 0.07) return; this.swishAt = t;
@@ -195,6 +261,9 @@ export const AU = {
       const o = ctx.createOscillator(), og = ctx.createGain(); o.frequency.value = 2100 + Math.random() * 400; og.gain.setValueAtTime(0.05, t); og.gain.exponentialRampToValueAtTime(0.0005, t + 0.03); o.connect(og).connect(this.sfx); o.start(t); o.stop(t + 0.04);
     }
     this.gong(t0 + 0.05, 0.05, 147);
+    const t = this.qTime(1), ch = this.chordNow(), run = []; for (const o of [24, 36, 48]) for (const n of ch) run.push(n + o); run.sort((a, b) => a - b);
+    const m = Math.min(run.length, 6 + Math.floor(count / 4));
+    for (let i = 0; i < m; i++) this.glass(run[i], t + i * SIXTEENTH / 2, 0.045, (pan || 0) + Math.sin(i) * 0.4, 1.2, 1.3);
   },
   alarm() { if (!this.ok()) return; const t = this.now(); this.gong(t, 0.09, 110); this.bell(81, t + SIXTEENTH, 0.04, 1.2, 0, this.sfx); this.bell(76, t + SIXTEENTH * 3, 0.035, 1.2, 0, this.sfx); },
   flagUp(team, pan) { if (!this.ok()) return; const t = this.now(); this.gong(t, 0.07, team ? 131 : 98); this.voiceAt(team, 74, t + 0.1, 0.06, pan); this.voiceAt(team, 81, t + 0.2, 0.05, pan); },
