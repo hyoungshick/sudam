@@ -2268,6 +2268,8 @@ fetch('./assets/voice/tutor/lines.json').then((r) => r.ok ? r.json() : {}).then(
 fetch('./assets/voice/tutor/index.json').then((r) => r.ok ? r.json() : []).then((a) => { tutorIndex = new Set(a); }).catch(() => {});
 const tutorKey = (key) => { const k = key.replace(/\./g, '-'); return isPC() && TUTL[k + '-pc'] ? k + '-pc' : k; };
 function tutorText(key) { const L = TUTL[tutorKey(key)]; return L ? (L[getLang()] || L.ko || '') : ''; }
+// he will be heard: sound on and a recording of this line in this language
+const tutorHeard = (key) => !!(AU.ctx && AU.on && tutorIndex.has(`${tutorKey(key)}-${getLang()}.mp3`));
 function tutorVoice(key) {
   const f = `${tutorKey(key)}-${getLang()}.mp3`; if (!AU.ctx || !tutorIndex.has(f)) return;
   if (TUTV[f]) { tutorSpeak(TUTV[f]); return; }
@@ -2275,9 +2277,13 @@ function tutorVoice(key) {
 }
 // when his current recording ends, so a lesson can wait for him to finish speaking
 let tutorVoiceEnd = 0;
-function tutorSpeak(buf) { AU.speak(buf, 0.95, 0.06); tutorVoiceEnd = performance.now() + buf.duration * 1000;
+function tutorSpeak(buf) {
+  AU.speak(buf, 0.95, 0.06); tutorVoiceEnd = performance.now() + buf.duration * 1000;
+  const el = $('tutor'); el.classList.add('talking'); clearTimeout(el._talk); el._talk = setTimeout(() => el.classList.remove('talking'), buf.duration * 1000);
 }
 let tutorT = 0;
+const tutorLen = (key) => { const b = TUTV[`${tutorKey(key)}-${getLang()}.mp3`]; return b ? b.duration * 1000 : 6000; };
+$('tutor').addEventListener('pointerdown', (e) => { const el = $('tutor'); if (!el.classList.contains('voiced')) return; e.stopPropagation(); e.preventDefault(); el.classList.toggle('open'); });
 function tutorSay(key, opt) {
   opt = opt || {};
   // the lines may still be loading at the very start of the first game: try again shortly rather than lose the line
@@ -2286,8 +2292,10 @@ function tutorSay(key, opt) {
   if (G.tutor && G.tutor.key === key && !opt.again) return;
   G.tutor = { key, at: performance.now(), sticky: !!opt.sticky };
   const el = $('tutor'); if (!el.dataset.face) { $('tutorFace').innerHTML = portrait('hunjang'); el.dataset.face = '1'; } $('tutorName').textContent = tx('op.hunjang.name', '박 훈장'); $('tutorText').textContent = txt; el.classList.remove('hidden', 'out'); void el.offsetWidth; el.classList.add('in');
+  // heard: a small portrait in the corner; not heard (sound off, or no recording yet): the words in a bubble
+  const heard = tutorHeard(key); el.classList.toggle('voiced', heard); el.classList.remove('open');
   tutorVoice(key);
-  clearTimeout(tutorT); if (!opt.sticky) tutorT = setTimeout(() => tutorHide(), 2600 + txt.length * 70);
+  clearTimeout(tutorT); if (!opt.sticky) tutorT = setTimeout(() => tutorHide(), heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
 }
 function tutorHide(now) {
   clearTimeout(tutorT); const el = $('tutor'); if (!el) return; if (G) G.tutor = null;
