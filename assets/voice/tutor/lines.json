@@ -168,10 +168,10 @@
   "zh": "你的一队被困住了，对方马上要来堵开口。用一手救活它。"
  },
  "pz-eye-hint": {
-  "ko": "뚫고 나가려 하지 말고, 열린 쪽에 작은 원을 그려 집을 짓게.",
-  "en": "Do not try to break out. Draw a small circle on the open side and make a home.",
-  "ja": "突き抜けようとせず、開いた側に小さな円を描いて地を作りなされ。",
-  "zh": "别想着突围。在开口那边画个小圆，做出一块地。"
+  "ko": "뚫고 나가려 하지 말고, 무리에 붙여 열린 쪽에 넉넉한 원을 그려 집을 짓게.",
+  "en": "Do not try to break out. Draw a wide circle against the group on the open side and make a home.",
+  "ja": "突き抜けようとせず、一団に付けて開いた側に大きな円を描き、地を作りなされ。",
+  "zh": "别想着突围。贴着棋块，在开口那边画个大圆，做出一块地。"
  },
  "pz-ford-intro": {
   "ko": "동이 군사가 몰려오네. 두 수로 왕을 지켜 보게.",
