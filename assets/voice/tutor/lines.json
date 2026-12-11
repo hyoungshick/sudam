@@ -1,9 +1,9 @@
 {
  "tut-goal": {
-  "ko": "자, 첫 대국일세. 집을 넓게 짓고, 동이 왕을 사방에서 에워싸 기력을 다 빼면 그 자리에서 이기네. 자네 왕도 에워싸이지 않게 지켜야 하네. 삼 분이 끝나면 집과 포로가 많은 쪽이 이기지.",
-  "en": "Now then, your first game. Build wide land, and if you surround Dongi's king from every side until its strength runs out, you win on the spot. Keep your own king from being surrounded too. When three minutes are up, more land and prisoners wins.",
-  "ja": "さて、初めての対局じゃ。地を広く築き、トンイの王を四方から囲んで気力を尽きさせれば、その場で勝ちじゃ。そなたの王も囲まれぬよう守らねばならん。三分が過ぎれば、地とアゲハマの多い方が勝つ。",
-  "zh": "好，这是你的第一盘棋。把地盘建得大大的；从四面围住童伊的王，耗尽它的气力，就能当场获胜。你的王也别让人围住。三分钟结束时，地和提子多的一方获胜。"
+  "ko": "자, 첫 대국일세. 수담은 집을 넓게 지은 쪽이 이기는 놀음이네.",
+  "en": "Now then, your first game. In Sudam, whoever builds the wider land wins.",
+  "ja": "さて、初めての対局じゃ。手談は、地を広く築いた方が勝つ遊びじゃ。",
+  "zh": "好，这是你的第一盘棋。手谈里，地盘建得大的一方获胜。"
  },
  "tut-open": {
   "ko": "먼저 터부터 잡세. 왕 곁 빈 땅을 꾹 눌렀다 떼어 보게.",
@@ -36,10 +36,10 @@
   "zh": "你看，地一下子多了。河和棋盘边缘都是不花钱的墙。"
  },
  "tut-ready": {
-  "ko": "터를 잘 잡았네. 이제 동이가 쳐들어올 걸세. 눈을 떼지 말게.",
-  "en": "You have staked your ground well. Now Dongi will come at you. Keep watch.",
-  "ja": "よく地を固めたの。これからトンイが攻めてくるぞ。目を離すでない。",
-  "zh": "地盘打得不错。童伊要打过来了，可别走神。"
+  "ko": "터를 잘 잡았네. 이제 동이가 쳐들어올 걸세. 자네 왕이 에워싸이면 지니 눈을 떼지 말게.",
+  "en": "You have staked your ground well. Now Dongi will come at you. If your king is surrounded, you lose, so keep watch.",
+  "ja": "よく地を固めたの。これからトンイが攻めてくるぞ。そなたの王が囲まれれば負けじゃ、目を離すでない。",
+  "zh": "地盘打得不错。童伊要打过来了。你的王被围住就输了，可别走神。"
  },
  "tut-invade": {
   "ko": "동이 무리가 자네 땅에 들어왔네. 열린 쪽을 선으로 막으면 통째로 잡히네.",
@@ -48,10 +48,10 @@
   "zh": "童伊的一队人闯进了你的地。用线把开口堵上，就能整个吃掉。"
  },
  "tut-capture_ok": {
-  "ko": "잘했네. 포로 하나는 집 한 칸과 같은 점수일세.",
-  "en": "Well done. Each prisoner is worth the same as one square of land.",
-  "ja": "よくやった。アゲハマ一つは地一目と同じ点じゃ。",
-  "zh": "干得好。一个提子和一格地的分数一样。"
+  "ko": "잘했네. 포로 하나는 집 한 칸과 같은 점수일세. 삼 분이 끝나면 집과 포로를 더해 많은 쪽이 이기지.",
+  "en": "Well done. Each prisoner is worth the same as one square of land. When three minutes are up, land and prisoners together decide the winner.",
+  "ja": "よくやった。アゲハマ一つは地一目と同じ点じゃ。三分が過ぎれば、地とアゲハマを合わせて多い方が勝つ。",
+  "zh": "干得好。一个提子和一格地的分数一样。三分钟结束时，地和提子加起来多的一方获胜。"
  },
  "tut-pale": {
   "ko": "병사가 넉넉하군. 꾹 누른 채 손가락을 튕기듯 떼면 옅은 낙관이네. 분대가 스스로 강을 건너 동이 땅을 허물지.",
@@ -78,10 +78,10 @@
   "zh": "好了。在那里连按两下。冲锋！"
  },
  "tut-dtap_ok": {
-  "ko": "여러 쪽에서 에워쌀수록 왕이 빨리 무너지네.",
-  "en": "The more sides you close around a king, the faster it falls.",
-  "ja": "多くの方向から囲むほど、王は早く崩れる。",
-  "zh": "从越多方向包围，王就倒得越快。"
+  "ko": "여러 쪽에서 에워쌀수록 왕이 빨리 무너지네. 왕의 기력을 다 빼면 그 자리에서 이기지.",
+  "en": "The more sides you close around a king, the faster it falls. Drain its strength completely and you win on the spot.",
+  "ja": "多くの方向から囲むほど、王は早く崩れる。王の気力を尽きさせれば、その場で勝ちじゃ。",
+  "zh": "从越多方向包围，王就倒得越快。耗尽王的气力，就能当场获胜。"
  },
  "tut-known": {
   "ko": "허허, 이미 알고 있었구먼.",
