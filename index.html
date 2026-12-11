@@ -308,6 +308,12 @@
   #reveal { padding: 0; background: #efe7d6; overflow: hidden; }
   /* ending: the landscape spreads, a few lines come and go, the five rivals line up, then the title stays */
   #ending { padding: 0; background: #efe7d6; overflow: hidden; }
+  .opt-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 7px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .opt-row input[type=range] { width: min(240px, 50%); accent-color: #b3352a; }
+  .opt-tg { min-width: 84px; padding: 4px 12px; }
+  .opt-h { font-weight: 400; font-size: 15px; margin: 14px 0 4px; color: var(--ink2); letter-spacing: 0.1em; }
+  .opt-p { font-size: 12px; line-height: 1.6; margin: 4px 0; color: var(--ink2); } .opt-p a { color: var(--ink2); }
+  #opts .sheet { max-height: calc(100vh - 24px); overflow-y: auto; }
   .en-art { position: absolute; inset: 0; }
   #ending .en-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; filter: saturate(0.6);
     -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 62%, #000 var(--spread), transparent calc(var(--spread) + 28%)); mask-image: radial-gradient(ellipse 70% 80% at 50% 62%, #000 var(--spread), transparent calc(var(--spread) + 28%)); }
@@ -458,6 +464,7 @@
       <button data-t="k013" class="mbtn" id="m2P"><b>둘이서</b><small>온라인 대국 준비 중</small></button>
       <button data-t="k014" class="mbtn" id="mRules"><b>규칙</b><small>그림으로 보는 규칙서</small></button>
     </nav>
+    <button class="btn ghost" id="mOpt" style="margin-top:8px;padding:4px 16px;font-size:13px;width:auto;align-self:flex-start;display:inline-block"></button>
     <div class="langs" id="langs"></div>
     <div class="tfoot" id="tfoot">© HERSOFT · <span id="ver"></span></div>
   </div>
@@ -707,8 +714,30 @@
     <div data-t="k156" class="eyebrow">잠시 멈춤</div><h2 data-t="k157" class="sheet-title brush" style="margin-bottom:6px">한 수 쉬어 가기</h2>
     <button data-t="k158" class="btn" id="pResume">계속하기</button>
     <button data-t="k159" class="btn ghost" id="pRules">규칙 보기</button>
+    <button class="btn ghost" id="pOpt"></button>
     <button data-t="k160" class="btn ghost" id="pRestart">처음부터</button>
     <button data-t="k161" class="btn ghost" id="pQuit">그만두기</button>
+  </div>
+</div>
+
+<!-- ======================= settings and about -->
+<div class="screen hidden scrim" id="opts">
+  <div class="panel sheet" style="width:min(560px,100%)">
+    <button class="x" data-back aria-label="×">×</button>
+    <div class="sheet-head"><h2 class="sheet-title brush" id="oTitle"></h2></div>
+    <div class="opt-row"><span id="oSoundL"></span><button class="btn ghost opt-tg" id="oSound"></button></div>
+    <div class="opt-row"><span id="oMusicL"></span><input type="range" min="0" max="100" step="5" id="oMusic"></div>
+    <div class="opt-row"><span id="oSfxL"></span><input type="range" min="0" max="100" step="5" id="oSfx"></div>
+    <div class="opt-row"><span id="oVibL"></span><button class="btn ghost opt-tg" id="oVib"></button></div>
+    <div class="opt-row"><span></span><button class="btn ghost" id="oReset"></button></div>
+    <div class="hint" id="oResetNote" style="min-height:16px;text-align:right;font-size:12px"></div>
+    <h3 class="opt-h" id="oAbout"></h3>
+    <p class="opt-p" id="oPrivacy"></p>
+    <p class="opt-p" id="oVer"></p>
+    <p class="opt-p"><a href="privacy.html" target="_blank" id="oPpol"></a></p>
+    <p class="opt-p"><span id="oOss"></span>: three.js (MIT), Gowun Batang, Nanum Brush Script, Yuji Boku, Black Han Sans (SIL Open Font License 1.1).
+      <a href="vendor/three.LICENSE" target="_blank">three.js</a> · <a href="vendor/gowun-batang.LICENSE" target="_blank">Gowun Batang</a> · <a href="vendor/nanum-brush-script.LICENSE" target="_blank">Nanum Brush Script</a> · <a href="vendor/yuji-boku.LICENSE" target="_blank">Yuji Boku</a> · <a href="vendor/black-han-sans.LICENSE" target="_blank">Black Han Sans</a></p>
+    <p class="opt-p" style="color:var(--ink3)">© HERSOFT</p>
   </div>
 </div>
 

@@ -23,13 +23,16 @@ jobs:
       - name: Collect the game
         run: |
           mkdir -p app/www
-          cp index.html sw.js manifest.webmanifest app/www/
+          cp index.html privacy.html sw.js manifest.webmanifest app/www/
           cp -r vendor src assets maps app/www/
+          # the version the player sees in settings is the one on the release
+          sed -i "s/const VERSION = 'v7';/const VERSION = 'v7.${{ github.run_number }}';/" app/www/src/main.js
+          grep -q "v7.${{ github.run_number }}" app/www/src/main.js
       - name: Create the Capacitor project
         working-directory: app
         run: |
           npm init -y >/dev/null
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7
           npx cap init "수담" com.hersoft.sudam --web-dir www
           npx cap add android
           npx cap sync android
@@ -62,11 +65,19 @@ jobs:
           sed -i 's/^          //' $D/MainActivity.java
           R=app/src/main/res
           command -v convert >/dev/null || sudo apt-get install -y imagemagick
-          rm -rf $R/mipmap-anydpi-v26
+          # legacy icons for old phones, and an adaptive icon (paper background, the seal in the safe middle) for Android 8+
           for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
             n=${d%%:*}; s=${d##*:}
             convert ../../assets/icon/icon-512.png -resize ${s}x${s} $R/mipmap-$n/ic_launcher.png
             cp $R/mipmap-$n/ic_launcher.png $R/mipmap-$n/ic_launcher_round.png
+            f=$((s*9/4)); g=$((f*2/3))
+            convert -size ${f}x${f} xc:none \( ../../assets/icon/icon-512.png -resize ${g}x${g} \) -gravity center -composite $R/mipmap-$n/ic_launcher_foreground.png
+          done
+          if [ -f $R/values/ic_launcher_background.xml ]; then sed -i 's/#[0-9A-Fa-f]\{6\}/#EFE7D6/' $R/values/ic_launcher_background.xml; cat $R/values/ic_launcher_background.xml; else rm -rf $R/mipmap-anydpi-v26; fi
+          # the launch screen: the game's seal on paper instead of the framework's default picture
+          for f in $(find $R -name 'splash.png'); do
+            sz=$(identify -format '%wx%h' $f); m=$(identify -format '%[fx:min(w,h)]' $f)
+            convert -size $sz xc:'#efe7d6' \( ../../assets/icon/icon-512.png -resize $((m*2/5))x$((m*2/5)) \) -gravity center -composite $f
           done
           sed -i "s/versionCode 1$/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"v7.${{ github.run_number }}\"/" app/build.gradle
           grep -n "versionCode\|versionName" app/build.gradle
@@ -96,8 +107,10 @@ jobs:
               buildTypes { release { signingConfig signingConfigs.sudam; minifyEnabled false } }
           }
           GRADLE
-            ./gradlew assembleRelease --no-daemon
+            ./gradlew assembleRelease bundleRelease --no-daemon
             cp app/build/outputs/apk/release/app-release.apk ../../sudam-v7-${{ github.run_number }}.apk
+            # the Play Store takes an app bundle
+            cp app/build/outputs/bundle/release/app-release.aab ../../sudam-v7-${{ github.run_number }}.aab
             echo "signed with the SUDAM key"
           else
             echo "::warning::SUDAM_KEYSTORE_B64 is not set; building a debug APK whose signature changes every build"
@@ -107,7 +120,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: sudam-apk
-          path: sudam-v7-${{ github.run_number }}.apk
+          path: sudam-v7-${{ github.run_number }}.*
       - name: Publish on a release
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
@@ -116,4 +129,4 @@ jobs:
           name: 수담 Android v7.${{ github.run_number }}
           prerelease: true
           body: APK for Android phones and tablets. Allow installs from unknown sources to install it. Builds signed with the SUDAM key update each other in place.
-          files: sudam-v7-${{ github.run_number }}.apk
+          files: sudam-v7-${{ github.run_number }}.*

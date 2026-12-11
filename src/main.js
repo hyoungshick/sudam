@@ -692,7 +692,7 @@ function restroke(h) {
 }
 function coverStroke(h) { if (h.smat) h.smat.uniforms.cover.value = Math.max(30, h.count * CFG.lineGap) / 10; }
 // a light tap of the phone's motor at the moments a hand should feel: a line begins, it is set down, it hits a wall
-function buzz(team, pattern) { if (team !== 0 && G.mode !== '2p') return; if (lastPointer !== 'touch' || !navigator.vibrate) return; try { navigator.vibrate(pattern); } catch (_) { /* ignore */ } }
+function buzz(team, pattern) { if (!OPTS.vib) return; if (team !== 0 && G.mode !== '2p') return; if (lastPointer !== 'touch' || !navigator.vibrate) return; try { navigator.vibrate(pattern); } catch (_) { /* ignore */ } }
 function endHold(id, light) {
   const h = G.holds.get(id); if (!h) return;
   G.holds.delete(id);
@@ -2023,7 +2023,7 @@ function hintOnce(key, text, times) { if ((HINTS[key] || 0) >= (times || 1)) ret
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
-const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over'];
+const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts'];
 const back = {};
 let curScreen = null, lastStart = null, nextScen = null;
 function showScreen(id) {
@@ -2038,6 +2038,7 @@ function go(id) { back[id] = curScreen; showScreen(id); }
 const uiOpen = () => curScreen !== null;
 document.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => { const id = b.closest('.screen').id; showScreen(back[id] === undefined ? 'title' : back[id]); }; });
 function refreshTitle() {
+  $('mOpt').textContent = t('opt.title'); $('pOpt').textContent = t('opt.title');
   const beat = OPPONENTS.filter((o) => (OPP[o.id] || {}).w > 0).length;
   const visible = OPPONENTS.filter((o) => !o.hidden || OPP._revealed).length;
   $('mPlaySub').textContent = t(beat ? 'title.playBeat' : 'title.play', { total: visible, beat });
@@ -2054,6 +2055,53 @@ if (!Q.has('2p')) $('m2P').disabled = true;
 // a brand-new player (no step cleared or skipped yet) goes straight into the first game; the list comes after
 $('mScen').onclick = () => { if (!SCENARIOS.some((sc) => SCEN[sc.id] > 0 || SKIP[sc.id])) { startScenario(0); return; } renderScen(); go('scen'); };
 $('mRules').onclick = () => openRules(0);
+$('mOpt').onclick = () => openOpts();
+
+// settings: sound, the two volumes and vibration, kept on this device; erasing progress asks twice
+const OPTS = Object.assign({ sound: true, music: 100, sfx: 100, vib: true }, loadJSON('sudam.opts') || {});
+function saveOpts() { saveJSON('sudam.opts', OPTS); }
+function applyOpts() {
+  AU.on = OPTS.sound; if (AU.ctx) AU.setOn(OPTS.sound); AU.setVolumes(OPTS.music / 100, OPTS.sfx / 100);
+  $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on'));
+}
+applyOpts();
+let resetArmed = 0;
+function openOpts() {
+  $('oTitle').textContent = t('opt.title'); $('oSoundL').textContent = t('opt.sound'); $('oMusicL').textContent = t('opt.music'); $('oSfxL').textContent = t('opt.sfx'); $('oVibL').textContent = t('opt.vib');
+  const tg = () => { $('oSound').textContent = t(OPTS.sound ? 'opt.on' : 'opt.off'); $('oVib').textContent = t(OPTS.vib ? 'opt.on' : 'opt.off'); $('oMusic').disabled = $('oSfx').disabled = !OPTS.sound; };
+  tg(); $('oMusic').value = OPTS.music; $('oSfx').value = OPTS.sfx;
+  $('oSound').onclick = () => { AU.init(); OPTS.sound = !OPTS.sound; saveOpts(); applyOpts(); tg(); };
+  $('oVib').onclick = () => { OPTS.vib = !OPTS.vib; saveOpts(); tg(); if (OPTS.vib && navigator.vibrate) try { navigator.vibrate(20); } catch (_) { /* no vibration */ } };
+  $('oMusic').oninput = () => { OPTS.music = +$('oMusic').value; saveOpts(); applyOpts(); };
+  $('oSfx').oninput = () => { OPTS.sfx = +$('oSfx').value; saveOpts(); applyOpts(); AU.init(); if (AU.ctx && AU.on) AU.stone(false); };
+  resetArmed = 0; $('oReset').textContent = t('opt.reset'); $('oResetNote').textContent = '';
+  $('oReset').onclick = () => {
+    if (performance.now() - resetArmed > 5000) { resetArmed = performance.now(); $('oResetNote').textContent = t('opt.resetAsk'); return; }
+    for (const k of ['sudam.scen', 'sudam.opp', 'sudam.fails', 'sudam.skip']) try { localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
+    for (const o of [SCEN, OPP, FAILS, SKIP]) for (const k of Object.keys(o)) delete o[k];
+    resetArmed = 0; $('oResetNote').textContent = t('opt.resetDone'); refreshTitle();
+  };
+  $('oAbout').textContent = t('opt.about'); $('oPrivacy').textContent = t('opt.privacy'); $('oVer').textContent = t('opt.ver', { v: VERSION }); $('oOss').textContent = t('opt.oss'); $('oPpol').textContent = t('opt.ppol');
+  go('opts');
+}
+
+// leaving the app (home button, another app, screen off): the game stops on the pause screen and the sound goes quiet
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (G && !G.over && curScreen === null && !AUTOPLAY) go('pause'); if (AU.ctx && AU.ctx.state === 'running') AU.ctx.suspend(); }
+  else if (AU.ctx && AU.on && AU.ctx.state === 'suspended') AU.ctx.resume();
+});
+// the phone's back button (in the Android app): pause a running game, close the screen that is open, or, on the title,
+// leave the app after a second press
+let backAt = 0;
+function onBack() {
+  if (curScreen === null && G && !G.over) { go('pause'); return; }
+  if (curScreen === 'pause') { showScreen(null); return; }
+  if (curScreen && curScreen !== 'title') { if (curScreen === 'over' || curScreen === 'ending' || curScreen === 'reveal') { clearGame(); go('title'); refreshTitle(); return; } showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); return; }
+  const now = performance.now(); const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+  if (now - backAt < 2000 && app) { app.exitApp(); return; }
+  backAt = now; toast(t('back.exit'));
+}
+try { const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App; if (app) app.addListener('backButton', onBack); } catch (_) { /* not in the app */ }
 
 // build label, offline play and fresh updates (service worker), and one interface scale for every screen size
 const VERSION = 'v7';
@@ -2395,8 +2443,9 @@ window.addEventListener('keydown', (e) => {
 // a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move (the best mark is then two stars)
 $('btnHint').onclick = () => { if (!G || G.over || !G.scen || !G.scen.puzzle) return; AU.stone(false); G.hinted = true; tutorSay('pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
 $('btnPause').onclick = () => { if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); go('pause'); } };
-$('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
+$('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
 $('pResume').onclick = () => showScreen(null);
+$('pOpt').onclick = () => openOpts();
 $('pRules').onclick = () => openRules(0);
 $('pRestart').onclick = () => restart();
 $('pQuit').onclick = () => { clearGame(); showScreen('title'); };
@@ -2565,4 +2614,4 @@ async function boot() {
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
-window.__rts = { scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
