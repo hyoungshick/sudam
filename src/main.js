@@ -585,7 +585,9 @@ function newGame(mode, keepMap, opts) {
   G.aiOn = mode === 'ai' && (!sc || !!sc.ai || !!sc.opp); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle)));
   G.frozen = !!(sc && sc.puzzle); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && sc.puzzle)); G.hinted = false;
   G.scen = sc; G.scState = {};
-  if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900); }
+  if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
+    if (sc.puzzle && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start (two stars at most, as with the button)
+    $('studyNote').textContent = t(sc.puzzle ? 'study.pz' : 'study.ls'); }
   if (opp && !AUTOPLAY) { loadOppVoice(opp); setTimeout(() => oppSays('hello'), sc ? 5200 : 900); }
   setTimeout(() => AU.say('battle-start'), 300);
   if (!sc && !AUTOPLAY) setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
@@ -608,6 +610,7 @@ function setRealm(on) {
   }
 }
 function clearGame() {
+  document.body.classList.remove('studying'); // no paused-board note outside a game
   if (terrainU.uMyst.value) setRealm(false);
   objMeshes.forEach((o) => { scene.remove(o); disposeGroup(o); }); objMeshes.length = 0;
   if (!G) return;
@@ -1539,6 +1542,7 @@ function endGame(winner, how) {
     note = `${on(opp, 'name')}: “${winner === 0 ? on(opp, 'lose') : winner === 1 ? on(opp, 'win') : t('opp.draw')}”`;
     const nx = OPPONENTS[OPPONENTS.indexOf(opp) + 1];
     if (firstWin && nx && nx.hidden && !OPP._revealed) next = { label: t('rv.call'), go: () => { clearGame(); showReveal(); } };
+    else if (firstWin && opp.hidden) next = { label: t('end.watch'), go: () => { clearGame(); showEnding(); } }; // 기신 has fallen: the ending
     else if (firstWin && nx) { note += '  ·  ' + t('opp.next', { name: on(nx, 'name'), role: on(nx, 'role') }); next = { label: t('opp.play', { name: on(nx, 'name') }), go: () => openSetup('ai', nx) }; }
   }
   fillResult({
@@ -1558,10 +1562,14 @@ function endScenario(result, how) {
   AU.sting(win); setTimeout(() => AU.say(win ? 'victory' : 'defeat'), 700);
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
   const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
+  if (win) { if (FAILS[sc.id]) { delete FAILS[sc.id]; saveFails(); } } else { FAILS[sc.id] = (FAILS[sc.id] || 0) + 1; saveFails(); }
   if (sc.puzzle && !win) {
-    // a missed puzzle: a word from 박 훈장 and straight back to the board (다시 두기 restarts it)
+    // a missed puzzle: a word from 박 훈장 and straight back to the board (다시 두기 restarts it). After two misses the
+    // next try opens with the hint shown; after three the step can be skipped, so nobody is stuck behind one puzzle
     tutorHide(true); setTimeout(() => tutorVoice('pz.fail'), 500);
-    fillResult({ big: '敗', small: t('sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: tutorText('pz.fail') + ' ' + tutorText('pz.' + sc.pz + '.hint'), next: null });
+    const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
+    fillResult({ big: '敗', small: t('sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: tutorText('pz.fail') + ' ' + tutorText('pz.' + sc.pz + '.hint') + (nf >= 2 ? ' ' + t('pz.autoHint') : ''), next: skip });
+    $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; // trying again stays the first choice; skipping is offered quietly
     setTimeout(() => showScreen('over'), 900);
     return;
   }
@@ -1570,7 +1578,8 @@ function endScenario(result, how) {
     // the first game ends like a real game, with the score table and a last word from 박 훈장
     const line = win ? 'tut.win' : 'tut.lose'; setTimeout(() => tutorVoice(line), 1500);
     fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: win ? stars : null, note: tutorText(line), table: true,
-      next: win && next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : null });
+      next: win && next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : !win && FAILS[sc.id] >= 3 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null });
+    if (!win) { $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; }
     setTimeout(() => showScreen('over'), 1400);
     return;
   }
@@ -2006,6 +2015,9 @@ const SCEN = loadJSON('sudam.scen') || {};
 const OPP = loadJSON('sudam.opp') || {};
 const HINTS = loadJSON('sudam.hints') || {};
 function saveScen() { saveJSON('sudam.scen', SCEN); }
+// misses per step (after two, the next try shows the hint from the start; after three, the step may be skipped) and skipped steps
+const FAILS = loadJSON('sudam.fails') || {}, SKIP = loadJSON('sudam.skip') || {};
+function saveFails() { saveJSON('sudam.fails', FAILS); saveJSON('sudam.skip', SKIP); }
 function saveOpp() { saveJSON('sudam.opp', OPP); }
 function hintOnce(key, text, times) { if ((HINTS[key] || 0) >= (times || 1)) return; HINTS[key] = (HINTS[key] || 0) + 1; saveJSON('sudam.hints', HINTS); toast(text); }
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
@@ -2031,7 +2043,7 @@ function refreshTitle() {
   $('mPlaySub').textContent = t(beat ? 'title.playBeat' : 'title.play', { total: visible, beat });
   $('mScenSub').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
   // new players are pointed at 익히기 until they have cleared command and charge; then 혼자서 takes the lead
-  const learned = (SCEN['castle'] || 0) > 0; $('mScen').classList.toggle('primary', !learned); $('mPlay').classList.toggle('primary', learned);
+  const learned = (SCEN['first-game'] || 0) > 0; $('mScen').classList.toggle('primary', !learned); $('mPlay').classList.toggle('primary', learned);
 }
 
 // title
@@ -2039,7 +2051,8 @@ $('mPlay').onclick = () => { renderRoster(); go('roster'); };
 $('m2P').onclick = () => openSetup('2p');
 // two players will come back as online play; until then the button is shown but cannot be pressed (?2p opens it for testing)
 if (!Q.has('2p')) $('m2P').disabled = true;
-$('mScen').onclick = () => { renderScen(); go('scen'); };
+// a brand-new player (no step cleared or skipped yet) goes straight into the first game; the list comes after
+$('mScen').onclick = () => { if (!SCENARIOS.some((sc) => SCEN[sc.id] > 0 || SKIP[sc.id])) { startScenario(0); return; } renderScen(); go('scen'); };
 $('mRules').onclick = () => openRules(0);
 
 // build label, offline play and fresh updates (service worker), and one interface scale for every screen size
@@ -2095,6 +2108,7 @@ function renderRoster() {
     box.appendChild(b);
   });
   $('rosterWins').textContent = t('ros.wins', { beat, total: shown }) + `  ·  ★ ${stars} / ${shown * 3}`;
+  const cleared = OPPONENTS.some((o) => o.hidden && (OPP[o.id] || {}).w); $('rosterEnd').style.display = cleared ? '' : 'none'; $('rosterEnd').textContent = t('end.again');
   box.style.gridTemplateColumns = `repeat(${shown}, 1fr)`;
   const first = OPPONENTS.findIndex((o, i) => oppOpen(i) && !(OPP[o.id] || {}).w && (!o.hidden || OPP._revealed)); const o = OPPONENTS[first < 0 ? 0 : first];
   $('oppAbout').textContent = t('ros.aboutNew', { name: on(o, 'name'), role: on(o, 'role'), about: on(o, 'about') });
@@ -2147,6 +2161,28 @@ function showReveal() {
   $('rvGo').onclick = () => openSetup('ai', g);
   $('rvLater').onclick = () => { renderRoster(); showScreen('roster'); };
 }
+
+// the ending, after 기신 falls: the landscape spreads, 기신 speaks, the five rivals line up, 박 훈장 hands it on,
+// and the title stays with the player's record. A tap on 건너뛰기 goes straight to the title card.
+function showEnding() {
+  const g = OPPONENTS.find((o) => o.hidden), h = OPPONENTS.find((o) => o.id === 'hunjang') || OPPONENTS[0];
+  $('en1').textContent = t('end.1');
+  $('en2p').innerHTML = portrait(g.id); $('en2t').textContent = `${on(g, 'name')}: “${on(g, 'lose')}”`;
+  $('en3').textContent = t('end.3');
+  $('enCast').innerHTML = OPPONENTS.map((o, i) => `<div style="animation-delay:${(21.4 + i * 0.7).toFixed(1)}s">${portrait(o.id)}<b>${on(o, 'name')}</b><small>${on(o, 'role')}</small></div>`).join('');
+  $('en4p').innerHTML = portrait(h.id); $('en4t').textContent = `${on(h, 'name')}: “${t('end.4')}”`;
+  $('en5').textContent = t('end.5');
+  const w = OPPONENTS.reduce((n, o) => n + ((OPP[o.id] || {}).w || 0), 0), st = OPPONENTS.reduce((n, o) => n + oppStars(o), 0);
+  $('enRec').textContent = t('end.rec', { w, s: st });
+  $('enHome').textContent = t('end.home'); $('enSkip').textContent = t('end.skip');
+  const el = $('ending'); el.classList.remove('play', 'fin'); void el.offsetWidth; el.classList.add('play');
+  showScreen('ending');
+  const gongs = []; if (AU.ctx && AU.on) { const c = AU.ctx.currentTime; for (const [d, v, f] of [[0.2, 0.09, 55], [7.4, 0.06, 73], [21.4, 0.07, 55], [31, 0.06, 73], [36.8, 0.09, 55]]) gongs.push(AU.gong(c + d, v, f)); }
+  const fin = () => { el.classList.add('fin'); };
+  $('enSkip').onclick = fin; clearTimeout(el._t); el._t = setTimeout(fin, 39500);
+  $('enHome').onclick = () => { clearTimeout(el._t); go('title'); refreshTitle(); };
+}
+$('rosterEnd').onclick = () => showEnding();
 
 // match setup
 let setupMode = 'ai', setupOpp = null, nextSente = -1; // 2p: who moves first next game (the last loser)
@@ -2241,9 +2277,10 @@ function renderScen() {
   SCENARIOS.forEach((sc, i) => {
     const st = SCEN[sc.id] || 0; total += st;
     // a step opens once the one before it is cleared, and stays open once cleared itself (old progress survives new steps)
-    const locked = i > 0 && !(SCEN[SCENARIOS[i - 1].id] > 0) && !(st > 0);
-    const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '');
-    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span>`;
+    const prev = i > 0 ? SCENARIOS[i - 1].id : null, locked = i > 0 && !(SCEN[prev] > 0) && !SKIP[prev] && !(st > 0) && !SKIP[sc.id];
+    const nextUp = !locked && !(st > 0) && !SKIP[sc.id] && !SCENARIOS.slice(0, i).some((p) => !(SCEN[p.id] > 0) && !SKIP[p.id]);
+    const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '') + (nextUp ? ' next' : '');
+    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${!(st > 0) && SKIP[sc.id] ? t('scen.skipped') : '★'.repeat(st) + '☆'.repeat(3 - st)}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
     if (locked) b.disabled = true; else b.onclick = () => startScenario(i);
     box.appendChild(b);
   });
@@ -2382,7 +2419,7 @@ function fillResult(o) {
     tb.style.display = '';
   } else tb.style.display = 'none';
   $('rNote').textContent = o.note || '';
-  nextScen = o.next; $('rNext').style.display = o.next ? '' : 'none'; if (o.next) $('rNext').textContent = o.next.label;
+  nextScen = o.next; $('rNext').style.display = o.next ? '' : 'none'; $('rNext').className = 'btn'; if (o.next) $('rNext').textContent = o.next.label;
   $('rAgain').className = o.next ? 'btn ghost' : 'btn';
 }
 $('rAgain').onclick = () => restart();

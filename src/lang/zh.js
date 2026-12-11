@@ -88,7 +88,7 @@ export default {
   },
   js: {
     'deny.side': '只能放在己方一侧', 'deny.foeLand': '不能放在对方的地里', 'deny.foeInfl': '这里对方势力很强',
-    'deny.king': '离对方的王太近', 'deny.near': '离敌兵太近', 'deny.hold': '按住不放，周围的士兵就会集结过来。', 'hint.gather': '集结：按住拖动，士兵会跟着手指走。在同一处连点两下就会冲锋', 'charge.none': '周围没有可以冲锋的士兵', 'deny.here': '这里不能放置',
+    'deny.king': '离对方的王太近', 'deny.near': '离敌兵太近', 'deny.hold': '按住不放，周围的士兵就会集结过来。', 'hint.gather': '集结：按住拖动，士兵会跟着手指走。在同一处连点两下就会冲锋', 'charge.none': '周围没有可以冲锋的士兵', 'end.watch': '观看结局', 'end.again': '再看一遍结局', 'end.skip': '跳过', 'end.home': '回到标题', 'end.1': '最后一子落下，笼罩山峰的雾散了。', 'end.3': '手谈，以手对话。你已与这盘棋上的每一个人交谈过。', 'end.4': '现在轮到你来教了。', 'end.5': '感谢你一直下到最后。', 'end.rec': '对五位对手共{w}胜，星星{s}颗', 'study.pz': '棋盘已暂停。看清楚再下，落子后才开始计时。', 'study.ls': '点一下标出的地方就继续。', 'pz.autoHint': '这次一开始就给你看提示。', 'pz.skip': '跳过这一步', 'scen.skipped': '已跳过', 'scen.nextUp': '下一步', 'deny.here': '这里不能放置',
     'deny.mount': '山上不能盖落款', 'deny.stone': '石滩上不能盖落款',
     cool: '正在调笔', cap: '兵力已达上限', noki: '气不足', far: '远征：气耗1.5倍',
     'hint.pale': '淡落款：士兵组成小队，在冲锋、包围、破地、护王之中自行选择最佳',
