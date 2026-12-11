@@ -55,7 +55,9 @@ export const SCENARIOS = [
       }
       if (S.g && S.gUntil && t > S.gUntil) S.g = null;
       // the next gesture, when the game calls for it
-      if (!S.done.seal && t >= 1) return begin('seal', 'tut.open', st.dark > 0);
+      // first what the game is for (the board runs slowly while he says it), then the first seal
+      if (!S.goal) { S.goal = performance.now(); A.say('tut.goal', { sticky: true, again: true }); A.slow(true); return; }
+      if (!S.done.seal && (performance.now() - S.goal > 10500 || st.dark > 0)) return begin('seal', 'tut.open', st.dark > 0);
       if (S.done.seal && !S.done.seal2 && t >= S.cool) return begin('seal2', 'tut.seal2', st.dark > 1);
       if (S.done.seal2 && !S.done.line) return begin('line', 'tut.line', st.line > 0);
       // the opening is over: 동이 wakes up, and a few seconds later a band of his walks in
@@ -247,7 +249,7 @@ export const SCENARIOS = [
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 8, 'guard');
       A.ring(1, E.x, E.y, 120, 0.85 * Math.PI, 1.15 * Math.PI, 5);
       // our army already stands on the far bank, short of the castle
-      const c = A.spot((E.x - S.dir * 300) / A.W, E.y / A.H); A.group(0, c.x, c.y, 54, 'hold'); S.c = c;
+      const c = A.spot((E.x - S.dir * 250) / A.W, E.y / A.H); A.group(0, c.x, c.y, 54, 'hold'); S.c = c;
       const m = A.G.sides[0].king; A.ring(0, m.x, m.y, 45, 0, Math.PI * 2, 10, 'guard');
       A.settle();
     },

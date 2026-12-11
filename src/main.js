@@ -643,7 +643,7 @@ let whySaid = { w: '', t: 0 };
 function sayWhy(w) { const now = performance.now(); if (w === whySaid.w && now - whySaid.t < 5000) return; whySaid = { w, t: now }; toast(w); }
 function beginHold(id, team, x, y) {
   const sd = G.sides[team];
-  if (sd.cool > 0) { showDeny(team, x, y, 'cool'); return; }
+  // a press during the short pause after a seal is kept: the new seal starts filling once the pause is over
   const why = placeWhy(team, x, y);
   if (why) { showDeny(team, x, y, 'place'); AU.deny(); if (team === 0 || G.mode === '2p') sayWhy(why); return; }
   if (CFG.cap - used(team) <= 0) { showDeny(team, x, y, 'cap'); toast(t('cap')); AU.deny(); return; }
@@ -1088,6 +1088,7 @@ function tick16(step) {
     h.t++;
     const sd = G.sides[h.team], k = h.t > 8 ? 2 : 1;
     const cost = CFG.kiCost * (h.mult || 1);
+    if (sd.cool > 0) { h.t = 0; continue; }
     for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
     if (h.line) coverStroke(h);
   }
@@ -1310,7 +1311,7 @@ function update(dt) {
   for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 1.2);
 
   for (const sd of G.sides) {
-    sd.cool = Math.max(0, sd.cool - dt);
+    sd.cool = Math.max(0, sd.cool - dt / (G.slow || 1)); // the hand's pause after a seal runs on real time, also in a lesson's slow motion
     if (!(G.scen && G.scen.noRegen)) sd.ki = Math.min(CFG.kiMax, sd.ki + (CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3) * dt);
   }
   if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { endScenario(r); return; } }
@@ -1733,9 +1734,6 @@ function drawDeny(now) {
   gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   dx2.globalCompositeOperation = 'destination-in'; dx2.fillStyle = gr; dx2.fillRect(0, 0, innerWidth, innerHeight); dx2.globalCompositeOperation = 'source-over';
   gx.save(); gx.setTransform(1, 0, 0, 1, 0, 0); gx.globalAlpha = al * 0.4; gx.filter = 'blur(' + Math.round(4 * dpr) + 'px)'; gx.drawImage(denyCv, 0, 0); gx.restore();
-  // and a brushed cross where the finger was, so a refused press is seen at once
-  const k = 11 * (1 + 0.25 * (1 - Math.min(1, a * 4))); gx.save(); gx.lineCap = 'round'; gx.strokeStyle = 'rgba(155,47,34,' + (al * 0.95).toFixed(3) + ')'; gx.lineWidth = 4;
-  gx.beginPath(); gx.moveTo(cx - k, cy - k); gx.lineTo(cx + k, cy + k); gx.moveTo(cx + k, cy - k); gx.lineTo(cx - k, cy + k); gx.stroke(); gx.restore();
 }
 function scr(x, y) { gv.set(toX(x), groundY(x, y), toZ(y)).project(camera); return [(gv.x + 1) / 2 * innerWidth, (1 - gv.y) / 2 * innerHeight]; }
 // a short word over a guide mark in the lessons (press here, draw along), in a paper tag
@@ -2277,7 +2275,10 @@ function tutorVoice(key) {
 }
 let tutorT = 0;
 function tutorSay(key, opt) {
-  opt = opt || {}; const txt = tutorText(key); if (!txt || !G) return;
+  opt = opt || {};
+  // the lines may still be loading at the very start of the first game: try again shortly rather than lose the line
+  if (!Object.keys(TUTL).length && (opt.tries || 0) < 20) { setTimeout(() => tutorSay(key, Object.assign({}, opt, { tries: (opt.tries || 0) + 1 })), 250); return; }
+  const txt = tutorText(key); if (!txt || !G) return;
   if (G.tutor && G.tutor.key === key && !opt.again) return;
   G.tutor = { key, at: performance.now(), sticky: !!opt.sticky };
   const el = $('tutor'); if (!el.dataset.face) { $('tutorFace').innerHTML = portrait('hunjang'); el.dataset.face = '1'; } $('tutorName').textContent = tx('op.hunjang.name', '박 훈장'); $('tutorText').textContent = txt; el.classList.remove('hidden', 'out'); void el.offsetWidth; el.classList.add('in');
