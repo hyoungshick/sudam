@@ -1603,7 +1603,7 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
     spot: (fx, fy) => snap(fx * W, fy * H),
-    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), slow: (on) => setSlow(on),
+    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => performance.now() < tutorVoiceEnd, slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
     pause: () => { G.frozen = true; document.body.classList.add('studying'); }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
@@ -2270,8 +2270,12 @@ const tutorKey = (key) => { const k = key.replace(/\./g, '-'); return isPC() && 
 function tutorText(key) { const L = TUTL[tutorKey(key)]; return L ? (L[getLang()] || L.ko || '') : ''; }
 function tutorVoice(key) {
   const f = `${tutorKey(key)}-${getLang()}.mp3`; if (!AU.ctx || !tutorIndex.has(f)) return;
-  if (TUTV[f]) { AU.speak(TUTV[f], 0.95, 0.06); return; }
-  fetch('./assets/voice/tutor/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { TUTV[f] = buf; if (G && G.tutor && G.tutor.key === key && performance.now() - G.tutor.at < 1500) AU.speak(buf, 0.95, 0.06); }).catch(() => {});
+  if (TUTV[f]) { tutorSpeak(TUTV[f]); return; }
+  fetch('./assets/voice/tutor/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { TUTV[f] = buf; if (G && G.tutor && G.tutor.key === key && performance.now() - G.tutor.at < 1500) tutorSpeak(buf); }).catch(() => {});
+}
+// when his current recording ends, so a lesson can wait for him to finish speaking
+let tutorVoiceEnd = 0;
+function tutorSpeak(buf) { AU.speak(buf, 0.95, 0.06); tutorVoiceEnd = performance.now() + buf.duration * 1000;
 }
 let tutorT = 0;
 function tutorSay(key, opt) {
