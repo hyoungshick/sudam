@@ -583,7 +583,7 @@ function newGame(mode, keepMap, opts) {
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
   G.aiOn = mode === 'ai' && (!sc || !!sc.ai || !!sc.opp); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle)));
-  G.frozen = !!(sc && sc.puzzle); document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && sc.puzzle)); G.hinted = false;
+  G.frozen = !!(sc && sc.puzzle); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && sc.puzzle)); G.hinted = false;
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900); }
   if (opp && !AUTOPLAY) { loadOppVoice(opp); setTimeout(() => oppSays('hello'), sc ? 5200 : 900); }
@@ -639,16 +639,18 @@ function rebuildThreat() {
 }
 
 // ===================================================================== placement: seals, lines, finger command
+let whySaid = { w: '', t: 0 };
+function sayWhy(w) { const now = performance.now(); if (w === whySaid.w && now - whySaid.t < 5000) return; whySaid = { w, t: now }; toast(w); }
 function beginHold(id, team, x, y) {
   const sd = G.sides[team];
   if (sd.cool > 0) { showDeny(team, x, y, 'cool'); return; }
   const why = placeWhy(team, x, y);
-  if (why) { showDeny(team, x, y, 'place'); AU.deny(); return; }
+  if (why) { showDeny(team, x, y, 'place'); AU.deny(); if (team === 0 || G.mode === '2p') sayWhy(why); return; }
   if (CFG.cap - used(team) <= 0) { showDeny(team, x, y, 'cap'); toast(t('cap')); AU.deny(); return; }
   const mult = kiMult(team, x, y);
   if (sd.ki < CFG.kiCost * mult) { showDeny(team, x, y, 'ki'); toast(t('noki')); AU.deny(); return; }
   const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
-  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult });
+  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, at0: performance.now() });
   if (mult > 1 && (team === 0 || G.mode === '2p')) toast(t('far'));
 }
 // drawing a line. The stroke always follows the hand (up to the longest line there is); soldiers stand only on the part
@@ -692,6 +694,9 @@ function endHold(id, light) {
   const h = G.holds.get(id); if (!h) return;
   G.holds.delete(id);
   if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
+  // a finger that rested (a seal growing) and then shot off a short way at once is a flick too, even if the very last
+  // sample before lifting was slow: phones often report the lift where the finger already stopped
+  if (!light && h.line && lastPointer === 'touch' && h.lineAt - h.at0 >= 250 && performance.now() - h.lineAt < 220 && h.len < 130) light = true;
   // a flick at the very end is a pale seal, not the start of a line
   const flickLine = light && h.line && (h.path.length <= 4 || performance.now() - h.lineAt < 400);
   if (h.line && h.path.length >= 3 && !flickLine) {
@@ -779,10 +784,11 @@ function placeLine(team, path, count, aiPays, stroke) {
 }
 function beginCmd(team, x, y, ai, full) {
   if (G.cmds[team]) endCmd(team);
-  const ring = ensoMesh(TEAMS[team].dark, 0.03); ring.scale.setScalar(CFG.cmdR / 10 * 2.2); scene.add(ring);
-  const dot = ensoMesh(TEAMS[team].col, 0.12); dot.scale.setScalar(6); ring.add(dot); dot.rotation.x = 0; dot.position.z = 0.001;
-  G.cmds[team] = { x, y, ring, ai: !!ai, full: !!full, life: ai ? 2.8 : 1e9, recruitT: 0, n: 0 };
-  if (ai) ring.scale.multiplyScalar(0.6);
+  const r = ai ? CFG.cmdR : CMD_R_HAND, ring = ensoMesh(TEAMS[team].dark, 0.03); ring.scale.setScalar(r / 10 * 2.2 * (ai ? 1 : 0.25)); scene.add(ring);
+  // the small mark at the finger: a child of the ring, so its scale is set against the ring's (it used to inherit it and grew huge)
+  const dot = ensoMesh(TEAMS[team].col, 0.12); dot.scale.setScalar(2.8 / ring.scale.x); ring.add(dot); dot.rotation.x = 0; dot.position.z = 0.001;
+  G.cmds[team] = { x, y, ring, dot, r, grow: ai ? 1 : 0.25, ai: !!ai, full: !!full, life: ai ? 2.8 : 1e9, recruitT: 0, n: 0 };
+  if (ai) { ring.scale.multiplyScalar(0.6); dot.scale.setScalar(2.8 / ring.scale.x); }
   AU.cmd(team, panOf(x));
 }
 function endCmd(team) {
@@ -793,9 +799,9 @@ function endCmd(team) {
 
 // double-tap on the far side: soldiers near the tap stop holding and charge the enemy king
 // double tap: the soldiers near the tap become one squad sworn to the king; the squad finds its way and closes in from several sides
-function chargeOrder(team, x, y) {
+function chargeOrder(team, x, y, reach) {
   let n = 0, sx = 0, sy = 0; const pick = [];
-  for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && s.mode !== 'charge' && dist(s.x, s.y, x, y) < CFG.cmdR) { pick.push(s); sx += s.x; sy += s.y; n++; }
+  for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && s.mode !== 'charge' && dist(s.x, s.y, x, y) < (reach || CFG.cmdR)) { pick.push(s); sx += s.x; sy += s.y; n++; }
   if (n) {
     const sq = newSquad(team, sx / n, sy / n); sq.force = 'king';
     for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; }
@@ -836,6 +842,7 @@ function aiThink(tm, dt) {
   const lv = st.lv || LEVELS[3];
   const did = (k) => { st.acts = st.acts || {}; st.acts[k] = (st.acts[k] || 0) + 1; return true; };
   st.t = 0; st.next = lv.think[0] + Math.random() * (lv.think[1] - lv.think[0]);
+  if (G.aiCalm && tm === 1) st.next *= G.aiCalm >= 2 ? 4 : 1.5; // the first lesson: a slow, quiet rival in the opening, then a slower one
   if (sd.cool > 0) return;
   const tries = (n) => Math.max(4, Math.round(n * lv.sample));
   const left = CFG.cap - used(tm), canN = Math.min(Math.floor(sd.ki / CFG.kiCost), left, CFG.maxBatch);
@@ -854,6 +861,7 @@ function aiThink(tm, dt) {
   // reading the position: a balanced player behind on points late in the game goes for the king, ahead it holds
   let sty = st.sty;
   sty = Object.assign({}, sty, { invade: sty.invade * lv.invade, deep: sty.deep * lv.deep, charge: Math.min(0.95, sty.charge * lv.charge), guard: Math.round(sty.guard * lv.guard), cmd: lv.cmd ? sty.cmd : 99 });
+  if (G.aiCalm >= 2 && tm === 1) sty = Object.assign({}, sty, { invade: 0, deep: 0, charge: 0, chargeMin: 9999, dtapMin: 9999, cmd: 99 });
   if ((sty.adapt || lv.adapt) && G.timeLeft < 100) {
     const lead = G.score[tm] - G.score[1 - tm];
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
@@ -1323,7 +1331,7 @@ function update(dt) {
   for (const tm of [0, 1]) {
     const c = G.cmds[tm]; if (!c) continue;
     c.recruitT -= dt; if (c.recruitT > 0) continue; c.recruitT = 0.2;
-    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && !c.full && (s.mode === 'charge' || s.mode === 'free' || sideOf(s.x, s.y) === tm)) && dist(s.x, s.y, c.x, c.y) < CFG.cmdR) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
+    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && !c.full && (s.mode === 'charge' || s.mode === 'free' || sideOf(s.x, s.y) === tm)) && dist(s.x, s.y, c.x, c.y) < (c.r || CFG.cmdR) * Math.max(0.3, c.grow == null ? 1 : c.grow)) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
   }
 
   // kings: move to the safest nearby spot, never through enemy soldiers
@@ -1594,7 +1602,9 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
     spot: (fx, fy) => snap(fx * W, fy * H),
-    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), slow: (on) => setSlow(on), lastAct: () => lastActAt, KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
+    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), slow: (on) => setSlow(on),
+    // pause: the board stops until the next touch; calm: the computer only builds on its own side
+    pause: () => { G.frozen = true; document.body.classList.add('studying'); }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
@@ -1722,17 +1732,42 @@ function drawDeny(now) {
   const [ex] = scr(fx.x + 168, fx.y), R = Math.abs(ex - cx), gr = dx2.createRadialGradient(cx, cy, R * 0.35, cx, cy, R);
   gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   dx2.globalCompositeOperation = 'destination-in'; dx2.fillStyle = gr; dx2.fillRect(0, 0, innerWidth, innerHeight); dx2.globalCompositeOperation = 'source-over';
-  gx.save(); gx.setTransform(1, 0, 0, 1, 0, 0); gx.globalAlpha = al * 0.26; gx.filter = 'blur(' + Math.round(4 * dpr) + 'px)'; gx.drawImage(denyCv, 0, 0); gx.restore();
+  gx.save(); gx.setTransform(1, 0, 0, 1, 0, 0); gx.globalAlpha = al * 0.4; gx.filter = 'blur(' + Math.round(4 * dpr) + 'px)'; gx.drawImage(denyCv, 0, 0); gx.restore();
+  // and a brushed cross where the finger was, so a refused press is seen at once
+  const k = 11 * (1 + 0.25 * (1 - Math.min(1, a * 4))); gx.save(); gx.lineCap = 'round'; gx.strokeStyle = 'rgba(155,47,34,' + (al * 0.95).toFixed(3) + ')'; gx.lineWidth = 4;
+  gx.beginPath(); gx.moveTo(cx - k, cy - k); gx.lineTo(cx + k, cy + k); gx.moveTo(cx + k, cy - k); gx.lineTo(cx - k, cy + k); gx.stroke(); gx.restore();
 }
 function scr(x, y) { gv.set(toX(x), groundY(x, y), toZ(y)).project(camera); return [(gv.x + 1) / 2 * innerWidth, (1 - gv.y) / 2 * innerHeight]; }
+// a short word over a guide mark in the lessons (press here, draw along), in a paper tag
+function guideWord(x, y, key) {
+  const w = t(key);
+  gx.font = '600 15px "Noto Serif KR", serif'; const tw = gx.measureText(w).width; gx.textAlign = 'center'; gx.textBaseline = 'middle';
+  x = Math.max(tw / 2 + 14, Math.min(innerWidth - tw / 2 - 14, x)); y = Math.max(112, y); // kept whole on the screen, below the score panels
+  gx.fillStyle = 'rgba(247,241,228,0.94)'; gx.strokeStyle = 'rgba(179,53,42,0.8)'; gx.lineWidth = 1.5; gx.beginPath(); gx.roundRect(x - tw / 2 - 9, y - 13, tw + 18, 26, 6); gx.fill(); gx.stroke();
+  gx.fillStyle = 'rgba(32,31,35,0.95)'; gx.fillText(w, x, y + 1); gx.textBaseline = 'alphabetic';
+}
+// the ground round the enemy king where no seal may go: a dotted ring while the player's finger is down, or when a press there was refused
+function drawZones(now) {
+  if (!G || G.over || G.mode === '2p') return;
+  let a = 0; for (const h of G.holds.values()) if (h.team === 0) a = 0.45;
+  const fx = G.denyFx, k = G.sides[1].king;
+  if (fx && fx.kind === 'place' && dist(fx.x, fx.y, k.x, k.y) < CFG.kingNoSeal + 60) a = Math.max(a, 0.9 * (1 - (now - fx.t0) / 1300));
+  if (a <= 0.02) return;
+  gx.save(); gx.setLineDash([4, 7]); gx.lineDashOffset = -now / 80; gx.strokeStyle = 'rgba(155,47,34,' + (a * 0.7).toFixed(3) + ')'; gx.lineWidth = 2; gx.beginPath();
+  for (let i = 0; i <= 64; i++) { const an = i / 64 * Math.PI * 2, [x, y] = scr(k.x + Math.cos(an) * CFG.kingNoSeal, k.y + Math.sin(an) * CFG.kingNoSeal); i ? gx.lineTo(x, y) : gx.moveTo(x, y); }
+  gx.stroke(); gx.restore();
+}
+let tutorUp = false;
 function drawGuide(now) {
   const dpr = Math.min(2, devicePixelRatio || 1);
   if (gcv.width !== Math.round(innerWidth * dpr) || gcv.height !== Math.round(innerHeight * dpr)) { gcv.width = Math.round(innerWidth * dpr); gcv.height = Math.round(innerHeight * dpr); }
   gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, innerWidth, innerHeight);
-  drawDeny(now); drawLinePreview();
+  drawDeny(now); drawZones(now); drawLinePreview();
   const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() && (!sc.puzzle || G.hinted) ? sc.guide(scenarioAPI()) : null;
   const txt = g && g.text ? sn(sc, g.text) : '';
   if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
+  // 박 훈장's bubble moves up out of the way when the mark is low on the screen
+  { let low = false; if (g && g.at) low = scr(g.at.x, g.at.y)[1] > innerHeight - 150; else if (g && g.pts) low = g.pts.some(([x, y]) => scr(x, y)[1] > innerHeight - 150); if (low !== tutorUp) { tutorUp = low; $('tutor').classList.toggle('up', low); } }
   if (!g || g.kind === 'note') return;
   const t = now / 1000, red = 'rgba(179,53,42,', ink = 'rgba(32,31,35,';
   const ring = (x, y, r, a, w) => { gx.beginPath(); gx.arc(x, y, r, 0, Math.PI * 2); gx.strokeStyle = red + a + ')'; gx.lineWidth = w; gx.stroke(); };
@@ -1740,6 +1775,8 @@ function drawGuide(now) {
     const P = g.pts.map(([x, y]) => scr(x, y));
     gx.setLineDash([7, 7]); gx.lineDashOffset = -t * 30; gx.lineCap = 'round';
     gx.beginPath(); P.forEach(([x, y], i) => i ? gx.lineTo(x, y) : gx.moveTo(x, y)); gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3.5; gx.stroke(); gx.setLineDash([]);
+    // the word goes over the whole stroke (not on it), or under it when the stroke is near the top
+    if (sc.coach || sc.puzzle) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
     ring(P[0][0], P[0][1], 14 + 4 * Math.sin(t * 4), 0.7, 2.5);
     // a finger dot travelling the path
     let L = 0; const seg = []; for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); L += l; }
@@ -1748,8 +1785,10 @@ function drawGuide(now) {
   }
   if (!g.at) return;
   const [x, y] = scr(g.at.x, g.at.y);
-  if (g.kind === 'press' || g.kind === 'flick') {
+  if (g.kind === 'press' || g.kind === 'flick' || g.kind === 'hold') {
+    if (g.area) { const [ax] = scr(g.at.x + g.area, g.at.y), R = Math.abs(ax - x); gx.setLineDash([5, 6]); gx.lineDashOffset = -t * 12; ring(x, y, R, 0.55, 2); gx.setLineDash([]); gx.beginPath(); gx.arc(x, y, R, 0, Math.PI * 2); gx.fillStyle = red + '0.07)'; gx.fill(); }
     const ph = (t * 0.8) % 1; ring(x, y, 12 + ph * 34, 0.75 * (1 - ph), 3); ring(x, y, 16, 0.9, 3);
+    if (sc.coach || sc.puzzle) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : g.kind === 'hold' ? 'gd.hold' : 'gd.press');
     gx.beginPath(); gx.arc(x, y, 7, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill();
     if (g.kind === 'flick' && isPC()) {
       gx.save(); gx.translate(x + 24, y - 40); gx.scale(1.6, 1.6); gx.lineWidth = 1.2; gx.strokeStyle = ink + '0.9)'; gx.fillStyle = 'rgba(247,241,228,0.95)';
@@ -1763,7 +1802,7 @@ function drawGuide(now) {
   } else if (g.kind === 'tap2') {
     const k = (t * 1.1) % 1; ring(x, y, 16, 0.9, 3);
     for (const o of [0, 0.18]) { const q = k - o; if (q > 0 && q < 0.35) ring(x, y, 16 + q * 80, 0.8 * (1 - q / 0.35), 3); }
-    gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14);
+    if (sc.coach || sc.puzzle) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
   }
 }
 function drawFrame(dt) {
@@ -1841,7 +1880,7 @@ function drawFrame(dt) {
     if (!shown) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) / UIZ + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px'; lab.textContent = h.count; lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
   }
   if (!shown) lab.style.display = 'none';
-  for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }
+  for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; if (c.grow < 1) { c.grow = Math.min(1, c.grow + dt * 4); c.ring.scale.setScalar(c.r / 10 * 2.2 * (1 - (1 - c.grow) ** 2)); c.dot.scale.setScalar(2.8 / c.ring.scale.x); } c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }
   // atari rings close around groups with no way out
   while (atariPool.length < G.ataris.length) { const r = ensoMesh(INK, 0.05); scene.add(r); atariPool.push(r); }
   atariPool.forEach((r, j) => {
@@ -2350,6 +2389,8 @@ function pickFast(e) {
   return { x: (pickV.x + W / 20) * 10, y: (pickV.z + H / 20) * 10 };
 }
 const cmdPointer = new Map(), trail = new Map();
+// a press on ground the enemy holds gathers soldiers only once the finger stays down a moment, so a missed seal never sends them off
+const CMD_R_HAND = 230, CMD_WAIT = 280, cmdWait = new Map();
 const pushTrail = (e) => { const a = trail.get(e.pointerId) || []; a.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); while (a.length > 12) a.shift(); trail.set(e.pointerId, a); };
 // released while the finger is still moving fast: a flick
 function isFlick(e) {
@@ -2367,25 +2408,36 @@ const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
 function pressAt(id, x, y, pale, sx, sy) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = performance.now(); if (G) lastActAt = G.time;
-  if (sx !== undefined && now - lastFarTap.t < 380 && Math.hypot(sx - lastFarTap.x, sy - lastFarTap.y) < 60) { lastFarTap.t = 0; if (chargeOrder(0, x, y)) { G.stats.dtap++; praiseAt('dtap', x, y); } return 'charge'; }
-  if (sx !== undefined) lastFarTap = { t: now, x: sx, y: sy };
   // empty ground takes a seal; ground the enemy holds is where you lead your soldiers instead
   const why = placeWhy(0, x, y), enemyHeld = why && enemyBlock(0, x, y) !== '';
-  if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted) tutorHide(); } // a puzzle starts with the first touch
+  // two quick taps on enemy ground (or across the river): the soldiers around send themselves at the king; at home two taps are only two taps
+  const far = enemyHeld || sideOf(x, y) !== 0;
+  if (far && sx !== undefined && now - lastFarTap.t < 380 && Math.hypot(sx - lastFarTap.x, sy - lastFarTap.y) < 60) { lastFarTap.t = 0; cmdWait.delete(id); if (G.cmds[0]) endCmd(0); if (chargeOrder(0, x, y, CMD_R_HAND)) { G.stats.dtap++; praiseAt('dtap', x, y); } else sayWhy(t('charge.none')); return 'charge'; }
+  lastFarTap = far && sx !== undefined ? { t: now, x: sx, y: sy } : { t: 0, x: 0, y: 0 };
+  if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && G.scen.puzzle) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
   if (!why || !enemyHeld) {
     // a puzzle allows only so many moves (seals and lines); the gathering and the charge are free
     if (G.scen && G.scen.moves && movesUsed() >= G.scen.moves) { showDeny(0, x, y, 'cool'); AU.deny(); return 'deny'; }
     beginHold(id, 0, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold';
   }
-  beginCmd(0, x, y); cmdPointer.set(id, 0); G.stats.cmd++; praiseAt('cmd', x, y); return 'cmd';
+  showDeny(0, x, y, 'place'); cmdWait.set(id, { x, y, at: now, why }); return 'cmd';
 }
+// the hand stayed on enemy ground: the gathering begins where the finger is now
+function startCmdAt(id) {
+  const w = cmdWait.get(id); if (!w) return; cmdWait.delete(id); if (!G || G.over) return;
+  beginCmd(0, w.x, w.y); cmdPointer.set(id, 0); G.stats.cmd++; praiseAt('cmd', w.x, w.y); hintOnce('gather', t('hint.gather'), 2);
+}
+function tickCmdWait() { const now = performance.now(); for (const [id, w] of cmdWait) if (now - w.at >= CMD_WAIT) startCmdAt(id); }
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
   if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c) { c.x = x; c.y = y; } }
+  const w = cmdWait.get(id); if (w) { w.x = x; w.y = y; }
 }
 function releaseAt(id, light) {
   const h = G.holds.get(id); endHold(id, light || !!(h && h.pale));
   if (cmdPointer.has(id)) { endCmd(cmdPointer.get(id)); cmdPointer.delete(id); }
+  // a quick tap on enemy ground: say why no seal went down, unless it turns out to be the first of two taps
+  const w = cmdWait.get(id); if (w) { cmdWait.delete(id); const tapT = lastFarTap.t; setTimeout(() => { if (G && lastFarTap.t === tapT) sayWhy(w.why + ' ' + t('deny.hold')); }, 420); }
 }
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -2445,6 +2497,7 @@ async function boot() {
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a0 = performance.now();
+    if (G && cmdWait.size) tickCmdWait();
     if (G && !uiOpen() && !G.frozen) for (let k = 0; k < SPEEDUP; k++) update(dt * (G.slow || 1));
     else if (G && G.frozen && !uiOpen()) updateHud(); // a puzzle being studied still shows its clock and goal
     const a1 = performance.now();
@@ -2460,4 +2513,4 @@ async function boot() {
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
-window.__rts = { placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
