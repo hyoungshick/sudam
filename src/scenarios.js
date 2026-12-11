@@ -16,57 +16,65 @@ export const SCENARIOS = [
   // and is skipped with a word if the player already knows it); after that he only puts in a word when the board
   // asks for one: the king pressed, the rival ahead, ki left unused, a hand resting.
   {
-    id: 'first-game', title: '첫 대국', tag: '대국', coach: true, opp: 'dongi', map: 'river-bend', time: 180, dead: true, seed: 1900, ki: null,
+    id: 'first-game', title: '첫 대국', tag: '대국', coach: true, opp: 'dongi', map: 'river-bend', time: 180, dead: true, seed: 1900, ki: [90, 40],
     goal: '3분 뒤 집과 포로로 앞서기',
     tip: '처음 1분은 강과 가장자리에 기대어 집을 넓히고, 상대가 왕에게 다가오면 왕 곁에 진한 낙관을 찍으세요.',
-    setup(A) { const S = A.state; S.done = {}; S.cool = 6; S.once = {}; S.g = null; const K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; },
+    // the opening is gentle: each new gesture stops the board until the player touches it, the spot to use is marked, and
+    // 동이 only builds on his own side (calm) until the player has two seals and a line; then he comes at the player.
+    setup(A) { const S = A.state; S.done = {}; S.cool = 6; S.once = {}; S.g = null; const K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; A.calm(true); },
     tick(A) {
       const S = A.state, G = A.G, st = A.stats, sd = G.sides[0], K = sd.king, t = A.t;
       const begin = (name, key, known) => {
         if (known) { S.done[name] = 1; if (!S.once.known) { S.once.known = 1; A.say('tut.known'); } return; }
-        S.cur = name; S.real = performance.now(); A.say(key, { sticky: true }); A.slow(true);
+        S.cur = name; S.real = performance.now(); A.say(key, { sticky: true, again: true }); A.slow(true); A.pause(); aim();
+      };
+      // the best open ground for a seal near our king, on the river side, away from the spots already used
+      const sealSpot = (avoid, far) => { const x0 = K.x + S.dir * (far ? 170 : 50), x1 = K.x + S.dir * (far ? 420 : 280), b = A.bestSeal({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: K.y - 170, y1: K.y + 170 }, 16, avoid); return b || A.near(K.x + S.dir * (far ? 260 : 120), K.y); };
+      const aim = () => {
+        if (S.cur === 'seal') { if (!S.p1 || !A.can(S.p1)) S.p1 = sealSpot([]); S.g = { kind: 'press', at: S.p1, area: 70 }; }
+        else if (S.cur === 'seal2') { if (!S.p2s || !A.can(S.p2s)) S.p2s = sealSpot([S.p1], true); S.g = { kind: 'press', at: S.p2s, area: 70 }; }
+        else if (S.cur === 'line') { if ((!A.drawable(S.wall)) && t - (S.wt || -9) > 0.4) { S.wt = t; S.wall = A.bestWall(A.riverArcs(0.15, 0.85)) || A.bestWall(A.riverArcs(0.15, 0.85).concat(A.edgeArcs())); } S.g = S.wall ? { kind: 'path', pts: S.wall } : null; }
+        else if (S.cur === 'pale') { if (!S.p2 || !A.can(S.p2)) S.p2 = sealSpot([S.p1, S.p2s], true); S.g = { kind: 'flick', at: S.p2 }; }
+        else if (S.cur === 'cmd') { if (t - (S.ct || -9) > 1.5 && (!S.cmdAt || A.can(S.cmdAt))) { S.ct = t; S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8) || S.cmdAt; } S.g = S.cmdAt && !A.can(S.cmdAt) ? { kind: 'hold', at: S.cmdAt } : null; }
+        else if (S.cur === 'dtap') S.g = S.cmdAt ? { kind: 'tap2', at: S.cmdAt } : null;
       };
       const finish = (okKey) => { S.done[S.cur] = 1; S.cur = null; S.g = null; A.slow(false); if (okKey) A.say(okKey, { again: true }); else A.hush(); S.cool = t + 5; };
       // a lesson in progress: its pointer, and its end when the gesture is made (or after a while, so nobody is stuck)
       if (S.cur) {
-        const gave = performance.now() - S.real > 16000;
-        if (S.cur === 'seal') {
-          if (!S.p1 || !A.can(S.p1)) S.p1 = A.near(K.x + S.dir * 110, K.y - 20);
-          S.g = { kind: 'press', at: S.p1 }; if (st.dark > 0 || gave) finish(st.dark > 0 ? 'tut.seal_ok' : null);
-        } else if (S.cur === 'line') {
-          if ((!A.drawable(S.wall)) && t - (S.wt || -9) > 0.4) { S.wt = t; S.wall = A.bestWall(A.riverArcs(0.15, 0.85).concat(A.edgeArcs())); }
-          S.g = S.wall ? { kind: 'path', pts: S.wall } : null; if (st.line > 0 || gave) finish(st.line > 0 ? 'tut.line_ok' : null);
-        } else if (S.cur === 'pale') {
-          if (!S.p2 || !A.can(S.p2)) S.p2 = A.near(K.x + S.dir * 160, K.y + 40);
-          S.g = { kind: 'flick', at: S.p2 }; if (st.pale > 0 || gave) finish();
-        } else if (S.cur === 'cmd') {
-          if (t - (S.ct || -9) > 1.5 && (!S.cmdAt || A.can(S.cmdAt))) { S.ct = t; S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8) || S.cmdAt; }
-          S.g = S.cmdAt && !A.can(S.cmdAt) ? { kind: 'press', at: S.cmdAt } : null;
-          if (st.cmd > 0) { S.done.cmd = 1; S.cur = 'dtap'; S.real = performance.now(); A.say('tut.dtap', { sticky: true, again: true }); }
+        const gave = performance.now() - S.real > 24000;
+        aim();
+        if (S.cur === 'seal') { if (st.dark > 0 || gave) { finish(st.dark > 0 ? 'tut.seal_ok' : null); S.cool = t + (st.dark > 0 ? 5 : 0.5); } }
+        else if (S.cur === 'seal2') { if (st.dark > 1 || gave) finish(); }
+        else if (S.cur === 'line') { if (st.line > 0 || gave) finish(st.line > 0 ? 'tut.line_ok' : null); }
+        else if (S.cur === 'pale') { if (st.pale > 0 || gave) finish(); }
+        else if (S.cur === 'cmd') {
+          if (st.cmd > 0) { S.done.cmd = 1; S.cur = 'dtap'; S.real = performance.now(); A.say('tut.dtap', { sticky: true, again: true }); aim(); }
           else if (gave) finish();
-        } else if (S.cur === 'dtap') {
-          S.g = S.cmdAt ? { kind: 'tap2', at: S.cmdAt } : null; if (st.dtap > 0 || gave) finish(st.dtap > 0 ? 'tut.dtap_ok' : null);
-        }
+        } else if (S.cur === 'dtap') { if (st.dtap > 0 || gave) finish(st.dtap > 0 ? 'tut.dtap_ok' : null); }
         return;
       }
       if (S.g && S.gUntil && t > S.gUntil) S.g = null;
       // the next gesture, when the game calls for it
       if (!S.done.seal && t >= 1) return begin('seal', 'tut.open', st.dark > 0);
-      if (S.done.seal && !S.done.line && (st.dark >= 2 || t >= 18)) return begin('line', 'tut.line', st.line > 0);
-      if (S.done.line && !S.inv && t >= 45) {
+      if (S.done.seal && !S.done.seal2 && t >= S.cool) return begin('seal2', 'tut.seal2', st.dark > 1);
+      if (S.done.seal2 && !S.done.line) return begin('line', 'tut.line', st.line > 0);
+      // the opening is over: 동이 wakes up, and a few seconds later a band of his walks in
+      if (S.done.line && !S.ready && t >= S.cool) { S.ready = t; A.calm(1); A.say('tut.ready', { again: true }); S.cool = t + 6; return; }
+      if (S.ready && !S.inv && t >= S.ready + 6) {
         // a band of 동이's walks into our land: ringed by a line, it is taken whole
         // it stops a little in front of our king, between him and the river: close enough to home that our lines may be drawn around it
         let c = null; for (const [dx, dy] of [[150, 30], [150, -30], [130, 70], [130, -70], [170, 0]]) { const q = { x: K.x + S.dir * dx, y: K.y + dy }; if (A.can(q)) { c = q; break; } }
         if (!c) c = A.near(K.x + S.dir * 150, K.y);
         A.group(1, c.x, c.y, 6, 'wall', 'inv');
         // our soldiers nearby have already closed in on every side but the one facing our king
-        const back = S.dir > 0 ? Math.PI : 0; S.back = back; A.ring(0, c.x, c.y, 64, back + 0.3 * Math.PI, back + 1.7 * Math.PI, 13); S.inv = { c, t, n0: A.G.prisoners[0] }; A.say('tut.invade'); S.cool = t + 4;
+        const back = S.dir > 0 ? Math.PI : 0; S.back = back; A.ring(0, c.x, c.y, 64, back + 0.3 * Math.PI, back + 1.7 * Math.PI, 13); S.inv = { c, t, lines0: st.line, n0: A.G.prisoners[0], real: performance.now() }; A.say('tut.invade', { sticky: true, again: true }); A.slow(true); S.cool = t + 4;
       }
       if (S.inv && !S.inv.over) {
         const left = A.tagged('inv');
-        if (left === 0) { S.inv.over = true; S.g = null; if (A.G.prisoners[0] > S.inv.n0) A.say('tut.capture_ok', { again: true }); }
-        else if (t - S.inv.t > 40) { S.inv.over = true; S.g = null; }
+        if (left === 0) { S.inv.over = true; S.g = null; A.slow(false); if (A.G.prisoners[0] > S.inv.n0) A.say('tut.capture_ok', { again: true }); else A.hush(); }
+        else if (t - S.inv.t > 40) { S.inv.over = true; S.g = null; A.slow(false); A.hush(); }
         else if (!S.cur) {
+          if (st.line > S.inv.lines0) A.slow(false); // the ring is drawn: the band is taken at full speed
           if (!A.drawable(S.ring) && t - (S.rt || -9) > 0.6) {
             S.rt = t; let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.tag === 'inv') { x += s.x; y += s.y; n++; }
             // a half ring on our side of the band, its ends on the river bank; the points that fall in the water are trimmed
@@ -74,15 +82,19 @@ export const SCENARIOS = [
             if (n) for (const r of [70, 76, 64, 82]) for (const sp of [0.36, 0.42, 0.3]) { const p = trim(A.arc(x / n, y / n, r, S.back - sp * Math.PI, S.back + sp * Math.PI, 8)); if (p.length >= 4 && A.drawable(p)) { S.ring = p; break; } if (S.ring) break; }
           }
           S.g = S.ring ? { kind: 'path', pts: S.ring } : null; S.gUntil = 0;
+          if (S.ring && !S.inv.paused) { S.inv.paused = 1; A.pause(); } // the board waits, with the ring to draw marked
           return;
         }
       }
       let mine = 0; for (const s of G.soldiers) if (s.team === 0) mine++;
-      if (!S.done.pale && t >= 85 && (mine >= 35 || t >= 105)) return begin('pale', 'tut.pale', st.pale > 0);
-      if (S.done.pale && !S.done.cmd && t >= 112 && t - (S.cmdTry || -9) > 2) {
+      if (!S.done.pale && t >= 60 && (mine >= 35 || t >= 80)) return begin('pale', 'tut.pale', st.pale > 0);
+      if (S.done.pale && !S.done.cmd && t >= 88 && t - (S.cmdTry || -9) > 2) {
         // gathering needs enemy-held ground with some of our soldiers near it: looked for every two seconds until it exists
-        S.cmdTry = t; if (st.dtap > 0) { S.done.cmd = S.done.dtap = 1; return; } // a charge already made: both are known (a stray press on enemy ground is not) S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8); if (S.cmdAt) return begin('cmd', 'tut.cmd', false);
+        // a charge already made means both are known (a stray press on enemy ground is not)
+        S.cmdTry = t; if (st.dtap > 0) { S.done.cmd = S.done.dtap = 1; return; }
+        S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8); if (S.cmdAt) return begin('cmd', 'tut.cmd', false);
       }
+      if (S.ready && t >= 100 && A.G.aiCalm) A.calm(false); // 동이 at his full pace for the last part
       // the coach: one word at a time, only when the board asks for it
       if (G.timeLeft <= 30 && !S.once.last) { S.once.last = 1; A.say('tut.h_last'); S.cool = t + 8; return; }
       if (t < S.cool) return;
@@ -244,7 +256,7 @@ export const SCENARIOS = [
       const S = A.state, E = A.G.sides[1].king;
       if (A.t - (S.gt || -9) > 1.5) { S.gt = A.t; S.g1 = A.cmdSpot(E.x - S.dir * 150, E.y - 110, 10); S.g2 = A.cmdSpot(E.x - S.dir * 150, E.y + 110, 10); }
       const k = A.stats.dtap, g = k === 0 ? S.g1 : S.g2; if (!g) return null;
-      return A.stats.cmd > k ? { kind: 'tap2', at: g } : { kind: 'press', at: g };
+      return A.stats.cmd > k ? { kind: 'tap2', at: g } : { kind: 'hold', at: g };
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
     check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : null,
@@ -266,7 +278,7 @@ export const SCENARIOS = [
     guide(A) {
       const S = A.state, E = A.G.sides[1].king;
       if (A.t - (S.gt || -9) > 1.5) { S.gt = A.t; S.g = A.cmdSpot(E.x - S.dir * 140, E.y, 10) || S.g; }
-      if (!S.g) return null; return A.stats.cmd > A.stats.dtap ? { kind: 'tap2', at: S.g } : { kind: 'press', at: S.g };
+      if (!S.g) return null; return A.stats.cmd > A.stats.dtap ? { kind: 'tap2', at: S.g } : { kind: 'hold', at: S.g };
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
     check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : A.G.sides[0].king.hp <= 50 ? 'lose' : null,

@@ -11,6 +11,12 @@
   "ja": "そうじゃ。落款のまわりがそなたの地になる。金の線が通れば地が固まるぞ。",
   "zh": "对了。落款周围就成了你的地，金线扫过之后，地就稳了。"
  },
+ "tut-seal2": {
+  "ko": "좋네, 하나 더. 표시한 빈 땅을 꾹 눌렀다 떼게.",
+  "en": "Good, one more. Press on the marked ground, then let go.",
+  "ja": "よし、もう一つ。印をつけた空き地を押して離すのじゃ。",
+  "zh": "好，再来一个。在标出的空地上按住，再松开。"
+ },
  "tut-line": {
   "ko": "낙관만으로는 동이를 못 따라가네. 강에 기대어 길게 선을 그어 보게. 한 번에 넓게 차지하지.",
   "en": "Seals alone will not keep pace with Dongi. Draw a long line leaning on the river. It takes wide ground in one go.",
@@ -22,6 +28,12 @@
   "en": "See how your land jumped. The river and the board edge are walls that cost you nothing.",
   "ja": "ほれ、地がぐんと増えたじゃろう。川と盤の端はただの塀じゃ。",
   "zh": "你看，地一下子多了。河和棋盘边缘都是不花钱的墙。"
+ },
+ "tut-ready": {
+  "ko": "터를 잘 잡았네. 이제 동이가 쳐들어올 걸세. 눈을 떼지 말게.",
+  "en": "You have staked your ground well. Now Dongi will come at you. Keep watch.",
+  "ja": "よく地を固めたの。これからトンイが攻めてくるぞ。目を離すでない。",
+  "zh": "地盘打得不错。童伊要打过来了，可别走神。"
  },
  "tut-invade": {
   "ko": "동이 무리가 자네 땅에 들어왔네. 열린 쪽을 선으로 막으면 통째로 잡히네.",
