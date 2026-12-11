@@ -21,6 +21,7 @@ const isPC = () => (lastPointer ? lastPointer === 'mouse' : !matchMedia('(pointe
 const sn = (sc, f) => (isPC() && sc[f + '_pc'] !== undefined ? tx(`sc.${sc.id}.${f}.pc`, sc[f + '_pc']) : tx(`sc.${sc.id}.${f}`, sc[f]));
 
 const Q = new URLSearchParams(location.search);
+const NORENDER = Q.has('norender');
 const AUTOPLAY = Q.has('autoplay');
 const KOMI = Q.has('komi') ? +Q.get('komi') : 0; // 덤 for the side that moves second: measured as not needed (docs 5.7), kept as a test switch
 const PILOT = { on: false };
@@ -653,7 +654,9 @@ function beginHold(id, team, x, y) {
   const mult = kiMult(team, x, y);
   if (sd.ki < CFG.kiCost * mult) { showDeny(team, x, y, 'ki'); toast(t('noki')); AU.deny(); return; }
   const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
-  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, at0: performance.now() });
+  // screen pixels per world unit here: gestures are judged by how far the finger moved on the glass, whatever the zoom
+  const s0 = scr(x, y);
+  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, at0: performance.now(), sx: s0[0], sy: s0[1] });
   if (mult > 1 && (team === 0 || G.mode === '2p')) toast(t('far'));
 }
 // drawing a line. The stroke always follows the hand (up to the longest line there is); soldiers stand only on the part
@@ -661,9 +664,13 @@ function beginHold(id, team, x, y) {
 // trails the finger by a few units steadies the jitter, and the stroke is laid down in small even steps so fast curves
 // stay curves instead of long straight chords.
 const BRUSH_LAG = 5, BRUSH_STEP = 8, LINE_MAX = 460;
+const LINE_START_PX = 24, LINE_MIN_PX = 40, FLICK_MAX_PX = 110, FLICK_MAX_MS = 260;
 function moveHold(id, x, y) {
   const h = G.holds.get(id); if (!h) return;
-  if (!h.line && dist(x, y, h.x, h.y) > 26) { h.line = true; h.lineAt = performance.now(); h.brush = [h.x, h.y]; buzz(h.team, 8); }
+  // a resting finger drifts a little: only a clear move (about 4 mm on the glass) turns a seal into a stroke
+  const sp = scr(x, y), px = Math.hypot(sp[0] - h.sx, sp[1] - h.sy); h.far = Math.max(h.far || 0, px);
+  if (!h.moveAt && px > 6) h.moveAt = performance.now(); // when the finger really started to move (a drift starts early)
+  if (!h.line && px > LINE_START_PX) { h.line = true; h.lineAt = performance.now(); h.brush = [h.x, h.y]; buzz(h.team, 8); }
   if (!h.line || h.cut) return;
   const [bx, by] = h.brush, d = dist(x, y, bx, by); if (d <= BRUSH_LAG) return;
   const nx = x - (x - bx) / d * BRUSH_LAG, ny = y - (y - by) / d * BRUSH_LAG; h.brush = [nx, ny];
@@ -696,12 +703,23 @@ function buzz(team, pattern) { if (!OPTS.vib) return; if (team !== 0 && G.mode !
 function endHold(id, light) {
   const h = G.holds.get(id); if (!h) return;
   G.holds.delete(id);
-  if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
-  // a finger that rested (a seal growing) and then shot off a short way at once is a flick too, even if the very last
-  // sample before lifting was slow: phones often report the lift where the finger already stopped
-  if (!light && h.line && lastPointer === 'touch' && h.lineAt - h.at0 >= 250 && performance.now() - h.lineAt < 220 && h.len < 130) light = true;
-  // a flick at the very end is a pale seal, not the start of a line
-  const flickLine = light && h.line && (h.path.length <= 4 || performance.now() - h.lineAt < 400);
+  // a tap shorter than a fifth of a second is not a seal yet: the one or two soldiers it caught go back, ki and all
+  if (h.team === 0 && G.mode !== '2p' && !h.line && performance.now() - h.at0 < 200 && h.count > 0 && h.count <= 2) { G.sides[0].ki += h.count * CFG.kiCost * (h.mult || 1); h.count = 0; }
+  if (h.count <= 0) {
+    scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
+    // a quick tap that gathered nobody: say once or twice that a seal needs the finger to stay down
+    if (h.team === 0 && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line) hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2);
+    return;
+  }
+  // what the hand did, read on the glass: how far the finger went from where it pressed, and how quickly
+  const far = h.far || 0, moveMs = h.line ? performance.now() - (h.moveAt || h.lineAt) : 0;
+  // a flick (pale seal): the finger shot off a short way at once. Fast enough, short enough, soon enough; a long fast
+  // swipe is a line, a slow drift is not a flick, and with a mouse the right button decides (h.pale)
+  const flick = h.line && far <= FLICK_MAX_PX && moveMs <= FLICK_MAX_MS && (light || far / Math.max(1, moveMs) >= 0.2);
+  if (lastPointer === 'touch') light = h.line ? flick : !!h.pale; // a finger slipping as it lifts is not a flick
+  const flickLine = light && h.line && far <= FLICK_MAX_PX;
+  // a stroke too short to be a line (the finger only slid a little) is the seal the hand was making
+  if (h.line && !flickLine && far < LINE_MIN_PX) h.line = false;
   if (h.line && h.path.length >= 3 && !flickLine) {
     // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
     const F = h.path[0], E = h.path[h.path.length - 1];
@@ -1945,6 +1963,7 @@ function makeTarget() {
   fxU.tCol.value = rt.texture; fxU.tDepth.value = rt.depthTexture; fxU.uRes.value.set(w, h); fxU.uLw.value = Math.max(1, pr * 0.85);
 }
 function renderFrame() {
+  if (NORENDER) return; // tests of the controls: the game runs, the 3D picture is skipped so timing stays true
   if (rt) { renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(null); renderer.render(fxScene, fxCam); }
   else renderer.render(scene, camera);
 }
@@ -2023,7 +2042,7 @@ function hintOnce(key, text, times) { if ((HINTS[key] || 0) >= (times || 1)) ret
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
-const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts'];
+const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue'];
 const back = {};
 let curScreen = null, lastStart = null, nextScen = null;
 function showScreen(id) {
@@ -2341,7 +2360,22 @@ function openBrief(i) {
   go('brief');
 }
 $('bStart').onclick = () => startScenario(curScen);
+// the story begins once: the first day at the mountain school, 박 훈장 seats 동이 across from the player
+function showPrologue(then) {
+  const h = OPPONENTS.find((o) => o.id === 'hunjang'), d = OPPONENTS.find((o) => o.id === 'dongi');
+  $('prA').innerHTML = portrait(h.id) + `<b>${on(h, 'name')}</b>`; $('prB').innerHTML = portrait(d.id) + `<b>${on(d, 'name')}</b>`;
+  $('pr1').textContent = t('pro.1'); $('pr2').textContent = t('pro.2'); $('pr3').textContent = `${on(h, 'name')}: “${t('pro.3')}”`; $('prGo').textContent = t('pro.go');
+  const el = $('prologue'); el.classList.remove('play', 'fin'); void el.offsetWidth; el.classList.add('play'); showScreen('prologue');
+  if (AU.ctx && AU.on) AU.gong(AU.ctx.currentTime + 0.3, 0.07, 55);
+  saveJSON('sudam.prologue', 1);
+  let done = false; const go = () => { if (done) return; done = true; then(); };
+  // a tap shows everything at once; a tap once everything is shown (or the button) starts the game
+  el.onclick = () => { if (!el.classList.contains('fin') && performance.now() - t0 < 8400) { el.classList.add('fin'); return; } go(); };
+  $('prGo').onclick = (e) => { e.stopPropagation(); go(); };
+  const t0 = performance.now();
+}
 function startScenario(i) {
+  if (i === 0 && !loadJSON('sudam.prologue')) { AU.init(); showPrologue(() => startScenario(0)); return; }
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
   const sc = SCENARIOS[i], el = $('learnIntro');
@@ -2538,7 +2572,7 @@ function releaseAt(id, light) {
   const h = G.holds.get(id); endHold(id, light || !!(h && h.pale));
   if (cmdPointer.has(id)) { endCmd(cmdPointer.get(id)); cmdPointer.delete(id); }
   // a quick tap on enemy ground: say why no seal went down, unless it turns out to be the first of two taps
-  const w = cmdWait.get(id); if (w) { cmdWait.delete(id); const tapT = lastFarTap.t; setTimeout(() => { if (G && lastFarTap.t === tapT) sayWhy(w.why + ' ' + t('deny.hold')); }, 420); }
+  const w = cmdWait.get(id); if (w) { cmdWait.delete(id); const tapT = lastFarTap.t; setTimeout(() => { if (G && lastFarTap.t === tapT) sayWhy(w.why + (/[.!?。！？]$/.test(w.why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold')); }, 420); }
 }
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
@@ -2552,7 +2586,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!G || G.over) return;
-  if (!G.holds.has(e.pointerId) && !cmdPointer.has(e.pointerId)) return;
+  if (!G.holds.has(e.pointerId) && !cmdPointer.has(e.pointerId) && !cmdWait.has(e.pointerId)) return; // (a finger waiting to gather is followed too)
   pushTrail(e);
   // a quick hand moves further between frames than one event shows: the browser keeps the samples in between
   if (G.holds.has(e.pointerId) && e.getCoalescedEvents) { const ce = e.getCoalescedEvents(); for (let i = 0; i < ce.length - 1; i++) { const q = pickFast(ce[i]); if (q) moveAt(e.pointerId, q.x, q.y); } }

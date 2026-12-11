@@ -308,6 +308,18 @@
   #reveal { padding: 0; background: #efe7d6; overflow: hidden; }
   /* ending: the landscape spreads, a few lines come and go, the five rivals line up, then the title stays */
   #ending { padding: 0; background: #efe7d6; overflow: hidden; }
+  #prologue { padding: 0; background: #efe7d6; overflow: hidden; cursor: pointer; }
+  #prologue .en-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; filter: saturate(0.5); }
+  #prologue.play .en-img { animation: prImg 3s ease forwards; } @keyframes prImg { to { opacity: 0.38; } }
+  .pr-cast { position: absolute; left: 0; right: 0; top: 12%; display: flex; justify-content: center; gap: min(22vw, 200px); }
+  .pr-cast > div { width: min(24vh, 140px); opacity: 0; text-align: center; } .pr-cast .por { width: 100%; height: auto; aspect-ratio: 1; } .pr-cast b { display: block; font-weight: 400; font-size: 14px; color: var(--ink2); margin-top: 2px; }
+  #prologue.play #prA { animation: rvIn 1.6s ease 0.6s forwards; } #prologue.play #prB { animation: rvIn 1.6s ease 3.4s forwards; }
+  .pr-text { position: absolute; left: 6%; right: 6%; bottom: calc(64px + env(safe-area-inset-bottom)); text-align: center; color: var(--ink); text-shadow: 0 0 12px #f3ecdc, 0 0 4px #f3ecdc; }
+  .pr-text p { margin: 6px 0; font-size: 18px; opacity: 0; } .pr-text .pr-q { color: #8c2a20; font-size: 19px; }
+  #prologue.play #pr1 { animation: rvIn 1.4s ease 0.8s forwards; } #prologue.play #pr2 { animation: rvIn 1.4s ease 3.4s forwards; } #prologue.play #pr3 { animation: rvIn 1.6s ease 6.2s forwards; }
+  .pr-act { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); text-align: center; opacity: 0; }
+  #prologue.play .pr-act { animation: rvIn 1s ease 8.4s forwards; }
+  #prologue.fin * { animation-delay: 0s !important; animation-duration: 0.3s !important; }
   .opt-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 7px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
   .opt-row input[type=range] { width: min(240px, 50%); accent-color: #b3352a; }
   .opt-tg { min-width: 84px; padding: 4px 12px; }
@@ -501,6 +513,14 @@
   <div class="rv-intro"><p id="rv1"></p><p id="rv2"></p></div>
   <div class="rv-text"><h2 class="brush" id="rv3"></h2><div class="rv-role" id="rv3s"></div><p class="rv-hello" id="rv4"></p>
     <div class="rv-act"><button class="btn ghost" id="rvLater"></button><button class="btn" id="rvGo"></button></div></div>
+</div>
+
+<!-- ======================= prologue: once, before the very first game -->
+<div class="screen hidden" id="prologue">
+  <div class="en-art"><img class="en-img" src="assets/art/reveal-landscape.webp" alt=""></div>
+  <div class="pr-cast"><div id="prA"></div><div id="prB"></div></div>
+  <div class="pr-text"><p id="pr1"></p><p id="pr2"></p><p class="pr-q" id="pr3"></p></div>
+  <div class="pr-act"><button class="btn" id="prGo"></button></div>
 </div>
 
 <!-- ======================= ending: after 기신 falls for the first time -->
