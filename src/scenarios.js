@@ -169,27 +169,33 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-eye', pz: 'eye', puzzle: true, eyeReach: 64, title: '급소', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 26, map: 'lesson', homeR: 9999, noRegen: true, ki: [40, 0], seed: 2003,
+    id: 'pz-eye', pz: 'eye', puzzle: true, title: '급소', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [48, 0], seed: 2003,
     setup(A) {
-      const S = A.state, c = A.openGround(0.64, 0.5, 120, 1); S.c = c;
-      // a solid band with no land of its own: without an eye it is taken once the net closes
+      const S = A.state, c = A.openGround(0.64, 0.5, 170, 1); S.c = c;
+      // a solid band with no land of its own: without an eye it is taken once the net closes. The eye follows the
+      // real rule (six empty cells of its own land), so the circle to draw is a real one, about a hundred across
       A.group(0, c.x, c.y, 18, 'wall', 'core');
-      A.ring(1, c.x, c.y, 100, -0.1 * Math.PI, 1.3 * Math.PI, 28);
+      A.ring(1, c.x, c.y, 100, -0.08 * Math.PI, 1.08 * Math.PI, 24);
       const cands = [];
-      for (let a = 1.5; a <= 1.72; a += 0.055) for (const d of [58, 62]) for (const r of [26, 28]) cands.push(A.arc(c.x + Math.cos(a * Math.PI) * d, c.y + Math.sin(a * Math.PI) * d, r, 0, Math.PI * 2, 12));
+      for (let a = 1.44; a <= 1.56; a += 0.03) for (const d of [86, 90]) for (const r of [52, 55]) cands.push(A.arc(c.x + Math.cos(a * Math.PI) * d, c.y + Math.sin(a * Math.PI) * d, r, 0, Math.PI * 2, 22));
       S.cands = cands;
     },
     tick(A) {
       pzTick(A); const S = A.state;
-      // eight seconds after the first touch the rival closes the open side
-      // a small closed circle drawn beside the band is its eye: its inside counts as settled land straight away
+      // a closed circle drawn against the band: its inside becomes the band's own land at once
       // (in a real game the golden line does this a moment later; the puzzle would otherwise hang on its timing)
-      if (A.moves() > 0) { const b = A.lastLine(); if (b && b.anchors.length > 5) { const P = b.anchors; const f = P[0], l = P[P.length - 1]; let x = 0, y = 0; for (const q of P) { x += q[0]; y += q[1]; } x /= P.length; y /= P.length; let r = 0; for (const q of P) r += Math.hypot(q[0] - x, q[1] - y); r /= P.length; if (Math.hypot(f[0] - l[0], f[1] - l[1]) < r * 1.1 && r < 45) { A.settleIn(x, y, r * 1.05); A.G.eyeSpot = { team: 0, x, y }; } } }
-      if (A.t >= 8 && !S.closed) { S.closed = true; A.ring(1, S.c.x, S.c.y, 102, 1.3 * Math.PI, 1.92 * Math.PI, 11); }
+      if (A.moves() > 0) { const b = A.lastLine(); if (b && b.anchors.length > 5) { const P = b.anchors; const f = P[0], l = P[P.length - 1]; let x = 0, y = 0; for (const q of P) { x += q[0]; y += q[1]; } x /= P.length; y /= P.length; let r = 0; for (const q of P) r += Math.hypot(q[0] - x, q[1] - y); r /= P.length; if (Math.hypot(f[0] - l[0], f[1] - l[1]) < r * 1.1 && r < 75) { A.settleIn(x, y, r * 1.05); S.eyeAt = { x, y }; } } }
+      // twelve seconds in, the rival closes the open side as tight as it can: right against the band, or outside
+      // whatever the player has put there
+      if (A.t >= 12 && !S.closed) {
+        S.closed = true; const mine = A.G.soldiers.filter((o) => o.team === 0);
+        const R = [102, 135, 165].find((R) => !mine.some((o) => { const d = Math.hypot(o.x - S.c.x, o.y - S.c.y), an = (Math.atan2(o.y - S.c.y, o.x - S.c.x) + 2 * Math.PI) % (2 * Math.PI); return Math.abs(d - R) < 34 && an > 1.0 * Math.PI && an < 2 * Math.PI; })) || 190;
+        A.ring(1, S.c.x, S.c.y, R, 1.08 * Math.PI, 1.92 * Math.PI, Math.round(R * 0.84 * Math.PI / 14));
+      }
     },
     guide(A) { const S = A.state; if (!A.drawable(S.path) && A.t - (S.pt || -9) > 0.5) { S.pt = A.t; S.path = A.bestWall(S.cands, 1); } return S.path ? { kind: 'path', pts: S.path } : null; },
     progress: (A) => t('scp.alive', { n: A.tagged('core'), b: 10 }),
-    check: (A) => A.tagged('core') < 10 ? 'lose' : A.t >= 22 ? 'win' : null,
+    check: (A) => A.tagged('core') < 10 ? 'lose' : A.t >= 26 ? 'win' : null,
     timeout: (A) => A.tagged('core') >= 10 ? 'win' : 'lose',
     stars: (A) => A.G.hinted ? 2 : 3
   },
@@ -247,10 +253,10 @@ export const SCENARIOS = [
     id: 'pz-neck', pz: 'neck', puzzle: true, title: '왕 목덜미', tag: '공격', goal: '60초 안에 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2006,
     setup(A) {
       const S = A.state, E = A.G.sides[1].king; S.dir = E.x > A.G.sides[0].king.x ? 1 : -1;
-      A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 8, 'guard');
-      A.ring(1, E.x, E.y, 120, 0.85 * Math.PI, 1.15 * Math.PI, 5);
+      A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 6, 'guard');
+      A.ring(1, E.x, E.y, 120, 0.85 * Math.PI, 1.15 * Math.PI, 4);
       // our army already stands on the far bank, short of the castle
-      const c = A.spot((E.x - S.dir * 250) / A.W, E.y / A.H); A.group(0, c.x, c.y, 54, 'hold'); S.c = c;
+      const c = A.spot((E.x - S.dir * 220) / A.W, E.y / A.H); A.group(0, c.x, c.y, 58, 'hold'); S.c = c;
       const m = A.G.sides[0].king; A.ring(0, m.x, m.y, 45, 0, Math.PI * 2, 10, 'guard');
       A.settle();
     },
@@ -258,7 +264,8 @@ export const SCENARIOS = [
     guide(A) {
       const S = A.state, E = A.G.sides[1].king;
       if (A.t - (S.gt || -9) > 1.5) { S.gt = A.t; S.g1 = A.cmdSpot(E.x - S.dir * 150, E.y - 110, 10); S.g2 = A.cmdSpot(E.x - S.dir * 150, E.y + 110, 10); }
-      const k = A.stats.dtap, g = k === 0 ? S.g1 : S.g2; if (!g) return null;
+      // charges from above and below by turns: a king hurts fastest when it is closed in from many sides
+      const k = A.stats.dtap, g = (k % 2 === 0 ? S.g1 : S.g2) || S.g1 || S.g2; if (!g) return null;
       return A.stats.cmd > k ? { kind: 'tap2', at: g } : { kind: 'hold', at: g };
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
@@ -271,10 +278,10 @@ export const SCENARIOS = [
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
       // 동이's army is already over the river and marching on our king; his own king has only a few guards
-      const g = A.spot((A.riverX(K.y) + S.dir * 240) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, 24, 'charge');
+      const g = A.spot((A.riverX(K.y) + S.dir * 280) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, 18, 'charge');
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 3, 'guard');
       A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 10, 'guard');
-      const c = A.spot((E.x - S.dir * 170) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, 52, 'hold'); S.c = c;
+      const c = A.spot((E.x - S.dir * 160) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, 56, 'hold'); S.c = c;
       A.settle();
     },
     tick(A) { pzTick(A); },
