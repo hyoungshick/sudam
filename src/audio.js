@@ -2,6 +2,7 @@
 // Instruments are synthesised: gayageum plucks (Karplus-Strong, rendered once into buffers), janggu and buk drums,
 // FM bells, a gong, and go-stone clicks for captured groups.
 import { SIXTEENTH, clamp } from './map.js';
+import { getLang } from './i18n.js';
 
 const PENTA_PC = [2, 4, 6, 9, 11]; // D major pentatonic
 const isPenta = (n) => PENTA_PC.includes(((n % 12) + 12) % 12);
@@ -67,11 +68,13 @@ export const AU = {
     if (on && this.loops.calm) this.playLoop('calm', this.ctx.currentTime + 0.05);
     else if (!on && this.loopNow && this.loopNow.k === 'calm') this.stopLoop(1.0);
   },
-  // short Korean call-outs (assets/voice); missing files are simply skipped
-  voices: {},
-  loadVoices() {
+  // short call-outs (assets/voice/<key>-<lang>.wav) in the language of the game; loaded the first time a language is
+  // used, and a language without its recording stays silent rather than speaking another language
+  voices: {}, voiceLangs: {},
+  loadVoices(lang) {
+    lang = lang || getLang(); if (this.voiceLangs[lang]) return; this.voiceLangs[lang] = 1;
     for (const k of ['battle-start', 'king-danger', 'victory', 'defeat']) {
-      fetch(`./assets/voice/${k}-ko.wav`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.voices[k] = buf; }).catch(() => {});
+      fetch(`./assets/voice/${k}-${lang}.wav`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.voices[k + '-' + lang] = buf; }).catch(() => {});
     }
   },
   // every voice clip is played at the same loudness: Gemini's clips range from -16 to -23 dB RMS
@@ -95,7 +98,8 @@ export const AU = {
   },
   sayAt: {},
   say(k, gap) {
-    const b = this.voices[k]; if (!b || !this.ctx || this.voice === false) return; // the voice lines are Korean
+    if (!this.ctx || this.voice === false) return;
+    const lang = getLang(); this.loadVoices(lang); const b = this.voices[k + '-' + lang]; if (!b) return;
     const now = this.ctx.currentTime; if (gap && now - (this.sayAt[k] || -99) < gap) return; this.sayAt[k] = now;
     this.speak(b, 0.85, 0.15);
   },
