@@ -1,6 +1,6 @@
 export default {
   html: {
-    k000: '紅陣', k001: '0<small>目</small>', k002: '兵 0/300', k003: '青陣', k004: '0<small>目</small>', k005: '兵 0/300',
+    k000: '紅陣', k170: 'ヒント', k001: '0<small>目</small>', k002: '兵 0/300', k003: '青陣', k004: '0<small>目</small>', k005: '兵 0/300',
     k006: '手談', k008: 'リアルタイム囲碁 · REAL-TIME GO', k009: 'ひとりで', k010: '六人の相手と対局', k011: '練習', k012: '一つずつ覚える',
     k013: '<b>ふたりで</b><small>オンライン対局を準備中</small>', k014: '<b>ルール</b><small>絵で見るルールブック</small>',
     k015: '対局の準備', k016: 'コンピュータと対局', k017: '自分', k018: '相手', k019: '相手', k020: '地図', k021: '地図を選ぶ', k022: '戻る', k023: '対局開始',
@@ -98,7 +98,7 @@ export default {
     'opp.draw': '引き分けか。もう一局どうだ。', 'opp.next': '次の相手：{name}（{role}）', 'opp.play': '{name}に挑戦',
     'res.draw': '両国の点数が同じです', 'res.win2p': '{who}の勝ち', 'res.win': '勝利', 'res.lose': '敗北', 'res.drawBig': '引き分け',
     'res.king': '{who}が{loser}の王を倒しました', 'res.time': '三分が過ぎ、地とアゲハマを数えます',
-    'sc.ok': '{title} 成功', 'sc.fail': '{title} 失敗', 'sc.goal': '目標：{goal}', 'sc.next': '次のシナリオ',
+    'sc.ok': '{title} 成功', 'sc.fail': '{title} 失敗', 'sc.goal': '目標：{goal}', 'sc.next': '次の段階',
     'hud.terr': '目', 'hud.meta': '兵 {n}/{cap}', 'hud.pri': 'アゲハマ {n}', 'hud.flag': '旗 {n}', 'hud.goal': '目標',
     'title.play': '{total}人の相手と対局', 'title.playBeat': '{total}人中{beat}人に勝利',
     'ros.lockRole': '前の相手に勝つと', 'ros.about': '{name} · {role}  {about}  （{w}勝{l}敗）', 'ros.aboutNew': '{name} · {role}  {about}',
@@ -125,8 +125,8 @@ export default {
     'sc.two-eyes.g3.pc': "一つ目の眼ができました。別の側にもう一つ円をドラッグして二眼にしましょう",
     'sc.guard-king.g2.pc': "次は王のそばで左ボタンを押し続けてから離し、濃い落款を押しましょう",
     'sc.guard-king.g4': "王のまわりが空かないように守りましょう",
-    'sc.castle.g4': "力が足りなければ薄い落款をはじいて分隊を送り足しましょう",
-    'sc.castle.g4.pc': "力が足りなければ右クリックで薄い落款を押して分隊を送り足しましょう",
+    'sc.castle.g4': "力が足りなければ淡い落款をはじいて分隊を送り足しましょう",
+    'sc.castle.g4.pc': "力が足りなければ右クリックで淡い落款を押して分隊を送り足しましょう",
     'sc.first-match.g1.pc': "まず川に寄せてドラッグで陣を張り、地を広げましょう",
     'sc.first-match.g2': "敵が王に近づいています。王と敵の間に濃い落款を押しましょう",
     'sc.first-match.g3': "兵に余裕があります。相手の地を長押しして兵を集めましょう",
