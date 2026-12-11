@@ -16,7 +16,7 @@ export const SCENARIOS = [
   // and is skipped with a word if the player already knows it); after that he only puts in a word when the board
   // asks for one: the king pressed, the rival ahead, ki left unused, a hand resting.
   {
-    id: 'first-game', title: '첫 대국', tag: '대국', coach: true, opp: 'dongi', map: 'river-bend', time: 180, dead: true, seed: 1900, ki: [90, 40],
+    id: 'first-game', title: '첫 대국', tag: '대국', coach: true, opp: 'dongi', map: 'lesson', time: 180, dead: true, seed: 1900, ki: [90, 40],
     goal: '3분 뒤 집과 포로로 앞서기',
     tip: '처음 1분은 강과 가장자리에 기대어 집을 넓히고, 상대가 왕에게 다가오면 왕 곁에 진한 낙관을 찍으세요.',
     // the opening is gentle: each new gesture stops the board until the player touches it, the spot to use is marked, and
@@ -120,7 +120,7 @@ export const SCENARIOS = [
   // ki is fixed and moves (seals and lines) are counted, so the obvious play falls short and the key move has to be found.
   // 박 훈장 sets each one and gives a hint on request (then the best mark is two stars).
   {
-    id: 'pz-dyke', pz: 'dyke', puzzle: true, title: '터진 둑', tag: '잡기', goal: '한 수로 적 무리 잡기', moves: 1, time: 30, map: 'river-bend', homeR: 9999, noRegen: true, ki: [26, 0], seed: 2001,
+    id: 'pz-dyke', pz: 'dyke', puzzle: true, title: '터진 둑', tag: '잡기', goal: '한 수로 적 무리 잡기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [26, 0], seed: 2001,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.back = S.dir > 0 ? Math.PI : 0;
       const c = A.near(K.x + S.dir * 170, K.y - 10); S.c = c;
@@ -143,7 +143,7 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-river', pz: 'river', puzzle: true, title: '강가로 몰기', tag: '잡기', goal: '기 24로 강가의 무리 잡기', moves: 1, time: 30, map: 'river-bend', homeR: 9999, noRegen: true, ki: [24, 0], seed: 2002,
+    id: 'pz-river', pz: 'river', puzzle: true, title: '강가로 몰기', tag: '잡기', goal: '기 24로 강가의 무리 잡기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [24, 0], seed: 2002,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.toward = S.dir > 0 ? 0 : Math.PI;
       // a band standing with its back to the river on our bank, away from the bridges and the ford
@@ -169,14 +169,14 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-eye', pz: 'eye', puzzle: true, eyeReach: 64, title: '급소', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 26, map: 'river-bend', homeR: 9999, noRegen: true, ki: [40, 0], seed: 2003,
+    id: 'pz-eye', pz: 'eye', puzzle: true, eyeReach: 64, title: '급소', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 26, map: 'lesson', homeR: 9999, noRegen: true, ki: [40, 0], seed: 2003,
     setup(A) {
       const S = A.state, c = A.openGround(0.64, 0.5, 120, 1); S.c = c;
       // a solid band with no land of its own: without an eye it is taken once the net closes
       A.group(0, c.x, c.y, 18, 'wall', 'core');
       A.ring(1, c.x, c.y, 100, -0.1 * Math.PI, 1.3 * Math.PI, 28);
       const cands = [];
-      for (let a = 1.5; a <= 1.72; a += 0.055) for (const d of [60, 64]) for (const r of [22, 25]) cands.push(A.arc(c.x + Math.cos(a * Math.PI) * d, c.y + Math.sin(a * Math.PI) * d, r, 0, Math.PI * 2, 12));
+      for (let a = 1.5; a <= 1.72; a += 0.055) for (const d of [58, 62]) for (const r of [26, 28]) cands.push(A.arc(c.x + Math.cos(a * Math.PI) * d, c.y + Math.sin(a * Math.PI) * d, r, 0, Math.PI * 2, 12));
       S.cands = cands;
     },
     tick(A) {
@@ -184,7 +184,7 @@ export const SCENARIOS = [
       // eight seconds after the first touch the rival closes the open side
       // a small closed circle drawn beside the band is its eye: its inside counts as settled land straight away
       // (in a real game the golden line does this a moment later; the puzzle would otherwise hang on its timing)
-      if (A.moves() > 0) { const b = A.lastLine(); if (b && b.anchors.length > 5) { const P = b.anchors; const f = P[0], l = P[P.length - 1]; let x = 0, y = 0; for (const q of P) { x += q[0]; y += q[1]; } x /= P.length; y /= P.length; let r = 0; for (const q of P) r += Math.hypot(q[0] - x, q[1] - y); r /= P.length; if (Math.hypot(f[0] - l[0], f[1] - l[1]) < r * 1.1 && r < 45) A.settleIn(x, y, r * 1.05); } }
+      if (A.moves() > 0) { const b = A.lastLine(); if (b && b.anchors.length > 5) { const P = b.anchors; const f = P[0], l = P[P.length - 1]; let x = 0, y = 0; for (const q of P) { x += q[0]; y += q[1]; } x /= P.length; y /= P.length; let r = 0; for (const q of P) r += Math.hypot(q[0] - x, q[1] - y); r /= P.length; if (Math.hypot(f[0] - l[0], f[1] - l[1]) < r * 1.1 && r < 45) { A.settleIn(x, y, r * 1.05); A.G.eyeSpot = { team: 0, x, y }; } } }
       if (A.t >= 8 && !S.closed) { S.closed = true; A.ring(1, S.c.x, S.c.y, 102, 1.3 * Math.PI, 1.92 * Math.PI, 11); }
     },
     guide(A) { const S = A.state; if (!A.drawable(S.path) && A.t - (S.pt || -9) > 0.5) { S.pt = A.t; S.path = A.bestWall(S.cands, 1); } return S.path ? { kind: 'path', pts: S.path } : null; },
@@ -194,7 +194,7 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-ford', pz: 'ford', puzzle: true, title: '다리목', tag: '수비', goal: '40초 동안 왕 기력 50 지키기', moves: 2, time: 40, map: 'river-bend', homeR: 9999, noRegen: true, ki: [56, 0], seed: 2004,
+    id: 'pz-ford', pz: 'ford', puzzle: true, title: '다리목', tag: '수비', goal: '40초 동안 왕 기력 50 지키기', moves: 2, time: 40, map: 'lesson', homeR: 9999, noRegen: true, ki: [56, 0], seed: 2004,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1;
       // the army stands across from the upper bridge: it will cross there, not at the ford straight ahead of the king
@@ -219,7 +219,7 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-empty', pz: 'empty', puzzle: true, title: '빈 땅 먼저', tag: '집', goal: '가운데 빈 땅을 내 집으로', moves: 1, time: 20, map: 'river-bend', homeR: 9999, noRegen: true, ki: [26, 0], seed: 2005,
+    id: 'pz-empty', pz: 'empty', puzzle: true, title: '빈 땅 먼저', tag: '집', goal: '가운데 빈 땅을 내 집으로', moves: 1, time: 20, map: 'lesson', homeR: 9999, noRegen: true, ki: [26, 0], seed: 2005,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.mouth = S.dir > 0 ? 0 : Math.PI;
       const c = A.openGround((K.x + S.dir * 300) / A.W, K.y / A.H, 120, 0); S.c = c;
@@ -244,7 +244,7 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-neck', pz: 'neck', puzzle: true, title: '왕 목덜미', tag: '공격', goal: '60초 안에 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'river-bend', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2006,
+    id: 'pz-neck', pz: 'neck', puzzle: true, title: '왕 목덜미', tag: '공격', goal: '60초 안에 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2006,
     setup(A) {
       const S = A.state, E = A.G.sides[1].king; S.dir = E.x > A.G.sides[0].king.x ? 1 : -1;
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 8, 'guard');
@@ -267,7 +267,7 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'river-bend', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
+    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
       // 동이's army is already over the river and marching on our king; his own king has only a few guards
