@@ -1,9 +1,15 @@
 {
+ "tut-goal": {
+  "ko": "자, 첫 대국일세. 집을 넓게 짓고, 동이 왕을 사방에서 에워싸 기력을 다 빼면 그 자리에서 이기네. 자네 왕도 에워싸이지 않게 지켜야 하네. 삼 분이 끝나면 집과 포로가 많은 쪽이 이기지.",
+  "en": "Now then, your first game. Build wide land, and if you surround Dongi's king from every side until its strength runs out, you win on the spot. Keep your own king from being surrounded too. When three minutes are up, more land and prisoners wins.",
+  "ja": "さて、初めての対局じゃ。地を広く築き、トンイの王を四方から囲んで気力を尽きさせれば、その場で勝ちじゃ。そなたの王も囲まれぬよう守らねばならん。三分が過ぎれば、地とアゲハマの多い方が勝つ。",
+  "zh": "好，这是你的第一盘棋。把地盘建得大大的；从四面围住童伊的王，耗尽它的气力，就能当场获胜。你的王也别让人围住。三分钟结束时，地和提子多的一方获胜。"
+ },
  "tut-open": {
-  "ko": "자, 첫 대국일세. 삼 분 뒤 집과 포로가 많은 쪽이 이기네. 먼저 왕 곁 빈 땅을 꾹 눌렀다 떼어 보게.",
-  "en": "Now then, your first game. In three minutes, whoever has more land and prisoners wins. Start by pressing on the empty ground beside your king, then let go.",
-  "ja": "さて、初めての対局じゃ。三分後に地とアゲハマの多い方が勝つ。まずは王のそばの空き地をぐっと押して、離してみなされ。",
-  "zh": "好，这是你的第一盘棋。三分钟后，地和提子多的一方获胜。先在王旁边的空地上按住，再松开。"
+  "ko": "먼저 터부터 잡세. 왕 곁 빈 땅을 꾹 눌렀다 떼어 보게.",
+  "en": "First, stake out your ground. Press on the empty ground beside your king, then let go.",
+  "ja": "まずは地を取ろう。王のそばの空き地をぐっと押して、離してみなされ。",
+  "zh": "先占地盘。在王旁边的空地上按住，再松开。"
  },
  "tut-seal_ok": {
   "ko": "그렇지. 낙관 둘레가 자네 땅이 되네. 금빛 선이 지나가면 땅이 굳지.",
