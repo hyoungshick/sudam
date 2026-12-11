@@ -57,7 +57,8 @@ export const SCENARIOS = [
       // the next gesture, when the game calls for it
       // first what the game is for (the board runs slowly while he says it), then the first seal
       if (!S.goal) { S.goal = performance.now(); A.say('tut.goal', { sticky: true, again: true }); A.slow(true); return; }
-      if (!S.done.seal && (performance.now() - S.goal > 10500 || st.dark > 0)) return begin('seal', 'tut.open', st.dark > 0);
+      // he finishes the whole explanation first (or at least a reading time, without sound); a seal made meanwhile moves on
+      if (!S.done.seal && ((performance.now() - S.goal > 10500 && !A.speaking()) || st.dark > 0)) return begin('seal', 'tut.open', st.dark > 0);
       if (S.done.seal && !S.done.seal2 && t >= S.cool) return begin('seal2', 'tut.seal2', st.dark > 1);
       if (S.done.seal2 && !S.done.line) return begin('line', 'tut.line', st.line > 0);
       // the opening is over: 동이 wakes up, and a few seconds later a band of his walks in
