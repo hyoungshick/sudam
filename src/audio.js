@@ -9,7 +9,7 @@ const isPenta = (n) => PENTA_PC.includes(((n % 12) + 12) % 12);
 const mtof = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
 export const AU = {
-  ctx: null, on: true, t0: 0, step: 0, nextTime: 0, timer: null, intensity: 0.15, climax: false, countdown: false, settleQ: [],
+  ctx: null, on: true, musicVol: 1, sfxVol: 1, t0: 0, step: 0, nextTime: 0, timer: null, intensity: 0.15, climax: false, countdown: false, settleQ: [],
   fxQ: [], lowPower: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4, playerTeam: 0, dieIdx: 0, spawnIdx: 0, tension: 0, phrase: null,
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -22,8 +22,11 @@ export const AU = {
     // a brick-wall limiter last, so a pile of notes never clips into crackle
     const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -4; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12;
     comp.connect(lim).connect(this.master);
-    this.music = ctx.createGain(); this.music.gain.value = 0.55; this.music.connect(comp);
-    this.sfx = ctx.createGain(); this.sfx.gain.value = 0.8; this.sfx.connect(comp);
+    // the player's own volume settings sit after the game's music and effects buses, which the game moves itself
+    this.musicUser = ctx.createGain(); this.musicUser.gain.value = this.musicVol; this.musicUser.connect(comp);
+    this.sfxUser = ctx.createGain(); this.sfxUser.gain.value = this.sfxVol; this.sfxUser.connect(comp);
+    this.music = ctx.createGain(); this.music.gain.value = 0.55; this.music.connect(this.musicUser);
+    this.sfx = ctx.createGain(); this.sfx.gain.value = 0.8; this.sfx.connect(this.sfxUser);
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const nd = this.noise.getChannelData(0); for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
@@ -131,6 +134,7 @@ export const AU = {
   running() { return !!(this.ctx && this.timer && this.ctx.state === 'running'); },
   clockTime() { return this.ctx.currentTime - this.t0; },
   setOn(v) { this.on = v; if (this.master) this.master.gain.setTargetAtTime(v ? 0.85 : 0, this.ctx.currentTime, 0.05); },
+  setVolumes(m, f) { this.musicVol = m; this.sfxVol = f; if (this.ctx) { this.musicUser.gain.setTargetAtTime(m, this.ctx.currentTime, 0.05); this.sfxUser.gain.setTargetAtTime(f, this.ctx.currentTime, 0.05); } },
   // The music walks through four sections of eight bars, each with its own mode, rhythm and lead instrument.
   // When the player's king or a group is in danger it switches to the darker gyemyeon section.
   SECTIONS: [

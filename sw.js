@@ -1,7 +1,7 @@
 // SUDAM service worker: plays offline, and always takes fresh code when online.
 // Code and the page are fetched from the network first (revalidating past the HTTP cache) and fall back to
 // the saved copy; fonts, three.js, voices and icons are served from the saved copy first.
-const CACHE = 'sudam-v7';
+const CACHE = 'sudam-v8';
 const CORE = [
   './',
   './index.html',
@@ -114,8 +114,6 @@ const CORE = [
   './vendor/fonts/black-han-sans-99-400-normal.woff2',
   './vendor/fonts/black-han-sans-korean-400-normal.woff2',
   './vendor/fonts/black-han-sans-latin-400-normal.woff2',
-  './vendor/fonts/cinzel-latin-800-normal.woff2',
-  './vendor/fonts/cinzel-latin-900-normal.woff2',
   './vendor/fonts/gowun-batang-0-400-normal.woff2',
   './vendor/fonts/gowun-batang-0-700-normal.woff2',
   './vendor/fonts/gowun-batang-10-400-normal.woff2',
@@ -308,9 +306,6 @@ const CORE = [
   './vendor/fonts/gowun-batang-latin-ext-700-normal.woff2',
   './vendor/fonts/gowun-batang-vietnamese-400-normal.woff2',
   './vendor/fonts/gowun-batang-vietnamese-700-normal.woff2',
-  './vendor/fonts/inter-latin-700-normal.woff2',
-  './vendor/fonts/inter-latin-800-normal.woff2',
-  './vendor/fonts/inter-latin-900-normal.woff2',
   './vendor/fonts/nanum-brush-script-0-400-normal.woff2',
   './vendor/fonts/nanum-brush-script-10-400-normal.woff2',
   './vendor/fonts/nanum-brush-script-100-400-normal.woff2',
@@ -405,7 +400,6 @@ const CORE = [
   './vendor/fonts/nanum-brush-script-99-400-normal.woff2',
   './vendor/fonts/nanum-brush-script-korean-400-normal.woff2',
   './vendor/fonts/nanum-brush-script-latin-400-normal.woff2',
-  './vendor/fonts/russo-one-latin-400-normal.woff2',
   './vendor/fonts/sudam-hanja-0.woff2',
   './vendor/fonts/sudam-hanja-1.woff2',
   './vendor/fonts/sudam-hanja-4.woff2',

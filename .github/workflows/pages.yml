@@ -22,8 +22,9 @@ jobs:
       - name: Collect the site
         run: |
           mkdir -p _site
-          cp index.html editor.html sw.js manifest.webmanifest _site/
+          cp index.html editor.html privacy.html sw.js manifest.webmanifest _site/
           cp -r vendor src assets maps _site/
+          sed -i "s/const VERSION = 'v7';/const VERSION = 'v7 (web ${GITHUB_SHA::7})';/" _site/src/main.js
           # fail the deploy if a file the game needs is missing
           for f in index.html sw.js manifest.webmanifest maps/index.json src/main.js; do test -f "_site/$f" || { echo "missing $f"; exit 1; }; done
       - uses: actions/configure-pages@v5
