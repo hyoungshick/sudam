@@ -2063,13 +2063,13 @@ function uiScale() {
 uiScale(); addEventListener('resize', uiScale);
 
 // language: page text, then the buttons on the title screen
-applyDom(); AU.voice = getLang() === 'ko';
+applyDom(); // call-outs speak in every language that has its recordings (assets/voice/<key>-<lang>.wav)
 function buildLangs() {
   const box = $('langs'); box.innerHTML = '';
   for (const [c, name] of LANGS) {
     const b = document.createElement('button'); b.textContent = name; b.lang = c; if (c === getLang()) b.classList.add('on');
     b.onclick = () => {
-      setLang(c); AU.voice = c === 'ko'; setTeams(); buildTeamTextures(); buildLangs(); refreshTitle();
+      setLang(c); if (AU.ctx) AU.loadVoices(c); setTeams(); buildTeamTextures(); buildLangs(); refreshTitle();
       [...$('dots').children].forEach((d, i) => d.setAttribute('aria-label', t('rules.page', { n: i + 1 }))); setPage(page);
     };
     box.appendChild(b);
