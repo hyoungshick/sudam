@@ -1237,7 +1237,9 @@ function checkGroups() {
       forNear(px, py, 24, (o) => { if (!occ && o.team === tm && (o.x - px) ** 2 + (o.y - py) ** 2 < 24 * 24) occ = true; });
       if (!occ) eye++;
     }
-    if (eye >= CFG.eyeCells) { for (const s of gp) s.atari = 0; continue; }
+    // the eye lesson: the closed circle the player drew beside the band is its eye, whatever the soldiers do inside it later
+    const madeEye = G.eyeSpot && G.eyeSpot.team === tm && dist(cx, cy, G.eyeSpot.x, G.eyeSpot.y) < R;
+    if (eye >= CFG.eyeCells || madeEye) { for (const s of gp) s.atari = 0; continue; }
     let enemy = 0;
     forNear(cx, cy, r + 70, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d < r * 0.5 || d > r + 70) return; enemy |= 1 << ((((Math.atan2(o.y - cy, o.x - cx) + Math.PI) / (Math.PI / 4)) | 0) % 8); });
     let blocked = enemy;
@@ -2185,6 +2187,8 @@ async function loadMaps() {
   try { MAPS = await (await fetch('./maps/index.json')).json(); } catch (_) { MAPS = []; }
   await Promise.all(MAPS.map(async (e) => { try { MAPSPEC[e.id] = await (await fetch(`./maps/${e.id}.json`)).json(); } catch (_) { /* skip */ } }));
   MAPS = MAPS.filter((e) => MAPSPEC[e.id]);
+  // the lessons play on their own plain board (maps/lesson.json), kept out of the map list
+  for (const sc of SCENARIOS) if (sc.map && !MAPSPEC[sc.map]) try { MAPSPEC[sc.map] = await (await fetch(`./maps/${sc.map}.json`)).json(); MAPSPEC[sc.map].id = sc.map; } catch (_) { /* the lesson falls back to its seed */ }
   for (const o of OPPONENTS) if (o.map) try { MAPSPEC[o.map] = await (await fetch(`./maps/${o.map}.json`)).json(); MAPSPEC[o.map].id = o.map; } catch (_) { /* the rival plays on the chosen map */ }
   let id = null; try { id = localStorage.getItem('sudam.map'); } catch (_) { /* ignore */ }
   const e = MAPS.find((x) => x.id === id) || MAPS[0];
