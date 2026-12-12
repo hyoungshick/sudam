@@ -865,7 +865,7 @@ function chargeOrder(team, x, y, reach) {
     for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; }
   }
   if (G.cmds[team]) { scene.remove(G.cmds[team].ring); disposeGroup(G.cmds[team].ring); G.cmds[team] = null; }
-  if (n) { AU.charge(team, panOf(x)); splash(x, y, TEAMS[team].col, 16, 4, 1.2); if (team === 0 || G.mode === '2p') toast(t('charge', { n })); }
+  if (n) { AU.charge(team, panOf(x)); splash(x, y, TEAMS[team].col, 16, 4, 1.2); if (team === 0 || G.mode === '2p') { toast(t('charge', { n })); G.chargeFx = { team, x: sx / n, y: sy / n, t0: performance.now() }; } }
   return n;
 }
 
@@ -1678,7 +1678,7 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
     spot: (fx, fy) => snap(fx * W, fy * H),
-    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => tutorBusy(), slow: (on) => setSlow(on),
+    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
     pause: () => { G.frozen = true; document.body.classList.add('studying'); }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
@@ -1795,6 +1795,29 @@ function drawLinePreview() {
     gx.restore();
   }
 }
+// what a press is about to do, shown at once: on ground the rival holds, a ring that fills while the finger stays
+// (the gathering starts when it closes) with the word for it; a gathering under way keeps its word; and a charge
+// draws its way to the rival king for a moment, so a double tap reads as an attack on the king, not a march to the spot
+function drawCues(now) {
+  if (!G || G.over) return;
+  const word = (x, y, w, a) => { gx.save(); gx.globalAlpha = a; gx.font = '600 14px "Noto Serif KR", serif'; gx.textAlign = 'center'; gx.textBaseline = 'middle'; gx.lineWidth = 3; gx.strokeStyle = 'rgba(247,241,228,0.95)'; gx.strokeText(w, x, y); gx.fillStyle = 'rgba(32,31,35,0.95)'; gx.fillText(w, x, y); gx.restore(); };
+  for (const w of cmdWait.values()) {
+    const [x, y] = scr(w.x, w.y), k = clamp((performance.now() - w.at) / CMD_WAIT, 0, 1);
+    gx.save(); gx.strokeStyle = 'rgba(32,31,35,0.25)'; gx.lineWidth = 2; gx.beginPath(); gx.arc(x, y, 26, 0, Math.PI * 2); gx.stroke();
+    gx.strokeStyle = 'rgba(32,31,35,0.8)'; gx.lineWidth = 3; gx.beginPath(); gx.arc(x, y, 26, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); gx.stroke(); gx.restore();
+    word(x, y - 42, tr('cue.gather'), 0.4 + 0.6 * k);
+  }
+  const c = G.cmds[0]; if (c && !c.ai) { const [x, y] = scr(c.x, c.y); word(x, y - 46, tr('cue.gather'), 1); }
+  const f = G.chargeFx; if (f) {
+    const a = 1 - (performance.now() - f.t0) / 1800; if (a <= 0) { G.chargeFx = null; return; }
+    const k = G.sides[1 - f.team].king, [x0, y0] = scr(f.x, f.y), [x1, y1] = scr(k.x, k.y), d = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / d, uy = (y1 - y0) / d;
+    const ex = x1 - ux * 30, ey = y1 - uy * 30; // the head stops short of the king
+    gx.save(); gx.globalAlpha = Math.min(1, a * 1.6); gx.strokeStyle = TEAMS[f.team].css; gx.fillStyle = TEAMS[f.team].css; gx.lineWidth = 4; gx.setLineDash([12, 8]); gx.lineDashOffset = -now / 30;
+    gx.beginPath(); gx.moveTo(x0, y0); gx.lineTo(ex, ey); gx.stroke(); gx.setLineDash([]);
+    gx.beginPath(); gx.moveTo(ex + ux * 14, ey + uy * 14); gx.lineTo(ex - uy * 9, ey + ux * 9); gx.lineTo(ex + uy * 9, ey - ux * 9); gx.closePath(); gx.fill(); gx.restore();
+    word((x0 + ex) / 2, (y0 + ey) / 2 - 18, tr('cue.charge'), Math.min(1, a * 1.6));
+  }
+}
 function drawDeny(now) {
   const fx = G && G.denyFx; if (!fx) return;
   const a = (now - fx.t0) / 1300; if (a >= 1) { G.denyFx = null; return; }
@@ -1839,7 +1862,7 @@ function drawGuide(now) {
   const dpr = Math.min(2, devicePixelRatio || 1);
   if (gcv.width !== Math.round(innerWidth * dpr) || gcv.height !== Math.round(innerHeight * dpr)) { gcv.width = Math.round(innerWidth * dpr); gcv.height = Math.round(innerHeight * dpr); }
   gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, innerWidth, innerHeight);
-  drawDeny(now); drawZones(now); drawLinePreview();
+  drawDeny(now); drawZones(now); drawLinePreview(); drawCues(now);
   const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() && (!sc.puzzle || G.hinted) ? sc.guide(scenarioAPI()) : null;
   const txt = g && g.text ? sn(sc, g.text) : '';
   if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
