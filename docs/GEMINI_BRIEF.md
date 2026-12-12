@@ -76,7 +76,7 @@ Voice: a hearty woodcutter in his thirties, loud chest voice, rough and cheerful
 
 | line | ko | en | ja | zh |
 |---|---|---|---|---|
-| hello | 도끼질이나 바둑이나 세게 내리치면 그만이오. | Go or firewood, you just swing hard. | 斧も碁も、強く振り下ろせばいい。 | 砍柴下棋，使劲砍下去就行。 |
+| hello | 도끼질이나 수담이나 세게 내리치면 그만이오. | Sudam or firewood, you just swing hard. | 斧も手談も、強く振り下ろせばいい。 | 砍柴也好，手谈也好，使劲砍下去就行。 |
 | win | 허허, 왕부터 잡으면 되는 것을. | Ha, catch the king and that’s that. | ははっ、王を取ればいいのさ。 | 哈哈，抓住王就完事了。 |
 | lose | 집 짓는 것도 배워야겠소. | Maybe I should learn to build. | 地の作り方も覚えないとな。 | 看来得学学怎么围地了。 |
 | capture | 한 번에 쓸어 담았소! | Swept them all up in one go! | 一気にかっさらったぞ！ | 一下子全收了！ |

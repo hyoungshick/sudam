@@ -590,7 +590,7 @@ function newGame(mode, keepMap, opts) {
     if (sc.puzzle && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start (two stars at most, as with the button)
     $('studyNote').textContent = t(sc.puzzle ? 'study.pz' : 'study.ls'); }
   if (opp && !AUTOPLAY) { loadOppVoice(opp); setTimeout(() => oppSays('hello'), sc ? 5200 : 900); }
-  setTimeout(() => AU.say('battle-start'), 300);
+  if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
   if (!sc && !AUTOPLAY) setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
@@ -695,11 +695,19 @@ function moveHold(id, x, y) {
 }
 // a line being drawn takes soldiers as fast as the brush moves, so the ink stays solid under the finger: what limits a
 // line is ki, the army cap and the short pause after a seal, not how quickly the hand moves
+// why a seal or line stops growing (the army is full, or ki ran out): shown beside its count, with the bar that limits it
+// flashing once, so a line that covers only its first stretch is understood rather than taken for a fault
+function holdLimit(h, short) {
+  const sd = G.sides[h.team], lim = !short ? '' : used(h.team) >= CFG.cap ? 'cap' : sd.ki < CFG.kiCost * (h.mult || 1) ? 'ki' : '';
+  if (lim && lim !== h.lim && (h.team === 0 || G.mode === '2p')) { const sx = h.team ? 'R' : 'L', el = lim === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+  h.lim = lim;
+}
 function fillLine(h) {
   const sd = G.sides[h.team]; if (sd.cool > 0) return;
   const cost = CFG.kiCost * (h.mult || 1), need = Math.min(CFG.maxBatch, Math.ceil(h.len / CFG.lineGap) + 1); let got = 0;
   while (h.count < need && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; got++; }
   if (got) AU.holdNote(h.count, h.team, panOf(h.x));
+  holdLimit(h, h.count < need);
 }
 // the stroke of a line being drawn, with its reach (how far the soldiers held so far will go) shown on it
 function restroke(h) {
@@ -830,7 +838,7 @@ function beginCmd(team, x, y, ai, full) {
   const r = ai ? CFG.cmdR : CMD_R_HAND, ring = ensoMesh(TEAMS[team].dark, 0.03); ring.scale.setScalar(r / 10 * 2.2 * (ai ? 1 : 0.25)); scene.add(ring);
   // the small mark at the finger: a child of the ring, so its scale is set against the ring's (it used to inherit it and grew huge)
   const dot = ensoMesh(TEAMS[team].col, 0.12); dot.scale.setScalar(2.8 / ring.scale.x); ring.add(dot); dot.rotation.x = 0; dot.position.z = 0.001;
-  G.cmds[team] = { x, y, ring, dot, r, grow: ai ? 1 : 0.25, ai: !!ai, full: !!full, life: ai ? 2.8 : 1e9, recruitT: 0, n: 0 };
+  G.cmds[team] = { x, y, x0: x, y0: y, ring, dot, r, grow: ai ? 1 : 0.25, ai: !!ai, full: !!full, life: ai ? 2.8 : 1e9, recruitT: 0, n: 0 };
   if (ai) { ring.scale.multiplyScalar(0.6); dot.scale.setScalar(2.8 / ring.scale.x); }
   AU.cmd(team, panOf(x));
 }
@@ -842,9 +850,12 @@ function endCmd(team) {
 
 // double-tap on the far side: soldiers near the tap stop holding and charge the enemy king
 // double tap: the soldiers near the tap become one squad sworn to the king; the squad finds its way and closes in from several sides
+// a player's gathering or charge leaves the walls drawn with a line where they are; and a gathering dragged across our own
+// land does not sweep up the seals that hold it: those join only if they were within reach of where the finger first pressed
+const keepsHome = (s, c) => s.mode === 'wall' || (!!c && s.mode === 'hold' && G.settled[tIndex(s.x, s.y)] === s.team && dist(s.x, s.y, c.x0, c.y0) > c.r);
 function chargeOrder(team, x, y, reach) {
   let n = 0, sx = 0, sy = 0; const pick = [];
-  for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && s.mode !== 'charge' && dist(s.x, s.y, x, y) < (reach || CFG.cmdR)) { pick.push(s); sx += s.x; sy += s.y; n++; }
+  for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && s.mode !== 'charge' && !(reach === CMD_R_HAND && keepsHome(s)) && dist(s.x, s.y, x, y) < (reach || CFG.cmdR)) { pick.push(s); sx += s.x; sy += s.y; n++; }
   if (n) {
     const sq = newSquad(team, sx / n, sy / n); sq.force = 'king';
     for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; }
@@ -1134,6 +1145,7 @@ function tick16(step) {
     if (sd.cool > 0) { h.t = 0; continue; }
     if (h.line) fillLine(h); // a line waiting on the pause or on ki catches up at once
     for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
+    if (!h.line) holdLimit(h, h.count < CFG.maxBatch);
     if (h.line) coverStroke(h);
   }
   G.budget = { clash: 2, pop: 2, fade: 2 };
@@ -1325,7 +1337,7 @@ function loadOppVoice(opp) {
   }
 }
 function playOppVoice(line) {
-  AU.speak(OPPV[line], 0.9, G && G.opp && G.opp.id === 'gisin' ? 0.3 : 0.06); // 기신 speaks from the mist
+  AU.speak(OPPV[line], 0.9, G && G.opp && G.opp.id === 'gisin' ? 0.3 : 0.06, { maxWait: 3 }); // 기신 speaks from the mist
 }
 function oppSays(line) {
   if (!G || !G.opp || AUTOPLAY || G.mode !== 'ai') return;
@@ -1377,7 +1389,7 @@ function update(dt) {
   for (const tm of [0, 1]) {
     const c = G.cmds[tm]; if (!c) continue;
     c.recruitT -= dt; if (c.recruitT > 0) continue; c.recruitT = 0.2;
-    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && !c.full && (s.mode === 'charge' || s.mode === 'free' || sideOf(s.x, s.y) === tm)) && dist(s.x, s.y, c.x, c.y) < (c.r || CFG.cmdR) * Math.max(0.3, c.grow == null ? 1 : c.grow)) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
+    for (const s of G.soldiers) if (s.team === tm && s.mode !== 'cmd' && s.mode !== 'guard' && !(c.ai && !c.full && (s.mode === 'charge' || s.mode === 'free' || sideOf(s.x, s.y) === tm)) && !(!c.ai && keepsHome(s, c)) && dist(s.x, s.y, c.x, c.y) < (c.r || CFG.cmdR) * Math.max(0.3, c.grow == null ? 1 : c.grow)) { s.mode = 'cmd'; const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * 50; s.cox = Math.cos(a) * r; s.coy = Math.sin(a) * r; s.flash = 0.25; c.n++; }
   }
 
   // kings: move to the safest nearby spot, never through enemy soldiers
@@ -1658,9 +1670,9 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
     spot: (fx, fy) => snap(fx * W, fy * H),
-    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => performance.now() < tutorVoiceEnd, slow: (on) => setSlow(on),
+    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => performance.now() < tutorVoiceEnd || tutorPending.size > 0, slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
-    pause: () => { G.frozen = true; document.body.classList.add('studying'); }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
+    pause: () => { G.frozen = true; document.body.classList.add('studying'); }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
@@ -1709,8 +1721,10 @@ function scenarioAPI() {
     cmdSpot(x, y, min) {
       let best = null, bd = 1e9;
       for (let yy = 60; yy < H - 60; yy += 20) for (let xx = 60; xx < W - 60; xx += 20) {
-        const why = placeWhy(0, xx, yy); if (!why || enemyBlock(0, xx, yy) === '' || !walkable(xx, yy)) continue;
-        let mine = 0; for (const s of G.soldiers) if (s.team === 0 && s.mode !== 'guard' && dist(s.x, s.y, xx, yy) < CFG.cmdR * 0.8) mine++;
+        // where a press really starts a gathering (pressAt turns a refusal on our own side that is only about rival soldiers
+        // close by into a seal a step away), counting the soldiers it would take (walls stay)
+        const why = placeWhy(0, xx, yy); if (!why || enemyBlock(0, xx, yy) === '' || !walkable(xx, yy) || (sideOf(xx, yy) === 0 && why === tr('deny.near'))) continue;
+        let mine = 0; for (const s of G.soldiers) if (s.team === 0 && s.mode !== 'guard' && s.mode !== 'wall' && dist(s.x, s.y, xx, yy) < CFG.cmdR * 0.8) mine++;
         const d = dist(xx, yy, x, y); if (mine >= (min || 15) && d < bd) { bd = d; best = { x: xx, y: yy }; }
       }
       return best;
@@ -1802,8 +1816,10 @@ function guideWord(x, y, key) {
 // the ground round the enemy king where no seal may go: a dotted ring while the player's finger is down, or when a press there was refused
 function drawZones(now) {
   if (!G || G.over || G.mode === '2p') return;
-  let a = 0; for (const h of G.holds.values()) if (h.team === 0) a = 0.45;
-  const fx = G.denyFx, k = G.sides[1].king;
+  // while a finger is down it shows only as the finger (or the end of the line being drawn) comes near it: full within
+  // a short step of the ring, gone a few hundred paces away, so a seal at home is not crowded by a warning it cannot break
+  const fx = G.denyFx, k = G.sides[1].king; let a = 0;
+  for (const h of G.holds.values()) if (h.team === 0) { const e = h.path && h.path.length ? h.path[h.path.length - 1] : [h.x, h.y], d = dist(e[0], e[1], k.x, k.y) - CFG.kingNoSeal; a = Math.max(a, 0.45 * clamp(1 - (d - 80) / 220, 0, 1)); }
   if (fx && fx.kind === 'place' && dist(fx.x, fx.y, k.x, k.y) < CFG.kingNoSeal + 60) a = Math.max(a, 0.9 * (1 - (now - fx.t0) / 1300));
   if (a <= 0.02) return;
   gx.save(); gx.setLineDash([4, 7]); gx.lineDashOffset = -now / 80; gx.strokeStyle = 'rgba(155,47,34,' + (a * 0.7).toFixed(3) + ')'; gx.lineWidth = 2; gx.beginPath();
@@ -1930,7 +1946,7 @@ function drawFrame(dt) {
   for (const h of G.holds.values()) {
     const u = h.mesh.material.uniforms; u.total.value = Math.max(1, h.count); u.filled.value = h.count; u.t.value = t; u.alpha.value = h.line ? 0.5 : 1;
     h.mesh.scale.setScalar((2.4 + Math.sqrt(Math.max(1, h.count)) * 0.5) * (1 + Math.sin(t * 16) * 0.03));
-    if (!shown) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) / UIZ + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px'; lab.textContent = h.count; lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
+    if (!shown) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) / UIZ + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px'; lab.innerHTML = h.count + (h.lim ? `<small>${tr('hold.' + h.lim)}</small>` : ''); lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
   }
   if (!shown) lab.style.display = 'none';
   for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; if (c.grow < 1) { c.grow = Math.min(1, c.grow + dt * 4); c.ring.scale.setScalar(c.r / 10 * 2.2 * (1 - (1 - c.grow) ** 2)); c.dot.scale.setScalar(2.8 / c.ring.scale.x); } c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }
@@ -2077,12 +2093,13 @@ const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue'];
 const back = {};
 let curScreen = null, lastStart = null, nextScen = null;
+let swWaiting = null; // a newer version that arrived away from the title: taken when the title shows again
 function showScreen(id) {
   for (const k of SCREENS) $(k).classList.add('hidden');
   if (id) $(id).classList.remove('hidden');
   curScreen = id;
   document.body.classList.toggle('ingame', !!G && (id === null || id === 'pause' || id === 'over' || (id === 'rules' && back.rules === 'pause')));
-  if (id === 'title') refreshTitle();
+  if (id === 'title') { refreshTitle(); if (swWaiting && swWaiting()) swWaiting = null; }
   AU.setMenu(!G || !!G.over); // menus and results: the calm loop; a game in progress: its own music
 }
 function go(id) { back[id] = curScreen; showScreen(id); }
@@ -2160,8 +2177,10 @@ $('ver').textContent = VERSION;
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !Q.has('nosw')) {
   navigator.serviceWorker.register('./sw.js').catch(() => { /* plain page still works */ });
   // a newer version took over: reload once, but only on the title screen and never on the first visit
+  // (the prologue, the rules and the other menus come before any game too, so it waits for the title itself)
   const had = !!navigator.serviceWorker.controller; let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded && !G) { reloaded = true; location.reload(); } });
+  const reloadNow = () => { if (had && !reloaded && !G && curScreen === 'title') { reloaded = true; location.reload(); return true; } return false; };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloadNow()) swWaiting = reloadNow; });
 }
 // the HUD is CSS-zoomed by --ui, so anything placed over the board inside it divides screen pixels by that zoom
 let UIZ = 1;
@@ -2399,10 +2418,14 @@ function showPrologue(then) {
   $('pr1').textContent = t('pro.1'); $('pr2').textContent = t('pro.2'); $('pr3').textContent = `${on(h, 'name')}: “${t('pro.3')}”`; $('prGo').textContent = t('pro.go');
   const el = $('prologue'); el.classList.remove('play', 'fin'); void el.offsetWidth; el.classList.add('play'); showScreen('prologue');
   if (AU.ctx && AU.on) AU.gong(AU.ctx.currentTime + 0.3, 0.07, 55);
-  saveJSON('sudam.prologue', 1);
-  let done = false; const go = () => { if (done) return; done = true; then(); };
+  // 박 훈장's words to 동이 are spoken as they appear (when the recording exists); a tap that shows everything brings them at once
+  let said = null, sayT = 0; const say = () => { clearTimeout(sayT); if (said !== null || done) return; said = 0; const f = `pro-3-${getLang()}.mp3`;
+    if (!AU.ctx || !tutorIndex.has(f)) return;
+    (TUTV[f] ? Promise.resolve(TUTV[f]) : fetch('./assets/voice/tutor/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => (TUTV[f] = buf))).then((buf) => { if (!done) AU.speak(buf, 0.95, 0.06); }).catch(() => {}); };
+  sayT = setTimeout(say, 6500);
+  let done = false; const go = () => { if (done) return; done = true; clearTimeout(sayT); saveJSON('sudam.prologue', 1); then(); };
   // a tap shows everything at once; a tap once everything is shown (or the button) starts the game
-  el.onclick = () => { if (!el.classList.contains('fin') && performance.now() - t0 < 8400) { el.classList.add('fin'); return; } go(); };
+  el.onclick = () => { if (!el.classList.contains('fin') && performance.now() - t0 < 8400) { el.classList.add('fin'); say(); return; } go(); };
   $('prGo').onclick = (e) => { e.stopPropagation(); go(); };
   const t0 = performance.now();
 }
@@ -2431,9 +2454,12 @@ function tutorVoice(key) {
 // when his current recording ends, so a lesson can wait for him to finish speaking
 let tutorVoiceEnd = 0;
 function tutorSpeak(buf) {
-  AU.speak(buf, 0.95, 0.06); tutorVoiceEnd = performance.now() + buf.duration * 1000;
-  const el = $('tutor'); el.classList.add('talking'); clearTimeout(el._talk); el._talk = setTimeout(() => el.classList.remove('talking'), buf.duration * 1000);
+  const d = AU.speak(buf, 0.95, 0.06, { maxWait: 8 }); if (d < 0) return;
+  tutorVoiceEnd = performance.now() + (d + buf.duration) * 1000;
+  const el = $('tutor'); clearTimeout(el._talk); el._talk = setTimeout(() => { el.classList.add('talking'); el._talk = setTimeout(() => el.classList.remove('talking'), buf.duration * 1000); }, d * 1000);
 }
+// lines that wait for the voice before them (the bubble shows when he starts speaking, so words and voice stay together)
+const tutorPending = new Set();
 let tutorT = 0;
 const tutorLen = (key) => { const b = TUTV[`${tutorKey(key)}-${getLang()}.mp3`]; return b ? b.duration * 1000 : 6000; };
 $('tutor').addEventListener('pointerdown', (e) => { const el = $('tutor'); if (!el.classList.contains('voiced')) return; e.stopPropagation(); e.preventDefault(); el.classList.toggle('open'); });
@@ -2443,6 +2469,12 @@ function tutorSay(key, opt) {
   if (!Object.keys(TUTL).length && (opt.tries || 0) < 20) { setTimeout(() => tutorSay(key, Object.assign({}, opt, { tries: (opt.tries || 0) + 1 })), 250); return; }
   const txt = tutorText(key); if (!txt || !G) return;
   if (G.tutor && G.tutor.key === key && !opt.again) return;
+  const wait = tutorHeard(key) ? AU.voiceWait() : 0;
+  if (wait > 0.3 && !opt.waited) {
+    if (tutorPending.has(key)) return; tutorPending.add(key); const g0 = G;
+    setTimeout(() => { tutorPending.delete(key); if (G === g0 && !G.over) tutorSay(key, Object.assign({}, opt, { waited: (opt.waited || 0) + 1 })); }, wait * 1000 + 150);
+    return;
+  }
   G.tutor = { key, at: performance.now(), sticky: !!opt.sticky };
   const el = $('tutor'); if (!el.dataset.face) { $('tutorFace').innerHTML = portrait('hunjang'); el.dataset.face = '1'; } $('tutorName').textContent = tx('op.hunjang.name', '박 훈장'); $('tutorText').textContent = txt; el.classList.remove('hidden', 'out'); void el.offsetWidth; el.classList.add('in');
   // heard: a small portrait in the corner; not heard (sound off, or no recording yet): the words in a bubble
@@ -2514,7 +2546,7 @@ $('pResume').onclick = () => showScreen(null);
 $('pOpt').onclick = () => openOpts();
 $('pRules').onclick = () => openRules(0);
 $('pRestart').onclick = () => restart();
-$('pQuit').onclick = () => { clearGame(); showScreen('title'); };
+$('pQuit').onclick = () => { AU.hush(); clearGame(); showScreen('title'); };
 function restart() { if (!lastStart) return; if (!lastStart.opts.scenario) rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario)); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
 
 // result
@@ -2539,7 +2571,7 @@ function fillResult(o) {
 }
 $('rAgain').onclick = () => restart();
 $('rNext').onclick = () => { if (nextScen) nextScen.go(); };
-$('rQuit').onclick = () => { clearGame(); showScreen('title'); };
+$('rQuit').onclick = () => { AU.hush(); clearGame(); showScreen('title'); };
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(e) {
   if (!world) return null;
@@ -2576,7 +2608,13 @@ function pressAt(id, x, y, pale, sx, sy) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = performance.now(); if (G) lastActAt = G.time;
   // empty ground takes a seal; ground the enemy holds is where you lead your soldiers instead
-  const why = placeWhy(0, x, y), enemyHeld = why && enemyBlock(0, x, y) !== '';
+  let why = placeWhy(0, x, y), enemyHeld = why && enemyBlock(0, x, y) !== '';
+  // on our own side a seal refused only because a rival soldier stands right there (an attack on the king, a raid on a
+  // wall) is moved to the nearest free spot a step away, so a hurried defence still goes down; it never starts a gathering
+  if (enemyHeld && sideOf(x, y) === 0 && why === t('deny.near')) {
+    const n = nearFree(0, x, y, 64);
+    if (n) { x = n.x; y = n.y; why = ''; enemyHeld = false; } else { showDeny(0, x, y, 'place'); sayWhy(why); AU.deny(); return 'deny'; }
+  }
   // two quick taps on enemy ground (or across the river): the soldiers around send themselves at the king; at home two taps are only two taps
   const far = enemyHeld || sideOf(x, y) !== 0;
   if (far && sx !== undefined && now - lastFarTap.t < 380 && Math.hypot(sx - lastFarTap.x, sy - lastFarTap.y) < 60) { lastFarTap.t = 0; cmdWait.delete(id); if (G.cmds[0]) endCmd(0); if (chargeOrder(0, x, y, CMD_R_HAND)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else sayWhy(t('charge.none')); return 'charge'; }
@@ -2590,6 +2628,15 @@ function pressAt(id, x, y, pale, sx, sy) {
   showDeny(0, x, y, 'place'); cmdWait.set(id, { x, y, at: now, why }); return 'cmd';
 }
 // the hand stayed on enemy ground: the gathering begins where the finger is now
+// the closest spot within reach where a seal may go, looked for in widening rings around (x, y)
+function nearFree(team, x, y, reach) {
+  for (let r = 8; r <= reach; r += 8) {
+    let best = null, bd = 1e9; const k = G.sides[team].king;
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (!canPlace(team, px, py)) continue; const d = dist(px, py, k.x, k.y); if (d < bd) { bd = d; best = { x: px, y: py }; } }
+    if (best) return best; // the nearest ring that has room, and on it the side nearer our king
+  }
+  return null;
+}
 function startCmdAt(id) {
   const w = cmdWait.get(id); if (!w) return; cmdWait.delete(id); if (!G || G.over) return;
   beginCmd(0, w.x, w.y); cmdPointer.set(id, 0); G.stats.cmd++; learn('hold'); praiseAt('cmd', w.x, w.y); hintOnce('gather', t('hint.gather'), 2);

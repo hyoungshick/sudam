@@ -15,7 +15,7 @@ export const OPPONENTS = [
   { id: 'dolsoe', name: '돌쇠', role: '나무꾼', level: 2, think: [2.2, 3.4], style: 'raider',
     sty: { charge: 0.9, deep: 0.6, guard: 6 },
     about: '힘이 장사인 나무꾼. 손이 생각보다 먼저 나가 왕을 향해 곧장 달려옵니다. 집 단속은 허술합니다.',
-    hello: '도끼질이나 바둑이나 세게 내리치면 그만이오.', win: '허허, 왕부터 잡으면 되는 것을.', lose: '집 짓는 것도 배워야겠소.',
+    hello: '도끼질이나 수담이나 세게 내리치면 그만이오.', win: '허허, 왕부터 잡으면 되는 것을.', lose: '집 짓는 것도 배워야겠소.',
     capture: '한 번에 쓸어 담았소!', kinghit: '왕 목덜미가 보이는구려!', danger: '이크, 우리 왕이!' },
   { id: 'hunjang', name: '박 훈장', role: '서당 훈장', level: 3, think: [1.1, 1.9], style: 'builder',
     sty: { guard: 28, reserve: 22, charge: 0.25, chargeMin: 70 },
