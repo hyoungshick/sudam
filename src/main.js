@@ -717,7 +717,7 @@ function endHold(id, light) {
   if (h.count <= 0) {
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
     // a quick tap that gathered nobody: say once or twice that a seal needs the finger to stay down
-    if (h.team === 0 && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line) hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2);
+    if (h.team === 0 && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line) { hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2); learn('press', 0); }
     return;
   }
   // what the hand did, read on the glass: how far the finger went from where it pressed, and how quickly
@@ -743,13 +743,13 @@ function endHold(id, light) {
     // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
     const F = h.path[0], E = h.path[h.path.length - 1];
     if (h.len > 90 && dist(F[0], F[1], E[0], E[1]) < 36 && lineOK(h.team, (F[0] + E[0]) / 2, (F[1] + E[1]) / 2)) { h.path.push([F[0], F[1]]); restroke(h); }
-    scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; if (h.smat) h.smat.uniforms.cover.value = 1e6; placeLine(h.team, smoothPath(h.path), h.count, false, h.stroke); buzz(h.team, 15); if (h.team === 0) { G.stats.line++; praiseAt('line', L[0], L[1]); } return; }
+    scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; if (h.smat) h.smat.uniforms.cover.value = 1e6; placeLine(h.team, smoothPath(h.path), h.count, false, h.stroke); buzz(h.team, 15); if (h.team === 0) { G.stats.line++; learn('path'); praiseAt('line', L[0], L[1]); } return; }
   if (h.stroke) scene.remove(h.stroke);
   const U = h.mesh.material.uniforms;
   if (light) { U.alpha.value = 0.42; U.col.value.lerp(new THREE.Color(0xf4efe4), 0.35); AU.swish(panOf(h.x)); }
   else U.col.value.multiplyScalar(0.8);
   placePoint(h.team, h.x, h.y, h.count, false, h.mesh, light ? 'free' : 'hold');
-  if (h.team === 0) { G.stats[light ? 'pale' : 'dark']++; praiseAt(light ? 'pale' : 'dark', h.x, h.y); }
+  if (h.team === 0) { G.stats[light ? 'pale' : 'dark']++; learn(light ? 'flick' : 'press'); praiseAt(light ? 'pale' : 'dark', h.x, h.y); }
   if (h.team === 0 || G.mode === '2p') {
     if (light) hintOnce('pale', t(isPC() ? 'hint.pale.pc' : 'hint.pale'));
     else hintOnce('dark', t(isPC() ? 'hint.dark.pc' : 'hint.dark'), 2);
@@ -781,7 +781,8 @@ function strokeMesh(tm, path, width, mat) {
 function spend(tm, count, paid, mult) { if (paid) return true; const c = count * CFG.kiCost * (mult || 1); if (G.sides[tm].ki < c) return false; G.sides[tm].ki -= c; return true; }
 function placePoint(team, x, y, count, aiPays, mesh, how) {
   const sd = G.sides[team];
-  if (aiPays && !spend(team, count, false, kiMult(team, x, y))) return false;
+  // the army cap holds for every hand: a computer's order is trimmed to the room that is left (a player's hold never grows past it)
+  if (aiPays) { count = Math.min(count, CFG.cap - used(team)); if (count <= 0 || !spend(team, count, false, kiMult(team, x, y))) return false; }
   if (!mesh) { mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh); }
   // a player's seal: dark (released still) holds the spot, pale (flicked off) lets the soldiers judge for themselves
   const mode = how || (dist(x, y, sd.king.x, sd.king.y) < 200 ? 'guard' : 'charge');
@@ -812,7 +813,7 @@ function lineAnchors(path, count) {
 }
 function placeLine(team, path, count, aiPays, stroke) {
   const sd = G.sides[team];
-  if (aiPays && !spend(team, count, false, kiMult(team, path[0][0], path[0][1]))) return false;
+  if (aiPays) { count = Math.min(count, CFG.cap - used(team)); if (count <= 0 || !spend(team, count, false, kiMult(team, path[0][0], path[0][1]))) return false; }
   const plan = lineAnchors(path, count), anchors = plan.anchors;
   if (plan.cut) { path = plan.path; if (stroke) { scene.remove(stroke); stroke.geometry.dispose(); stroke = null; } }
   if (!stroke) { stroke = strokeMesh(team, path, 1.6); scene.add(stroke); }
@@ -910,7 +911,7 @@ function aiThink(tm, dt) {
   const spare = Math.min(Math.floor(Math.max(0, sd.ki - Math.max(sty.reserve || 0, threat ? lv.keep : 0)) / CFG.kiCost), left, CFG.maxBatch);
   // stronger players never sit on a full purse of ki
   const flush = lv.eager && sd.ki > CFG.kiMax * 0.8;
-  if (guards < sty.guard && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, 14, true); did('guard'); return; } }
+  if (guards < sty.guard && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, Math.min(canN, 14), true); did('guard'); return; } }
   // tactics (상급 and up): rescue our own group in atari, or finish closing the net on an enemy group
   if (lv.tactics && spare >= 8) {
     const mineAt = G.ataris.find((a) => a.team === tm);
@@ -1821,7 +1822,7 @@ function drawGuide(now) {
     gx.setLineDash([7, 7]); gx.lineDashOffset = -t * 30; gx.lineCap = 'round';
     gx.beginPath(); P.forEach(([x, y], i) => i ? gx.lineTo(x, y) : gx.moveTo(x, y)); gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3.5; gx.stroke(); gx.setLineDash([]);
     // the word goes over the whole stroke (not on it), or under it when the stroke is near the top
-    if (sc.coach || sc.puzzle) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
+    if ((sc.coach || sc.puzzle) && !(LEARN.path >= LEARNED)) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
     ring(P[0][0], P[0][1], 14 + 4 * Math.sin(t * 4), 0.7, 2.5);
     // a finger dot travelling the path
     let L = 0; const seg = []; for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); L += l; }
@@ -1833,7 +1834,7 @@ function drawGuide(now) {
   if (g.kind === 'press' || g.kind === 'flick' || g.kind === 'hold') {
     if (g.area) { const [ax] = scr(g.at.x + g.area, g.at.y), R = Math.abs(ax - x); gx.setLineDash([5, 6]); gx.lineDashOffset = -t * 12; ring(x, y, R, 0.55, 2); gx.setLineDash([]); gx.beginPath(); gx.arc(x, y, R, 0, Math.PI * 2); gx.fillStyle = red + '0.07)'; gx.fill(); }
     const ph = (t * 0.8) % 1; ring(x, y, 12 + ph * 34, 0.75 * (1 - ph), 3); ring(x, y, 16, 0.9, 3);
-    if (sc.coach || sc.puzzle) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : g.kind === 'hold' ? 'gd.hold' : 'gd.press');
+    if ((sc.coach || sc.puzzle) && !(LEARN[g.kind] >= LEARNED)) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : g.kind === 'hold' ? 'gd.hold' : 'gd.press');
     gx.beginPath(); gx.arc(x, y, 7, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill();
     if (g.kind === 'flick' && isPC()) {
       gx.save(); gx.translate(x + 24, y - 40); gx.scale(1.6, 1.6); gx.lineWidth = 1.2; gx.strokeStyle = ink + '0.9)'; gx.fillStyle = 'rgba(247,241,228,0.95)';
@@ -1847,7 +1848,7 @@ function drawGuide(now) {
   } else if (g.kind === 'tap2') {
     const k = (t * 1.1) % 1; ring(x, y, 16, 0.9, 3);
     for (const o of [0, 0.18]) { const q = k - o; if (q > 0 && q < 0.35) ring(x, y, 16 + q * 80, 0.8 * (1 - q / 0.35), 3); }
-    if (sc.coach || sc.puzzle) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
+    if ((sc.coach || sc.puzzle) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
   }
 }
 function drawFrame(dt) {
@@ -2056,6 +2057,10 @@ const HINTS = loadJSON('sudam.hints') || {};
 function saveScen() { saveJSON('sudam.scen', SCEN); }
 // misses per step (after two, the next try shows the hint from the start; after three, the step may be skipped) and skipped steps
 const FAILS = loadJSON('sudam.fails') || {}, SKIP = loadJSON('sudam.skip') || {};
+// gestures the hand has shown it knows: after three good ones the word under the mark ("꾹 눌렀다 떼기") is left out, and a
+// tap that misses a seal brings it back
+const LEARN = loadJSON('sudam.learn') || {}, LEARNED = 3;
+function learn(k, n) { if (G.mode === '2p') return; LEARN[k] = n === 0 ? 0 : Math.min(9, (LEARN[k] || 0) + 1); saveJSON('sudam.learn', LEARN); }
 function saveFails() { saveJSON('sudam.fails', FAILS); saveJSON('sudam.skip', SKIP); }
 function saveOpp() { saveJSON('sudam.opp', OPP); }
 function hintOnce(key, text, times) { if ((HINTS[key] || 0) >= (times || 1)) return; HINTS[key] = (HINTS[key] || 0) + 1; saveJSON('sudam.hints', HINTS); toast(text); }
@@ -2116,8 +2121,8 @@ function openOpts() {
   resetArmed = 0; $('oReset').textContent = t('opt.reset'); $('oResetNote').textContent = '';
   $('oReset').onclick = () => {
     if (performance.now() - resetArmed > 5000) { resetArmed = performance.now(); $('oResetNote').textContent = t('opt.resetAsk'); return; }
-    for (const k of ['sudam.scen', 'sudam.opp', 'sudam.fails', 'sudam.skip']) try { localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
-    for (const o of [SCEN, OPP, FAILS, SKIP]) for (const k of Object.keys(o)) delete o[k];
+    for (const k of ['sudam.scen', 'sudam.opp', 'sudam.fails', 'sudam.skip', 'sudam.learn']) try { localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
+    for (const o of [SCEN, OPP, FAILS, SKIP, LEARN]) for (const k of Object.keys(o)) delete o[k];
     resetArmed = 0; $('oResetNote').textContent = t('opt.resetDone'); refreshTitle();
   };
   $('oAbout').textContent = t('opt.about'); $('oPrivacy').textContent = t('opt.privacy'); $('oVer').textContent = t('opt.ver', { v: VERSION }); $('oOss').textContent = t('opt.oss'); $('oPpol').textContent = t('opt.ppol');
@@ -2567,7 +2572,7 @@ function pressAt(id, x, y, pale, sx, sy) {
   const why = placeWhy(0, x, y), enemyHeld = why && enemyBlock(0, x, y) !== '';
   // two quick taps on enemy ground (or across the river): the soldiers around send themselves at the king; at home two taps are only two taps
   const far = enemyHeld || sideOf(x, y) !== 0;
-  if (far && sx !== undefined && now - lastFarTap.t < 380 && Math.hypot(sx - lastFarTap.x, sy - lastFarTap.y) < 60) { lastFarTap.t = 0; cmdWait.delete(id); if (G.cmds[0]) endCmd(0); if (chargeOrder(0, x, y, CMD_R_HAND)) { G.stats.dtap++; praiseAt('dtap', x, y); } else sayWhy(t('charge.none')); return 'charge'; }
+  if (far && sx !== undefined && now - lastFarTap.t < 380 && Math.hypot(sx - lastFarTap.x, sy - lastFarTap.y) < 60) { lastFarTap.t = 0; cmdWait.delete(id); if (G.cmds[0]) endCmd(0); if (chargeOrder(0, x, y, CMD_R_HAND)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else sayWhy(t('charge.none')); return 'charge'; }
   lastFarTap = far && sx !== undefined ? { t: now, x: sx, y: sy } : { t: 0, x: 0, y: 0 };
   if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && G.scen.puzzle) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
   if (!why || !enemyHeld) {
@@ -2580,7 +2585,7 @@ function pressAt(id, x, y, pale, sx, sy) {
 // the hand stayed on enemy ground: the gathering begins where the finger is now
 function startCmdAt(id) {
   const w = cmdWait.get(id); if (!w) return; cmdWait.delete(id); if (!G || G.over) return;
-  beginCmd(0, w.x, w.y); cmdPointer.set(id, 0); G.stats.cmd++; praiseAt('cmd', w.x, w.y); hintOnce('gather', t('hint.gather'), 2);
+  beginCmd(0, w.x, w.y); cmdPointer.set(id, 0); G.stats.cmd++; learn('hold'); praiseAt('cmd', w.x, w.y); hintOnce('gather', t('hint.gather'), 2);
 }
 function tickCmdWait() { const now = performance.now(); for (const [id, w] of cmdWait) if (now - w.at >= CMD_WAIT) startCmdAt(id); }
 function moveAt(id, x, y) {
