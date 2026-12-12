@@ -1805,7 +1805,7 @@ function drawCues(now) {
     const [x, y] = scr(w.x, w.y), k = clamp((performance.now() - w.at) / CMD_WAIT, 0, 1);
     gx.save(); gx.strokeStyle = 'rgba(32,31,35,0.25)'; gx.lineWidth = 2; gx.beginPath(); gx.arc(x, y, 26, 0, Math.PI * 2); gx.stroke();
     gx.strokeStyle = 'rgba(32,31,35,0.8)'; gx.lineWidth = 3; gx.beginPath(); gx.arc(x, y, 26, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); gx.stroke(); gx.restore();
-    word(x, y - 42, tr('cue.gather'), 0.4 + 0.6 * k);
+    word(x, y - 42, tr(canGather(w.x, w.y) ? 'cue.gather' : 'cue.none'), 0.4 + 0.6 * k);
   }
   const c = G.cmds[0]; if (c && !c.ai) { const [x, y] = scr(c.x, c.y); word(x, y - 46, tr('cue.gather'), 1); }
   const f = G.chargeFx; if (f) {
@@ -2670,8 +2670,11 @@ function nearFree(team, x, y, reach) {
   }
   return null;
 }
+// whether a gathering pressed at (x, y) would bring anyone: the soldiers it would take on the spot, by the same rule
+const canGather = (x, y) => G.soldiers.some((s) => s.team === 0 && s.mode !== 'cmd' && s.mode !== 'guard' && dist(s.x, s.y, x, y) < CMD_R_HAND && !keepsHome(s, { x0: x, y0: y, r: CMD_R_HAND }));
 function startCmdAt(id) {
   const w = cmdWait.get(id); if (!w) return; cmdWait.delete(id); if (!G || G.over) return;
+  if (!canGather(w.x, w.y)) { sayWhy(t('deny.nogather')); AU.deny(); return; } // nobody within reach: no empty gathering
   beginCmd(0, w.x, w.y); cmdPointer.set(id, 0); G.stats.cmd++; learn('hold'); praiseAt('cmd', w.x, w.y); hintOnce('gather', t('hint.gather'), 2);
 }
 function tickCmdWait() { const now = performance.now(); for (const [id, w] of cmdWait) if (now - w.at >= CMD_WAIT) startCmdAt(id); }

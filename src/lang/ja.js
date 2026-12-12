@@ -99,7 +99,7 @@ export default {
     'res.draw': '両国の点数が同じです', 'res.win2p': '{who}の勝ち', 'res.win': '勝利', 'res.lose': '敗北', 'res.drawBig': '引き分け',
     'res.king': '{who}が{loser}の王を倒しました', 'res.time': '三分が過ぎ、地とアゲハマを数えます',
     'sc.ok': '{title} 成功', 'sc.fail': '{title} 失敗', 'sc.goal': '目標：{goal}', 'sc.next': '次の段階',
-    'hud.terr': '目', 'hud.meta': '兵 {n}/{cap}', 'hud.pri': 'アゲハマ {n}', 'hud.flag': '旗 {n}', 'hud.kiRate': '気 +{r}/秒', 'cue.gather': '集める', 'cue.charge': '王へ突撃', 'hold.cap': '兵力がいっぱい', 'hold.ki': '気が足りない', 'hint.foeLand': '相手の地の中では味方の兵が倒れやすい。自分の地の中ではよく持ちこたえる。', 'hud.goal': '目標',
+    'hud.terr': '目', 'hud.meta': '兵 {n}/{cap}', 'hud.pri': 'アゲハマ {n}', 'hud.flag': '旗 {n}', 'hud.kiRate': '気 +{r}/秒', 'cue.gather': '集める', 'cue.none': '集める兵がいない', 'deny.nogather': '手の届く所に集める兵がいません', 'cue.charge': '王へ突撃', 'hold.cap': '兵力がいっぱい', 'hold.ki': '気が足りない', 'hint.foeLand': '相手の地の中では味方の兵が倒れやすい。自分の地の中ではよく持ちこたえる。', 'hud.goal': '目標',
     'title.play': '{total}人の相手と対局', 'title.playBeat': '{total}人中{beat}人に勝利',
     'ros.lockRole': '前の相手に勝つと', 'ros.about': '{name} · {role}  {about}  （{w}勝{l}敗）', 'ros.aboutNew': '{name} · {role}  {about}',
     'ros.lockAbout': '{name}に勝つと会えます。', 'ros.hiddenRole': '四人すべてに勝つと', 'ros.hiddenAbout': '四人すべてに勝つと、手談の神が待っています。', 'ros.wins': '勝った相手 {beat} / {total}',

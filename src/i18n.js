@@ -74,7 +74,7 @@ const KO = {
   'res.draw': '두 나라의 점수가 같습니다', 'res.win2p': '{who} 승리', 'res.win': '승리', 'res.lose': '패배', 'res.drawBig': '무승부',
   'res.king': '{who}이 {loser} 왕의 기력을 모두 꺾었습니다', 'res.time': '3분이 지나 집과 포로를 셉니다',
   'sc.ok': '{title} 성공', 'sc.fail': '{title} 실패', 'sc.goal': '목표: {goal}', 'sc.next': '다음 단계', 'sc.tip': '요령: {tip}', 'scp.cross': '강 건넌 병사 {n} / {b}',
-  'hud.terr': '집', 'hud.meta': '병사 {n}/{cap}', 'hud.pri': '포로 {n}', 'hud.flag': '깃발 {n}', 'hud.kiRate': '기 +{r}/초', 'cue.gather': '모으기', 'cue.charge': '왕에게 돌격', 'hold.cap': '병력이 가득 찼어요', 'hold.ki': '기가 부족해요', 'hint.foeLand': '상대 집 안에서는 우리 병사가 쉽게 쓰러집니다. 내 집 안에서는 더 잘 버팁니다', 'hud.goal': '목표',
+  'hud.terr': '집', 'hud.meta': '병사 {n}/{cap}', 'hud.pri': '포로 {n}', 'hud.flag': '깃발 {n}', 'hud.kiRate': '기 +{r}/초', 'cue.gather': '모으기', 'cue.none': '모을 병사 없음', 'deny.nogather': '손이 닿는 곳에 모을 병사가 없어요', 'cue.charge': '왕에게 돌격', 'hold.cap': '병력이 가득 찼어요', 'hold.ki': '기가 부족해요', 'hint.foeLand': '상대 집 안에서는 우리 병사가 쉽게 쓰러집니다. 내 집 안에서는 더 잘 버팁니다', 'hud.goal': '목표',
   'title.play': '상대 {total}명과 겨루기', 'title.playBeat': '상대 {total}명 중 {beat}명을 이김',
   'ros.lockRole': '앞 상대를 이기면', 'ros.about': '{name} · {role}  {about}  (전적 {w}승 {l}패)', 'ros.aboutNew': '{name} · {role}  {about}',
   'ros.lockAbout': '{name}을(를) 이기면 만날 수 있습니다.', 'ros.hiddenRole': '네 명을 모두 이기면', 'ros.hiddenAbout': '네 명을 모두 이기면 수담의 신이 기다립니다.', 'ros.wins': '이긴 상대 {beat} / {total}',
