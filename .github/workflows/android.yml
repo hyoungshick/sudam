@@ -127,6 +127,8 @@ jobs:
         with:
           tag_name: android-v7.${{ github.run_number }}
           name: 수담 Android v7.${{ github.run_number }}
-          prerelease: true
+          # a build from main is the newest release and shows at the top of the list; anything else stays a pre-release
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          make_latest: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
           body: APK for Android phones and tablets. Allow installs from unknown sources to install it. Builds signed with the SUDAM key update each other in place.
           files: sudam-v7-${{ github.run_number }}.*
