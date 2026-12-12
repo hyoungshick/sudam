@@ -138,7 +138,7 @@ export function updateSquads(dt) {
 // ------------------------------------------------------------------ where one soldier of a squad wants to stand
 // returns [tx, ty, usePath]
 export function squadSlot(s, sq) {
-  const P = sq.plan, k = s.k || 0, n = Math.max(sq.n, 1), rr = 9 * Math.sqrt(k + 0.5), ga = k * 2.39996;
+  const P = sq.plan, k = s.k || 0, n = Math.max(sq.n, 1), rr = 9 * Math.sqrt(k + 0.5), ga = k * 2.39996 + (s.team ? Math.PI : 0); // turned half round for the right side, as seals are
   if (!P) return [sq.x + Math.cos(ga) * rr, sq.y + Math.sin(ga) * rr, false];
   const share = (k % n) / n;
   if (sq.near && P.kind === 'king') {

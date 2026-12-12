@@ -622,6 +622,8 @@ function clearGame() {
   atariPool.forEach((r) => { r.visible = false; });
   G = null;
 }
+// ki the side earns each second: the base, its settled land, its banners (the same sum the clock adds)
+const kiRate = (sd) => CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3;
 const used = (tm) => { let n = 0; for (const s of G.soldiers) if (s.team === tm) n++; for (const h of G.holds.values()) if (h.team === tm) n += h.count; return n + G.sides[tm].pending; };
 const panOf = (x) => clamp((x / W) * 2 - 1, -0.9, 0.9);
 
@@ -1027,7 +1029,7 @@ function readMoves(tm) {
     c.at = G.time;
     const ok = c.kind === 'seal' ? canPlace(tm, c.x, c.y) : c.path.length >= 5 && c.path.every(([x, y]) => lineOK(tm, x, y)) && canPlace(tm, c.path[0][0], c.path[0][1]);
     if (!ok) { c.v = -1e9; continue; }
-    const [a, b] = landIf2(tm, c.kind === 'seal' ? sealPts(c.x, c.y, c.n) : wallPts(c.path));
+    const [a, b] = landIf2(tm, c.kind === 'seal' ? sealPts(c.x, c.y, c.n, tm) : wallPts(c.path));
     const safe = c.kind === 'ring' ? 0.6 : c.kind === 'seal' && !mine(c.x) ? 0.75 : 1; // stones dropped among the rival's may be lost
     c.v = ((a - base[0]) + (base[1] - b) * 0.9) * safe / c.need;
   }
@@ -1044,7 +1046,7 @@ function readCmd(tm, x, y, base) {
     addInfl(I, o.x, o.y, o.mode === 'charge' ? -0.7 : -1); n++; if (G.settled[tIndex(o.x, o.y)] === foe) deadNow++;
   }
   if (n < 8) return -1e9;
-  for (const [px, py] of sealPts(x, y, Math.min(n, 60))) addInfl(I, px, py, n > 60 ? n / 60 : 1);
+  for (const [px, py] of sealPts(x, y, Math.min(n, 60), tm)) addInfl(I, px, py, n > 60 ? n / 60 : 1);
   const L = new Int8Array(TN); classifyLand(I0, I1, L);
   let a = 0, b = 0; for (let c = 0; c < TN; c++) if (L[c] === tm) a++; else if (L[c] === foe) b++;
   const deadAfter = G.settled[tIndex(x, y)] === foe ? n : 0, late = G.timeLeft < 45 ? 1 : 0.3;
@@ -1143,7 +1145,7 @@ function tick16(step) {
       if (b.anchors) { [ax, ay] = b.anchors[b.total - b.queue]; x = ax; y = ay; }
       else {
         const a = Math.random() * 6.28, r = 4 + Math.random() * 10; x = b.x + Math.cos(a) * r; y = b.y + Math.sin(a) * r; if (!walkable(x, y)) { x = b.x; y = b.y; }
-        if (b.mode === 'hold') { const k = b.total - b.queue, rr = 10 * Math.sqrt(k + 0.5), aa = k * 2.39996; ax = b.x + Math.cos(aa) * rr; ay = b.y + Math.sin(aa) * rr; if (!walkable(ax, ay)) { ax = x; ay = y; } }
+        if (b.mode === 'hold') { const k = b.total - b.queue, rr = 10 * Math.sqrt(k + 0.5), aa = k * 2.39996 + (b.team ? Math.PI : 0); ax = b.x + Math.cos(aa) * rr; ay = b.y + Math.sin(aa) * rr; if (!walkable(ax, ay)) { ax = x; ay = y; } }
       }
       G.soldiers.push({ team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, waitT: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0 });
       if (b.sq) { const sq = G.squads.find((q) => q.id === b.sq), so = G.soldiers[G.soldiers.length - 1]; so.sq = b.sq; if (sq) { so.k = sq.k++; sq.pending--; } }
@@ -1196,7 +1198,8 @@ function landIf(tm, pts) {
 }
 const landNow = (tm) => { let n = 0; for (let c = 0; c < TN; c++) if (G.live[c] === tm) n++; return n; };
 // soldiers a seal of n would put down, and the soldiers along a wall
-const sealPts = (x, y, n) => { const o = []; for (let k = 0; k < n; k++) { const r = 10 * Math.sqrt(k + 0.5), a = k * 2.39996; o.push([x + Math.cos(a) * r, y + Math.sin(a) * r]); } return o; };
+// a seal's soldiers stand in a sunflower; the right side's is the left side's turned half round, so the board stays point-symmetric
+const sealPts = (x, y, n, tm) => { const o = []; for (let k = 0; k < n; k++) { const r = 10 * Math.sqrt(k + 0.5), a = k * 2.39996 + (tm ? Math.PI : 0); o.push([x + Math.cos(a) * r, y + Math.sin(a) * r]); } return o; };
 function wallPts(path) { const o = []; for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i], l = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(l / 10)); for (let k = 0; k < n; k++) o.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]); } o.push(path[path.length - 1]); return o; }
 const pathLen = (p) => { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L; };
 const scoreNow = () => [0, 1].map((tm) => G.terr[tm] + G.prisoners[tm] + G.komi[tm]);
@@ -1354,7 +1357,7 @@ function update(dt) {
 
   for (const sd of G.sides) {
     sd.cool = Math.max(0, sd.cool - dt / (G.slow || 1)); // the hand's pause after a seal runs on real time, also in a lesson's slow motion
-    if (!(G.scen && G.scen.noRegen)) sd.ki = Math.min(CFG.kiMax, sd.ki + (CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3) * dt);
+    if (!(G.scen && G.scen.noRegen)) sd.ki = Math.min(CFG.kiMax, sd.ki + kiRate(sd) * dt);
   }
   if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { endScenario(r); return; } }
   for (const tm of [0, 1]) if (G.ai[tm].lv && G.ai[tm].lv.reads && (tm === 1 ? G.mode === 'ai' && G.aiOn : AUTOPLAY)) readMoves(tm);
@@ -1449,6 +1452,8 @@ function update(dt) {
       p *= tt === T.FOREST ? 0.7 : tt === T.FORD ? 1.5 : tt === T.MOUNT ? 0.85 : 1;
       p *= he - hs > 0.8 ? 1.3 : hs - he > 0.8 ? 0.75 : 1;
       if (s.mode === 'charge' && f >= 8) p *= 0.7; // a charging column keeps its momentum
+      // home ground: as in Go, a framework is hard to invade. Soldiers on their own settled land stand firmer, on the rival's they fall sooner
+      { const own = G.settled[tIndex(s.x, s.y)]; if (own === s.team) p *= CFG.homeDef; else if (own === 1 - s.team) p *= CFG.foeDef; }
       if (Math.random() < p) kos.push(s);
       if (Math.random() < 0.5 * dt) { s.flash = 0.12; if (G.budget.clash-- > 0) AU.clash(s.team, panOf(s.x)); emit(toX((s.x + nearE.x) / 2), groundY(s.x, s.y) + 1, toZ((s.y + nearE.y) / 2), (Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.35, INK, 0.5); }
     } else {
@@ -1513,6 +1518,8 @@ function update(dt) {
   }
   if (kos.length) {
     const gone = new Set(kos);
+    // the first time our own soldiers fall in numbers inside the rival's land, say why
+    if (G.mode === 'ai' && !G.scen) { let n = 0; for (const s of gone) if (s.team === 0 && G.settled[tIndex(s.x, s.y)] === 1) n++; if (n) { G.foeKos = (G.foeKos || 0) + n; if (G.foeKos >= 8) hintOnce('foeLand', t('hint.foeLand'), 2); } }
     for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); AU.die(s.team, panOf(s.x)); const o = G.sides[1 - s.team]; o.ki = Math.min(CFG.kiMax, o.ki + 0.5); }
     G.soldiers = G.soldiers.filter((s) => !gone.has(s)); G.kos += gone.size;
   }
@@ -1709,7 +1716,7 @@ function scenarioAPI() {
       return best;
     },
     across: (team) => { let n = 0; for (const s of G.soldiers) if (s.team === team && sideOf(s.x, s.y) !== team) n++; return n; },
-    group(team, x, y, n, mode, tag) { for (let i = 0; i < n; i++) { const rr = 9 * Math.sqrt(i), a = i * 2.39996; addSoldier(team, x + Math.cos(a) * rr, y + Math.sin(a) * rr, mode || 'hold', tag); } },
+    group(team, x, y, n, mode, tag) { for (let i = 0; i < n; i++) { const rr = 9 * Math.sqrt(i), a = i * 2.39996 + (team ? Math.PI : 0); addSoldier(team, x + Math.cos(a) * rr, y + Math.sin(a) * rr, mode || 'hold', tag); } },
     ring(team, cx, cy, r, a0, a1, n, mode, tag) { for (let i = 0; i < n; i++) { const a = a0 + (a1 - a0) * (n > 1 ? i / (n - 1) : 0); addSoldier(team, cx + Math.cos(a) * r, cy + Math.sin(a) * r, mode || 'wall', tag); } },
     // settle at once the ground of ours inside a circle (the golden line's work, without waiting for it)
     settleIn(x, y, r) { for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) { const c = ty * TW + tx, cx = tx * TC + TC / 2, cy = ty * TC + TC / 2; if ((cx - x) ** 2 + (cy - y) ** 2 <= r * r && G.live[c] === 0) { G.settled[c] = 0; G.str[c] = 4; } } },
@@ -2032,7 +2039,7 @@ function updateHud() {
     $('score' + sx).innerHTML = `${G.score[tm]}<small>${t('hud.terr')}</small>`;
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
-    $('meta' + sx).textContent = t('hud.meta', { n: used(tm), cap: CFG.cap }) + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + (sd.flagsN ? ' · ' + t('hud.flag', { n: sd.flagsN }) : '');
+    $('meta' + sx).textContent = t('hud.meta', { n: used(tm), cap: CFG.cap }) + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + (kiRate(sd) > CFG.kiRegen + 0.05 ? ' · ' + t('hud.kiRate', { r: kiRate(sd).toFixed(1) }) : '');
   }
   const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = fmtTime(s); $('timer').classList.toggle('hot', s <= 30);
   // the last ten seconds: a big brush numeral each second, the timer throbs and the edges of the board flush red
