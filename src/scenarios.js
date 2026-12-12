@@ -30,14 +30,19 @@ export const SCENARIOS = [
       };
       // the best open ground for a seal near our king, on the river side, away from the spots already used
       const sealSpot = (avoid, far) => { const x0 = K.x + S.dir * (far ? 170 : 50), x1 = K.x + S.dir * (far ? 420 : 280), b = A.bestSeal({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: K.y - 170, y1: K.y + 170 }, 16, avoid); return b || A.near(K.x + S.dir * (far ? 260 : 120), K.y); };
+      // where a moved band should go: over the river and close enough to 동이's king for a charge to reach it
+      const moveTo = () => { const E = G.sides[1].king; return A.spot((E.x - S.dir * 440) / A.W, (E.y + (S.mf.y - E.y) * 0.4) / A.H); };
       const aim = () => {
         if (S.cur === 'seal') { if (!S.p1 || !A.can(S.p1)) S.p1 = sealSpot([]); S.g = { kind: 'press', at: S.p1, area: 70 }; }
         else if (S.cur === 'seal2') { if (!S.p2s || !A.can(S.p2s)) S.p2s = sealSpot([S.p1], true); S.g = { kind: 'press', at: S.p2s, area: 70 }; }
         else if (S.cur === 'line') { if ((!A.drawable(S.wall)) && t - (S.wt || -9) > 0.4) { S.wt = t; S.wall = A.bestWall(A.riverArcs(0.15, 0.85)) || A.bestWall(A.riverArcs(0.15, 0.85).concat(A.edgeArcs())); } S.g = S.wall ? { kind: 'path', pts: S.wall } : null; }
         else if (S.cur === 'pale') { if (!S.p2 || !A.can(S.p2)) S.p2 = sealSpot([S.p1, S.p2s], true); S.g = { kind: 'flick', at: S.p2 }; }
         else if (S.cur === 'guard') { const f = foesNear(); if (f.n) { const d = Math.hypot(f.x - K.x, f.y - K.y) || 1; S.gp = A.near(K.x + (f.x - K.x) / d * 70, K.y + (f.y - K.y) / d * 70); } S.g = S.gp ? { kind: 'press', at: S.gp } : null; }
-        else if (S.cur === 'cmd') { if (t - (S.ct || -9) > 1.5 && (!S.cmdAt || A.can(S.cmdAt))) { S.ct = t; S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8) || S.cmdAt; } S.g = S.cmdAt && !A.can(S.cmdAt) ? { kind: 'hold', at: S.cmdAt } : null; }
-        else if (S.cur === 'dtap') S.g = S.cmdAt ? { kind: 'tap2', at: S.cmdAt } : null;
+        else if (S.cur === 'move') {
+          // a band of ours near the river, and a spot over the river to lead it to (looked for again while no move is under way)
+          if (!G.cmds[0] && t - (S.ct || -9) > 1.5) { S.ct = t; S.mf = A.moveSpot(K.x + S.dir * 320, K.y, 8) || S.mf; if (S.mf) S.mt = moveTo(); }
+          S.g = S.mf && !G.cmds[0] && !S.moved ? { kind: 'move', at: S.mf, to: S.mt } : null;
+        } else if (S.cur === 'charge') { const E = G.sides[1].king; S.g = { kind: 'tap2', at: { x: E.x, y: E.y } }; }
       };
       // 동이's soldiers close to our king: how many, and where they stand on average
       const foesNear = () => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.team === 1 && Math.hypot(s.x - K.x, s.y - K.y) < 260) { x += s.x; y += s.y; n++; } return { n, x: n ? x / n : K.x, y: n ? y / n : K.y }; };
@@ -52,10 +57,15 @@ export const SCENARIOS = [
         else if (S.cur === 'line') { if (st.line > 0 || gave) finish(st.line > 0 ? 'tut.line_ok' : null); }
         else if (S.cur === 'pale') { if (st.pale > 0 || gave) finish(); }
         else if (S.cur === 'guard') { if (st.dark > S.dark0 || gave) { finish(st.dark > S.dark0 ? 'tut.guard_ok' : null); S.cool = t + 15; } } // no reminder of the same thing right after
-        else if (S.cur === 'cmd') {
-          if (st.cmd > 0) { S.done.cmd = 1; S.cur = 'dtap'; S.real = performance.now(); A.say(A.heard('tut.dtap2') ? 'tut.dtap2' : 'tut.dtap', { sticky: true, again: true }); aim(); } // the line that says where the charge goes, once recorded
-          else if (gave) finish();
-        } else if (S.cur === 'dtap') { if (st.dtap > 0 || gave) finish(st.dtap > 0 ? 'tut.dtap_ok' : null); }
+        else if (S.cur === 'move') {
+          // moved, and a band now stands over the river: on to the charge
+          // once a band is moved the board runs at full speed while it walks over (a bridge or the ford if need be);
+          // if it has not crossed after a while, the mark comes back for another try
+          if (st.cmd > S.cmd0 && !G.cmds[0] && !S.moved) { S.moved = performance.now(); S.real = S.moved; A.slow(false); }
+          if (S.moved && A.reach(0) >= 5) { S.done.move = 1; S.moved = 0; S.cur = 'charge'; S.real = performance.now(); A.say('tut.charge', { sticky: true, again: true }); A.slow(true); aim(); }
+          else if (S.moved && performance.now() - S.moved > 25000) { S.moved = 0; S.cmd0 = st.cmd; S.real = performance.now(); A.slow(true); }
+          else if (!S.moved && gave) finish();
+        } else if (S.cur === 'charge') { if (st.dtap > 0 || gave) finish(st.dtap > 0 ? 'tut.dtap_ok' : null); }
         return;
       }
       if (S.g && S.gUntil && t > S.gUntil) S.g = null;
@@ -104,13 +114,12 @@ export const SCENARIOS = [
       if (S.ready && !S.done.guard && F.n >= 4 && room >= 10 && sd.ki >= 20) { S.dark0 = st.dark; S.gp = null; return begin('guard', 'tut.guard', false); }
       // a pale seal when there are soldiers and room to spare: a squad that goes off on its own, so the player's hand is free
       if (!S.done.pale && t >= 60 && (mine >= 35 || t >= 80) && room >= 12 && sd.ki >= 25) return begin('pale', 'tut.pale', st.pale > 0);
-      // the gathering and the charge come when the army is (nearly) full, the moment where pressing makes no more soldiers
-      // and the ones already on the board have to be used; failing that, at 110 seconds
-      if (!S.done.cmd && t >= 70 && (room <= 30 || t >= 110) && t - (S.cmdTry || -9) > 2) {
-        // gathering needs enemy-held ground with some of our soldiers near it: looked for every two seconds until it exists
-        // a charge already made means both are known (a stray press on enemy ground is not)
-        S.cmdTry = t; if (st.dtap > 0) { S.done.cmd = S.done.dtap = 1; return; }
-        S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8); if (S.cmdAt) return begin('cmd', room <= 30 ? 'tut.cmd_full' : 'tut.cmd', false);
+      // moving and the charge come when the army is (nearly) full, the moment where pressing makes no more soldiers and the
+      // ones already on the board have to be used; failing that, at 110 seconds
+      if (!S.done.move && t >= 70 && (room <= 30 || t >= 110) && t - (S.cmdTry || -9) > 2) {
+        // a band of ours to move is looked for every two seconds until there is one; a charge already made means both are known
+        S.cmdTry = t; if (st.dtap > 0) { S.done.move = S.done.charge = 1; return; }
+        S.mf = A.moveSpot(K.x + S.dir * 320, K.y, 8); if (S.mf) { S.cmd0 = st.cmd; S.mt = moveTo(); return begin('move', room <= 30 ? 'tut.move_full' : 'tut.move', false); }
       }
       if (S.ready && t >= 100 && A.G.aiCalm) A.calm(false); // 동이 at his full pace for the last part
       // the coach: one word at a time, only when the board asks for it
@@ -125,7 +134,7 @@ export const SCENARIOS = [
       if (t > 35 && sc[0] < sc[1] - 50 && sd.ki >= 40 && room >= 12 && hint('behind', 2)) { const w = A.bestWall(A.riverArcs(0.1, 0.9).concat(A.edgeArcs())); if (w) { S.g = { kind: 'path', pts: w }; S.gUntil = t + 7; } A.say('tut.h_behind', { again: true }); S.cool = t + 24; return; }
       // idle hands, or ki piling up: with room in the army, spend it; with the army full, use the soldiers on the board
       const idle = t > 25 && t - A.lastAct() > 16, kiFull = t > 25 && sd.ki >= A.KI_MAX - 1;
-      if ((idle || kiFull) && room < 8) { if (S.done.cmd && hint('full', 1)) { A.say('tut.h_full', { again: true }); S.cool = t + 28; } return; }
+      if ((idle || kiFull) && room < 8) { if (S.done.move && hint('full', 1)) { A.say('tut.h_full2', { again: true }); S.cool = t + 28; } return; }
       if (idle && hint('idle', 1)) { A.say('tut.h_idle', { again: true }); S.cool = t + 28; return; }
       if (kiFull && room >= 15 && hint('ki', 1)) { A.say('tut.h_ki', { again: true }); S.cool = t + 28; return; }
       if (!S.once.ahead && sc[0] - sc[1] > 150) { S.once.ahead = 1; A.say('tut.h_ahead'); S.cool = t + 20; }
@@ -271,23 +280,27 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-neck', pz: 'neck', puzzle: true, title: '왕 목덜미', tag: '공격', goal: '60초 안에 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2006,
+    id: 'pz-neck', pz: 'neck', hintKey: 'pz.neck.hint2', puzzle: true, title: '왕 목덜미', tag: '공격', goal: '70초 안에 상대 왕 기력 50 이하로', moves: 99, time: 70, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2006,
     setup(A) {
       const S = A.state, E = A.G.sides[1].king; S.dir = E.x > A.G.sides[0].king.x ? 1 : -1;
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 6, 'guard');
       A.ring(1, E.x, E.y, 120, 0.85 * Math.PI, 1.15 * Math.PI, 4);
-      // our army already stands on the far bank, short of the castle
-      const c = A.spot((E.x - S.dir * 220) / A.W, E.y / A.H); A.group(0, c.x, c.y, 58, 'hold'); S.c = c;
+      // our army stands on our own bank, by the river: it has to be led over before it can charge
+      const c = A.spot((A.riverX(E.y) - S.dir * 110) / A.W, E.y / A.H); A.group(0, c.x, c.y, 58, 'hold'); S.c = c;
       const m = A.G.sides[0].king; A.ring(0, m.x, m.y, 45, 0, Math.PI * 2, 10, 'guard');
       A.settle();
     },
-    tick(A) { pzTick(A); },
+    tick(A) { pzTick(A); if (A.stats.cmd !== A.state.cmdN) { A.state.cmdN = A.stats.cmd; A.state.mvT = A.t; } },
     guide(A) {
       const S = A.state, E = A.G.sides[1].king;
-      if (A.t - (S.gt || -9) > 1.5) { S.gt = A.t; S.g1 = A.cmdSpot(E.x - S.dir * 150, E.y - 110, 10); S.g2 = A.cmdSpot(E.x - S.dir * 150, E.y + 110, 10); }
-      // charges from above and below by turns: a king hurts fastest when it is closed in from many sides
-      const k = A.stats.dtap, g = (k % 2 === 0 ? S.g1 : S.g2) || S.g1 || S.g2; if (!g) return null;
-      return A.stats.cmd > k ? { kind: 'tap2', at: g } : { kind: 'hold', at: g };
+      // our band starts on our bank: two taps beside it, the second dragged over the river, then two taps on the king
+      // while the band walks over nothing is marked; once it is within reach of the king, two taps on him
+      if (A.G.cmds[0]) return null;
+      // the mark waits until most of the band has come within reach, so it charges as one
+      const idle = A.reach(0, true);
+      if (idle >= 15 && (idle >= 40 || A.t - (S.mvT || 0) > 16)) return { kind: 'tap2', at: { x: E.x, y: E.y } };
+      if (A.across(0) < 10 && A.t - (S.mvT || -99) > 12) { if (A.t - (S.gt || -9) > 1.5) { S.gt = A.t; S.mf = A.moveSpot(S.c.x, S.c.y, 10); S.mt = A.spot((E.x - S.dir * 230) / A.W, E.y / A.H); } return S.mf ? { kind: 'move', at: S.mf, to: S.mt } : null; }
+      return null;
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
     check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : null,
@@ -308,8 +321,7 @@ export const SCENARIOS = [
     tick(A) { pzTick(A); },
     guide(A) {
       const S = A.state, E = A.G.sides[1].king;
-      if (A.t - (S.gt || -9) > 1.5) { S.gt = A.t; S.g = A.cmdSpot(E.x - S.dir * 140, E.y, 10) || S.g; }
-      if (!S.g) return null; return A.stats.cmd > A.stats.dtap ? { kind: 'tap2', at: S.g } : { kind: 'hold', at: S.g };
+      return { kind: 'tap2', at: { x: E.x, y: E.y } };
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
     check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : A.G.sides[0].king.hp <= 50 ? 'lose' : null,

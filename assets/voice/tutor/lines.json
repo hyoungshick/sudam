@@ -71,18 +71,6 @@
   "ja": "兵に余裕があるの。右ボタンで押して離せば淡い落款じゃ。分隊が自分で川を渡り、トンイの地を崩す。",
   "zh": "士兵很充足。用右键按下再松开，就是淡落款。分队会自己过河，去拆童伊的地。"
  },
- "tut-cmd": {
-  "ko": "이제 힘을 모을 때네. 강 건너 동이 땅을 꾹 누르고 있게. 둘레 병사들이 모여드네.",
-  "en": "Now gather your strength. Keep pressing on Dongi’s land across the river, and the soldiers around will flock there.",
-  "ja": "今こそ力を集める時じゃ。川向こうのトンイの地を押し続けなされ。まわりの兵が集まってくる。",
-  "zh": "现在该聚集力量了。在河对岸童伊的地上一直按住，周围的士兵就会聚过来。"
- },
- "tut-dtap": {
-  "ko": "됐네. 그 자리를 두 번 누르게. 돌격일세.",
-  "en": "Good. Now press that spot twice. Charge!",
-  "ja": "よし。その場所を二度押しなされ。突撃じゃ。",
-  "zh": "好了。在那里连按两下。冲锋！"
- },
  "tut-dtap_ok": {
   "ko": "여러 쪽에서 에워쌀수록 왕이 빨리 무너지네. 왕의 기력을 다 빼면 그 자리에서 이기지.",
   "en": "The more sides you close around a king, the faster it falls. Drain its strength completely and you win on the spot.",
@@ -204,16 +192,10 @@
   "zh": "堵住空地的入口，里面就整块成了你的地。"
  },
  "pz-neck-intro": {
-  "ko": "동이 왕 둘레가 허술하네. 일 분 안에 기력을 절반으로 꺾어 보게.",
-  "en": "Dongi’s king is poorly guarded. Cut its strength in half within a minute.",
-  "ja": "トンイの王のまわりが手薄じゃ。一分のうちに気力を半分まで削ってみなされ。",
-  "zh": "童伊的王身边防守很松。一分钟内把它的气力打掉一半。"
- },
- "pz-neck-hint": {
-  "ko": "모으고 두 번 누르고, 또 모으고 두 번 누르게. 쉬지 않고 밀어붙여야 하네.",
-  "en": "Gather and press twice, then gather and press twice again. Keep pushing without a pause.",
-  "ja": "集めて二度押し、また集めて二度押す。休まず押し続けるのじゃ。",
-  "zh": "集结再连按两下，再集结再连按两下。一刻不停地压上去。"
+  "ko": "동이 왕 둘레가 허술하네. 칠십 초 안에 기력을 절반으로 꺾어 보게.",
+  "en": "Dongi’s king is poorly guarded. Cut its strength in half within seventy seconds.",
+  "ja": "トンイの王のまわりが手薄じゃ。七十秒のうちに気力を半分まで削ってみなされ。",
+  "zh": "童伊的王身边防守很松。七十秒内把它的气力打掉一半。"
  },
  "pz-counter-intro": {
   "ko": "적이 자네 왕으로 몰려가네. 그런데 동이 왕 곁이 비었군.",
@@ -251,22 +233,34 @@
   "ja": "そうじゃ。濃い落款は城壁のようにその場を守る。",
   "zh": "对了。深落款会像城墙一样守住原地。"
  },
- "tut-cmd_full": {
-  "ko": "병력이 거의 다 찼네. 더 찍을 수 없을 땐 있는 병사를 모아 쓰게. 강 건너 동이 땅을 꾹 누르고 있게.",
-  "en": "Your army is nearly full. When you can't place more, use the soldiers you have. Press and hold on Dongi's land across the river.",
-  "ja": "兵がほぼいっぱいじゃ。もう置けぬときは、今いる兵を集めて使うのじゃ。川向こうのトンイの地をぐっと押し続けなされ。",
-  "zh": "兵力快满了。放不下更多时，就把已有的兵集合起来用。在河对岸童伊的地盘上按住不放。"
+ "tut-move": {
+  "ko": "이제 병사를 옮길 때네. 무리 곁을 두 번 톡톡 누르되, 두 번째에 손을 떼지 말고 강 건너로 끌어가게.",
+  "en": "Now move your soldiers. Tap twice beside the band, and keep the second tap down as you drag them over the river.",
+  "ja": "さあ、兵を動かす時じゃ。一団のそばを二度たたき、二度目は指を離さずに川向こうへ引いていきなされ。",
+  "zh": "现在该调兵了。在队伍旁边连点两下，第二下别松手，把他们拖到河对岸。"
  },
- "tut-h_full": {
-  "ko": "병사가 가득하네. 모아서 두 번 누르면 돌격일세.",
-  "en": "Your army is full. Gather them, then tap twice to charge.",
-  "ja": "兵がいっぱいじゃ。集めて二度押せば突撃じゃ。",
-  "zh": "兵已满了。集合后点两下就是冲锋。"
+ "tut-move_full": {
+  "ko": "병력이 거의 다 찼네. 더 찍을 수 없을 땐 있는 병사를 옮겨 쓰게. 무리 곁을 두 번 톡톡 누르고, 두 번째에 누른 채 강 건너로 끌어가게.",
+  "en": "Your army is nearly full. When you can't place more, use the soldiers you have. Tap twice beside the band and drag the second tap over the river.",
+  "ja": "兵がほぼいっぱいじゃ。もう置けぬときは、今いる兵を動かして使うのじゃ。一団のそばを二度たたき、二度目を押したまま川向こうへ引きなされ。",
+  "zh": "兵力快满了。放不下更多时，就调动已有的兵。在队伍旁边连点两下，第二下按住拖到河对岸。"
  },
- "tut-dtap2": {
-  "ko": "됐네. 그 자리를 두 번 누르면 모인 병사가 동이 왕에게 돌격하네.",
-  "en": "Good. Tap that spot twice and the gathered soldiers charge Dongi's king.",
-  "ja": "よし。その場所を二度押せば、集めた兵がトンイの王へ突撃するぞ。",
-  "zh": "好。在那里点两下，集合的士兵就会冲向童伊的王。"
+ "tut-charge": {
+  "ko": "됐네. 이제 동이 왕을 두 번 톡톡 누르게. 강 건너 왕 가까이 있는 우리 병사가 모두 돌격하네.",
+  "en": "Good. Now tap Dongi's king twice. All our soldiers near him across the river will charge.",
+  "ja": "よし。今度はトンイの王を二度たたきなされ。川向こうで王の近くにいる味方の兵が皆、突撃するぞ。",
+  "zh": "好。现在连点童伊的王两下。河对岸靠近王的我方士兵会全部冲锋。"
+ },
+ "tut-h_full2": {
+  "ko": "병사가 가득하네. 옮겨서 강을 건너고, 동이 왕을 두 번 누르면 돌격일세.",
+  "en": "Your army is full. Move them over the river, then tap Dongi's king twice to charge.",
+  "ja": "兵がいっぱいじゃ。川を渡らせて、トンイの王を二度押せば突撃じゃ。",
+  "zh": "兵已满了。把他们调过河，再连点童伊的王两下就是冲锋。"
+ },
+ "pz-neck-hint2": {
+  "ko": "무리 곁을 두 번 톡톡 누르고 누른 채 강 건너로 끌어가게. 그다음 동이 왕을 두 번 누르면 모두 돌격하네.",
+  "en": "Tap twice beside your band and drag it over the river. Then tap Dongi's king twice and they all charge.",
+  "ja": "一団のそばを二度たたき、押したまま川向こうへ引いていきなされ。それからトンイの王を二度押せば、皆で突撃じゃ。",
+  "zh": "在队伍旁边连点两下，按住拖到河对岸。然后连点童伊的王两下，大家一起冲锋。"
  }
 }
