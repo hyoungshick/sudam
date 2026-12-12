@@ -672,6 +672,7 @@ function moveHold(id, x, y) {
   if (!h.moveAt && px > 6) h.moveAt = performance.now(); // when the finger really started to move (a drift starts early)
   if (!h.line && px > LINE_START_PX) { h.line = true; h.lineAt = performance.now(); h.brush = [h.x, h.y]; buzz(h.team, 8); }
   if (!h.line || h.cut) return;
+  h.fx = x; h.fy = y; // where the finger is now, so the line can end right under it when lifted
   const [bx, by] = h.brush, d = dist(x, y, bx, by); if (d <= BRUSH_LAG) return;
   const nx = x - (x - bx) / d * BRUSH_LAG, ny = y - (y - by) / d * BRUSH_LAG; h.brush = [nx, ny];
   let last = h.path[h.path.length - 1], grew = false;
@@ -687,8 +688,16 @@ function moveHold(id, x, y) {
     h.bad = 0; h.path.push([px, py]); h.len += BRUSH_STEP; last = [px, py]; grew = true;
   }
   if (!grew) return;
-  restroke(h);
+  fillLine(h); restroke(h);
   AU.swish(panOf(x));
+}
+// a line being drawn takes soldiers as fast as the brush moves, so the ink stays solid under the finger: what limits a
+// line is ki, the army cap and the short pause after a seal, not how quickly the hand moves
+function fillLine(h) {
+  const sd = G.sides[h.team]; if (sd.cool > 0) return;
+  const cost = CFG.kiCost * (h.mult || 1), need = Math.min(CFG.maxBatch, Math.ceil(h.len / CFG.lineGap) + 1); let got = 0;
+  while (h.count < need && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; got++; }
+  if (got) AU.holdNote(h.count, h.team, panOf(h.x));
 }
 // the stroke of a line being drawn, with its reach (how far the soldiers held so far will go) shown on it
 function restroke(h) {
@@ -720,6 +729,16 @@ function endHold(id, light) {
   const flickLine = light && h.line && far <= FLICK_MAX_PX;
   // a stroke too short to be a line (the finger only slid a little) is the seal the hand was making
   if (h.line && !flickLine && far < LINE_MIN_PX) h.line = false;
+  // the brush trails the finger a little while drawing; on lifting, the line is carried on to where the finger was
+  if (h.line && !h.cut && !flickLine && h.fx != null) {
+    let last = h.path[h.path.length - 1], n = 0;
+    for (let L = dist(h.fx, h.fy, last[0], last[1]); L > 3 && h.len < LINE_MAX && n < 6; L = dist(h.fx, h.fy, last[0], last[1]), n++) {
+      const st = Math.min(BRUSH_STEP, L), px = last[0] + (h.fx - last[0]) / L * st, py = last[1] + (h.fy - last[1]) / L * st;
+      if (!lineOK(h.team, px, py)) break;
+      h.path.push([px, py]); h.len += st; last = [px, py];
+    }
+    if (n) { fillLine(h); restroke(h); }
+  }
   if (h.line && h.path.length >= 3 && !flickLine) {
     // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
     const F = h.path[0], E = h.path[h.path.length - 1];
@@ -1110,6 +1129,7 @@ function tick16(step) {
     const sd = G.sides[h.team], k = h.t > 8 ? 2 : 1;
     const cost = CFG.kiCost * (h.mult || 1);
     if (sd.cool > 0) { h.t = 0; continue; }
+    if (h.line) fillLine(h); // a line waiting on the pause or on ki catches up at once
     for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
     if (h.line) coverStroke(h);
   }
