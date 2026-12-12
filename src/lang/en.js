@@ -100,7 +100,7 @@ export default {
     'res.draw': 'Both realms scored the same', 'res.win2p': '{who} wins', 'res.win': 'Victory', 'res.lose': 'Defeat', 'res.drawBig': 'Draw',
     'res.king': '{who} broke the {loser} king', 'res.time': 'Three minutes passed: land and prisoners are counted',
     'sc.ok': '{title} cleared', 'sc.fail': '{title} failed', 'sc.goal': 'Goal: {goal}', 'sc.next': 'Next step',
-    'hud.terr': 'pts', 'hud.meta': 'Soldiers {n}/{cap}', 'hud.pri': 'Prisoners {n}', 'hud.flag': 'Flags {n}', 'hud.kiRate': 'Ki +{r}/s', 'hint.foeLand': 'Inside the rival’s territory our soldiers fall more easily. Inside your own, they hold firmer.', 'hud.goal': 'Goal',
+    'hud.terr': 'pts', 'hud.meta': 'Soldiers {n}/{cap}', 'hud.pri': 'Prisoners {n}', 'hud.flag': 'Flags {n}', 'hud.kiRate': 'Ki +{r}/s', 'hold.cap': 'Army is full', 'hold.ki': 'Not enough ki', 'hint.foeLand': 'Inside the rival’s territory our soldiers fall more easily. Inside your own, they hold firmer.', 'hud.goal': 'Goal',
     'title.play': 'Face {total} rivals', 'title.playBeat': 'Beaten {beat} of {total} rivals',
     'ros.lockRole': 'Beat the one before', 'ros.about': '{name} · {role}  {about}  ({w} won, {l} lost)', 'ros.aboutNew': '{name} · {role}  {about}',
     'ros.lockAbout': 'Beat {name} to meet this rival.', 'ros.hiddenRole': 'Beat all four', 'ros.hiddenAbout': 'Beat all four and the god of Go will be waiting.', 'ros.wins': 'Rivals beaten {beat} / {total}',

@@ -99,7 +99,7 @@ export default {
     'res.draw': '两国得分相同', 'res.win2p': '{who}获胜', 'res.win': '胜利', 'res.lose': '失败', 'res.drawBig': '平局',
     'res.king': '{who}击倒了{loser}的王', 'res.time': '三分钟已到，计算地与提子',
     'sc.ok': '{title} 成功', 'sc.fail': '{title} 失败', 'sc.goal': '目标：{goal}', 'sc.next': '下一步',
-    'hud.terr': '目', 'hud.meta': '兵 {n}/{cap}', 'hud.pri': '提子 {n}', 'hud.flag': '旗 {n}', 'hud.kiRate': '气 +{r}/秒', 'hint.foeLand': '在对方地盘里我方士兵更容易倒下，在自己的地盘里则更能坚守。', 'hud.goal': '目标',
+    'hud.terr': '目', 'hud.meta': '兵 {n}/{cap}', 'hud.pri': '提子 {n}', 'hud.flag': '旗 {n}', 'hud.kiRate': '气 +{r}/秒', 'hold.cap': '兵力已满', 'hold.ki': '气不足', 'hint.foeLand': '在对方地盘里我方士兵更容易倒下，在自己的地盘里则更能坚守。', 'hud.goal': '目标',
     'title.play': '与{total}位对手较量', 'title.playBeat': '{total}位对手中已胜{beat}位',
     'ros.lockRole': '战胜前一位后开放', 'ros.about': '{name} · {role}  {about}  （{w}胜{l}负）', 'ros.aboutNew': '{name} · {role}  {about}',
     'ros.lockAbout': '战胜{name}后即可遇见。', 'ros.hiddenRole': '战胜全部四位后', 'ros.hiddenAbout': '战胜全部四位后，围棋之神将在等候。', 'ros.wins': '已胜对手 {beat} / {total}',

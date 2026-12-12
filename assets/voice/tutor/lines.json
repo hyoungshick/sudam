@@ -1,4 +1,10 @@
 {
+ "pro-3": {
+  "ko": "말로 다투지 말고 손으로 이야기해 보게. 그것이 수담일세.",
+  "en": "Do not argue with words; talk with your hands. That is sudam.",
+  "ja": "言葉で争わず、手で語り合いなされ。それが手談じゃ。",
+  "zh": "不要用嘴争，用手来交谈。这就是手谈。"
+ },
  "tut-goal": {
   "ko": "자, 첫 대국일세. 수담은 집을 넓게 지은 쪽이 이기는 놀음이네.",
   "en": "Now then, your first game. In Sudam, whoever builds the wider land wins.",
@@ -232,5 +238,29 @@
   "en": "So close. Look again.",
   "ja": "惜しいの。もう一度見てみなされ。",
   "zh": "可惜。再看看。"
+ },
+ "tut-guard": {
+  "ko": "동이 무리가 왕 쪽으로 오네. 진한 낙관은 그 자리를 버티며 지키니, 왕과 적 사이에 찍어 막게.",
+  "en": "Dongi's band is heading for your king. A dark seal stays put and holds its ground, so set one between your king and them.",
+  "ja": "トンイの兵が王に迫っておる。濃い落款はその場に踏みとどまって守るから、王と敵の間に押して防ぐのじゃ。",
+  "zh": "童伊的兵马朝你的王来了。深落款会守在原地，把它按在王和敌兵之间挡住他们。"
+ },
+ "tut-guard_ok": {
+  "ko": "그렇지. 진한 낙관은 성벽처럼 그 자리를 버티네.",
+  "en": "That's it. A dark seal holds its place like a wall.",
+  "ja": "そうじゃ。濃い落款は城壁のようにその場を守る。",
+  "zh": "对了。深落款会像城墙一样守住原地。"
+ },
+ "tut-cmd_full": {
+  "ko": "병력이 거의 다 찼네. 더 찍을 수 없을 땐 있는 병사를 모아 쓰게. 강 건너 동이 땅을 꾹 누르고 있게.",
+  "en": "Your army is nearly full. When you can't place more, use the soldiers you have. Press and hold on Dongi's land across the river.",
+  "ja": "兵がほぼいっぱいじゃ。もう置けぬときは、今いる兵を集めて使うのじゃ。川向こうのトンイの地をぐっと押し続けなされ。",
+  "zh": "兵力快满了。放不下更多时，就把已有的兵集合起来用。在河对岸童伊的地盘上按住不放。"
+ },
+ "tut-h_full": {
+  "ko": "병사가 가득하네. 모아서 두 번 누르면 돌격일세.",
+  "en": "Your army is full. Gather them, then tap twice to charge.",
+  "ja": "兵がいっぱいじゃ。集めて二度押せば突撃じゃ。",
+  "zh": "兵已满了。集合后点两下就是冲锋。"
  }
 }

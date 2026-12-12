@@ -92,19 +92,30 @@ export const AU = {
     if (!this.ctx) return; const t = this.ctx.currentTime, g = this.music.gain;
     g.cancelScheduledValues(t); g.setTargetAtTime(0.3, t, 0.08); g.setTargetAtTime(0.55, t + sec + 0.1, 0.35);
   },
-  speak(buf, gain, wet) {
-    if (!buf || !this.ctx || !this.on) return;
-    const t = this.ctx.currentTime + 0.03, s = this.ctx.createBufferSource(), g = this.ctx.createGain();
+  // one voice at a time: a line that comes while another is being spoken waits for it (a short pause between), a
+  // call-out (drop: true) is left out instead of talking over someone, and a wait past maxWait seconds drops the line.
+  // Returns the seconds until this line starts, or -1 when it was left out.
+  vEnd: 0, vSrcs: [],
+  voiceWait() { return this.ctx ? Math.max(0, this.vEnd - this.ctx.currentTime) : 0; },
+  speak(buf, gain, wet, o) {
+    if (!buf || !this.ctx || !this.on) return -1;
+    o = o || {}; const now = this.ctx.currentTime, wait = Math.max(0, this.vEnd + 0.25 - now);
+    if (this.vEnd > now + 0.05 && (o.drop || wait > (o.maxWait == null ? 6 : o.maxWait))) return -1;
+    const t = now + 0.03 + (this.vEnd > now ? wait : 0), s = this.ctx.createBufferSource(), g = this.ctx.createGain();
     s.buffer = buf; g.gain.value = gain * (buf.lv || (buf.lv = this.voiceGain(buf)));
     s.connect(g); g.connect(this.sfx); if (wet) { const v = this.ctx.createGain(); v.gain.value = wet; g.connect(v).connect(this.verb); }
-    s.start(t); this.duck(buf.duration);
+    s.start(t); this.vEnd = t + buf.duration; this.vSrcs.push(s); s.onended = () => { this.vSrcs = this.vSrcs.filter((x) => x !== s); };
+    setTimeout(() => this.duck(buf.duration), (t - now) * 1000);
+    return t - now;
   },
+  // leaving a game: nothing still waiting to be said carries over to the menus
+  hush() { for (const s of this.vSrcs) { try { s.stop(); } catch (_) { /* already over */ } } this.vSrcs = []; this.vEnd = 0; },
   sayAt: {},
   say(k, gap) {
     if (!this.ctx || this.voice === false) return;
     const lang = getLang(); this.loadVoices(lang); const b = this.voices[k + '-' + lang]; if (!b) return;
     const now = this.ctx.currentTime; if (gap && now - (this.sayAt[k] || -99) < gap) return; this.sayAt[k] = now;
-    this.speak(b, 0.85, 0.15);
+    this.speak(b, 0.85, 0.15, { drop: true });
   },
   // Karplus-Strong gayageum strings, one buffer per pentatonic note
   buildStrings() {

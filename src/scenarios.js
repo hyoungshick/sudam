@@ -21,7 +21,7 @@ export const SCENARIOS = [
     tip: '처음 1분은 강과 가장자리에 기대어 집을 넓히고, 상대가 왕에게 다가오면 왕 곁에 진한 낙관을 찍으세요.',
     // the opening is gentle: each new gesture stops the board until the player touches it, the spot to use is marked, and
     // 동이 only builds on his own side (calm) until the player has two seals and a line; then he comes at the player.
-    setup(A) { const S = A.state; S.done = {}; S.cool = 6; S.once = {}; S.g = null; const K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; A.calm(true); },
+    setup(A) { const S = A.state; S.done = {}; S.cool = 6; S.once = {}; S.hints = {}; S.g = null; const K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; A.calm(true); },
     tick(A) {
       const S = A.state, G = A.G, st = A.stats, sd = G.sides[0], K = sd.king, t = A.t;
       const begin = (name, key, known) => {
@@ -35,9 +35,13 @@ export const SCENARIOS = [
         else if (S.cur === 'seal2') { if (!S.p2s || !A.can(S.p2s)) S.p2s = sealSpot([S.p1], true); S.g = { kind: 'press', at: S.p2s, area: 70 }; }
         else if (S.cur === 'line') { if ((!A.drawable(S.wall)) && t - (S.wt || -9) > 0.4) { S.wt = t; S.wall = A.bestWall(A.riverArcs(0.15, 0.85)) || A.bestWall(A.riverArcs(0.15, 0.85).concat(A.edgeArcs())); } S.g = S.wall ? { kind: 'path', pts: S.wall } : null; }
         else if (S.cur === 'pale') { if (!S.p2 || !A.can(S.p2)) S.p2 = sealSpot([S.p1, S.p2s], true); S.g = { kind: 'flick', at: S.p2 }; }
+        else if (S.cur === 'guard') { const f = foesNear(); if (f.n) { const d = Math.hypot(f.x - K.x, f.y - K.y) || 1; S.gp = A.near(K.x + (f.x - K.x) / d * 70, K.y + (f.y - K.y) / d * 70); } S.g = S.gp ? { kind: 'press', at: S.gp } : null; }
         else if (S.cur === 'cmd') { if (t - (S.ct || -9) > 1.5 && (!S.cmdAt || A.can(S.cmdAt))) { S.ct = t; S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8) || S.cmdAt; } S.g = S.cmdAt && !A.can(S.cmdAt) ? { kind: 'hold', at: S.cmdAt } : null; }
         else if (S.cur === 'dtap') S.g = S.cmdAt ? { kind: 'tap2', at: S.cmdAt } : null;
       };
+      // 동이's soldiers close to our king: how many, and where they stand on average
+      const foesNear = () => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.team === 1 && Math.hypot(s.x - K.x, s.y - K.y) < 260) { x += s.x; y += s.y; n++; } return { n, x: n ? x / n : K.x, y: n ? y / n : K.y }; };
+      const room = A.room(); // seals and lines need room in the army: with none, nothing asks the player to press
       const finish = (okKey) => { S.done[S.cur] = 1; S.cur = null; S.g = null; A.slow(false); if (okKey) A.say(okKey, { again: true }); else A.hush(); S.cool = t + 5; };
       // a lesson in progress: its pointer, and its end when the gesture is made (or after a while, so nobody is stuck)
       if (S.cur) {
@@ -47,6 +51,7 @@ export const SCENARIOS = [
         else if (S.cur === 'seal2') { if (st.dark > 1 || gave) finish(); }
         else if (S.cur === 'line') { if (st.line > 0 || gave) finish(st.line > 0 ? 'tut.line_ok' : null); }
         else if (S.cur === 'pale') { if (st.pale > 0 || gave) finish(); }
+        else if (S.cur === 'guard') { if (st.dark > S.dark0 || gave) { finish(st.dark > S.dark0 ? 'tut.guard_ok' : null); S.cool = t + 15; } } // no reminder of the same thing right after
         else if (S.cur === 'cmd') {
           if (st.cmd > 0) { S.done.cmd = 1; S.cur = 'dtap'; S.real = performance.now(); A.say('tut.dtap', { sticky: true, again: true }); aim(); }
           else if (gave) finish();
@@ -90,23 +95,36 @@ export const SCENARIOS = [
         }
       }
       let mine = 0; for (const s of G.soldiers) if (s.team === 0) mine++;
-      if (!S.done.pale && t >= 60 && (mine >= 35 || t >= 80)) return begin('pale', 'tut.pale', st.pale > 0);
-      if (S.done.pale && !S.done.cmd && t >= 88 && t - (S.cmdTry || -9) > 2) {
+      const F = foesNear();
+      // the first time 동이's band comes at our king: why a dark seal is the answer (it stays and holds its ground), shown
+      // between the king and the band; the gesture is already known, so only the reason and the spot are new
+      if (S.ready && !S.done.guard && F.n >= 4 && room >= 10 && sd.ki >= 20) { S.dark0 = st.dark; S.gp = null; return begin('guard', 'tut.guard', false); }
+      // a pale seal when there are soldiers and room to spare: a squad that goes off on its own, so the player's hand is free
+      if (!S.done.pale && t >= 60 && (mine >= 35 || t >= 80) && room >= 12 && sd.ki >= 25) return begin('pale', 'tut.pale', st.pale > 0);
+      // the gathering and the charge come when the army is (nearly) full, the moment where pressing makes no more soldiers
+      // and the ones already on the board have to be used; failing that, at 110 seconds
+      if (!S.done.cmd && t >= 70 && (room <= 30 || t >= 110) && t - (S.cmdTry || -9) > 2) {
         // gathering needs enemy-held ground with some of our soldiers near it: looked for every two seconds until it exists
         // a charge already made means both are known (a stray press on enemy ground is not)
         S.cmdTry = t; if (st.dtap > 0) { S.done.cmd = S.done.dtap = 1; return; }
-        S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8); if (S.cmdAt) return begin('cmd', 'tut.cmd', false);
+        S.cmdAt = A.cmdSpot(K.x + S.dir * 420, K.y, 8); if (S.cmdAt) return begin('cmd', room <= 30 ? 'tut.cmd_full' : 'tut.cmd', false);
       }
       if (S.ready && t >= 100 && A.G.aiCalm) A.calm(false); // 동이 at his full pace for the last part
       // the coach: one word at a time, only when the board asks for it
       if (G.timeLeft <= 30 && !S.once.last) { S.once.last = 1; A.say('tut.h_last'); S.cool = t + 8; return; }
-      if (t < S.cool) return;
-      let fx = 0, fy = 0, fn = 0; for (const s of G.soldiers) if (s.team === 1 && Math.hypot(s.x - K.x, s.y - K.y) < 260) { fx += s.x; fy += s.y; fn++; }
-      if (fn >= 5 && sd.ki >= 20) { const d = Math.hypot(fx / fn - K.x, fy / fn - K.y) || 1; S.g = { kind: 'press', at: A.near(K.x + (fx / fn - K.x) / d * 70, K.y + (fy / fn - K.y) / d * 70) }; S.gUntil = t + 6; A.say('tut.h_king', { again: true }); S.cool = t + 16; return; }
+      // the last half minute is the player's own: no more advice once he has said so
+      if (t < S.cool || G.timeLeft <= 30) return;
+      // a word only when the board asks for it and the player can act on it; each one a few times at most, so the
+      // second half of the game is played rather than taught
+      const hint = (k, n) => (S.hints[k] || 0) < n && ((S.hints[k] = (S.hints[k] || 0) + 1), true);
+      if (F.n >= 5 && sd.ki >= 20 && room >= 8 && hint('king', 2)) { const d = Math.hypot(F.x - K.x, F.y - K.y) || 1; S.g = { kind: 'press', at: A.near(K.x + (F.x - K.x) / d * 70, K.y + (F.y - K.y) / d * 70) }; S.gUntil = t + 6; A.say('tut.h_king', { again: true }); S.cool = t + 16; return; }
       const sc = G.score;
-      if (t > 35 && sc[0] < sc[1] - 50 && sd.ki >= 40) { const w = A.bestWall(A.riverArcs(0.1, 0.9).concat(A.edgeArcs())); if (w) { S.g = { kind: 'path', pts: w }; S.gUntil = t + 7; } A.say('tut.h_behind', { again: true }); S.cool = t + 24; return; }
-      if (t > 25 && t - A.lastAct() > 16) { A.say('tut.h_idle', { again: true }); S.cool = t + 28; return; }
-      if (t > 25 && sd.ki >= A.KI_MAX - 1) { A.say('tut.h_ki', { again: true }); S.cool = t + 28; return; }
+      if (t > 35 && sc[0] < sc[1] - 50 && sd.ki >= 40 && room >= 12 && hint('behind', 2)) { const w = A.bestWall(A.riverArcs(0.1, 0.9).concat(A.edgeArcs())); if (w) { S.g = { kind: 'path', pts: w }; S.gUntil = t + 7; } A.say('tut.h_behind', { again: true }); S.cool = t + 24; return; }
+      // idle hands, or ki piling up: with room in the army, spend it; with the army full, use the soldiers on the board
+      const idle = t > 25 && t - A.lastAct() > 16, kiFull = t > 25 && sd.ki >= A.KI_MAX - 1;
+      if ((idle || kiFull) && room < 8) { if (S.done.cmd && hint('full', 1)) { A.say('tut.h_full', { again: true }); S.cool = t + 28; } return; }
+      if (idle && hint('idle', 1)) { A.say('tut.h_idle', { again: true }); S.cool = t + 28; return; }
+      if (kiFull && room >= 15 && hint('ki', 1)) { A.say('tut.h_ki', { again: true }); S.cool = t + 28; return; }
       if (!S.once.ahead && sc[0] - sc[1] > 150) { S.once.ahead = 1; A.say('tut.h_ahead'); S.cool = t + 20; }
     },
     guide: (A) => A.state.g || null,
@@ -274,11 +292,11 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 70, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
+    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 80, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
       // 동이's army is already over the river and marching on our king; his own king has only a few guards
-      const g = A.spot((A.riverX(K.y) + S.dir * 280) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, 18, 'charge');
+      const g = A.spot((A.riverX(K.y) + S.dir * 280) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, 15, 'charge');
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 3, 'guard');
       A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 10, 'guard');
       const c = A.spot((E.x - S.dir * 160) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, 64, 'hold'); S.c = c;
