@@ -306,7 +306,7 @@ export default {
     'op.dongi.name': 'Dongi', 'op.dongi.role': 'Boy monk', 'op.dongi.about': "A little monk who learned the game picking up stones in the temple yard. He builds his land, but when he sees a gap he creeps toward your king.",
     'op.dongi.hello': 'The master says slow play loses.', 'op.dongi.win': 'Oh, did I win?', 'op.dongi.lose': 'I’ll play faster next time.',
     'op.dolsoe.name': 'Dolsoe', 'op.dolsoe.role': 'Woodcutter', 'op.dolsoe.about': 'A woodcutter as strong as an ox. His hands move before his head and he runs straight at your king. He is careless with his own land.',
-    'op.dolsoe.hello': 'Go or firewood, you just swing hard.', 'op.dolsoe.win': 'Ha, catch the king and that’s that.', 'op.dolsoe.lose': 'Maybe I should learn to build.',
+    'op.dolsoe.hello': 'Sudam or firewood, you just swing hard.', 'op.dolsoe.win': 'Ha, catch the king and that’s that.', 'op.dolsoe.lose': 'Maybe I should learn to build.',
     'op.hunjang.name': 'Teacher Park', 'op.hunjang.role': 'Village teacher', 'op.hunjang.about': 'He teaches Go at the village school. He builds solid land against the river and the edge and never hurries.',
     'op.hunjang.hello': 'Land from the edge first; fight once you have two eyes.', 'op.hunjang.win': 'The basics must be firm.', 'op.hunjang.lose': 'Ah, the student teaches the teacher.',
     'op.gisin.name': 'Kishin', 'op.gisin.role': 'God of Go', 'op.gisin.about': "The god of Go. He reads more lines than anyone and closes on your king from the very first move.",

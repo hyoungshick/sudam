@@ -305,7 +305,7 @@ export default {
     'op.dongi.name': '童伊', 'op.dongi.role': '小沙弥', 'op.dongi.about': "在寺院庭中捡棋子学会下棋的小沙弥。一边围地，一边瞅准空当悄悄向你的王靠近。",
     'op.dongi.hello': '师父说，下得慢就会输。', 'op.dongi.win': '咦，我赢了？', 'op.dongi.lose': '下次我会下快一点。',
     'op.dolsoe.name': '石头', 'op.dolsoe.role': '樵夫', 'op.dolsoe.about': '力大无穷的樵夫。手比脑子快，直冲你的王而来，自家的地却守得马虎。',
-    'op.dolsoe.hello': '砍柴下棋，使劲砍下去就行。', 'op.dolsoe.win': '哈哈，抓住王就完事了。', 'op.dolsoe.lose': '看来得学学怎么围地了。',
+    'op.dolsoe.hello': '砍柴也好，手谈也好，使劲砍下去就行。', 'op.dolsoe.win': '哈哈，抓住王就完事了。', 'op.dolsoe.lose': '看来得学学怎么围地了。',
     'op.hunjang.name': '朴先生', 'op.hunjang.role': '私塾先生', 'op.hunjang.about': '在村里私塾教棋的先生。靠着河与边缘围出坚实的地，从不着急。',
     'op.hunjang.hello': '先围边角之地，做出两眼再开战。', 'op.hunjang.win': '基本功必须扎实。', 'op.hunjang.lose': '呵，倒向学生学了一课。',
     'op.gisin.name': '棋神', 'op.gisin.role': '围棋之神', 'op.gisin.about': "围棋之神。比谁都算得多，从第一手起就扼住你的王的咽喉。",

@@ -305,7 +305,7 @@ export default {
     'op.dongi.name': 'トンイ', 'op.dongi.role': '小僧', 'op.dongi.about': "寺の庭で碁石を拾いながら覚えた小坊主。地を作りながらも、すきを見つけるとそろそろと王に近づいてきます。",
     'op.dongi.hello': 'お師匠さまが、ゆっくり打つと負けるって。', 'op.dongi.win': 'あれ、ぼくの勝ち？', 'op.dongi.lose': '次はもっと速く打ちます。',
     'op.dolsoe.name': 'トルセ', 'op.dolsoe.role': '木こり', 'op.dolsoe.about': '力自慢の木こり。考えるより先に手が出て、まっすぐ王へ向かってきます。自分の地の守りは甘めです。',
-    'op.dolsoe.hello': '斧も碁も、強く振り下ろせばいい。', 'op.dolsoe.win': 'ははっ、王を取ればいいのさ。', 'op.dolsoe.lose': '地の作り方も覚えないとな。',
+    'op.dolsoe.hello': '斧も手談も、強く振り下ろせばいい。', 'op.dolsoe.win': 'ははっ、王を取ればいいのさ。', 'op.dolsoe.lose': '地の作り方も覚えないとな。',
     'op.hunjang.name': '朴先生', 'op.hunjang.role': '書堂の先生', 'op.hunjang.about': '村の書堂で碁を教える先生。川と盤端に寄せて堅い地を作り、急ぎません。',
     'op.hunjang.hello': '地は隅と辺から、戦いは二眼を作ってから。', 'op.hunjang.win': '基本が堅くなければならん。', 'op.hunjang.lose': 'ほう、弟子に教わるとはな。',
     'op.gisin.name': '棋神', 'op.gisin.role': '碁の神', 'op.gisin.about': "碁の神。誰よりも多くの手を読み、最初の一手から王の息の根を締めにかかります。",
