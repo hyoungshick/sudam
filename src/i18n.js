@@ -10,7 +10,7 @@ const PACKS = { en, ja, zh };
 // Korean source for text made in code
 const KO = {
   'deny.side': '내 쪽에만 놓을 수 있어요', 'deny.foeLand': '상대의 집에는 놓을 수 없어요', 'deny.foeInfl': '상대 세력이 강한 곳이에요',
-  'deny.king': '상대 왕 가까이에는 놓을 수 없어요', 'deny.near': '적 병사와 너무 가까워요', 'deny.hold': '누르고 있으면 둘레 병사가 이리로 모여요.', 'hint.gather': '모으기: 누른 채 끌면 병사들이 손가락을 따라옵니다. 같은 곳을 두 번 톡톡 치면 상대 왕에게 돌격합니다', 'charge.none': '돌격할 병사가 둘레에 없어요', 'end.watch': '엔딩 보기', 'end.again': '엔딩 다시 보기', 'end.skip': '건너뛰기', 'end.home': '처음 화면으로', 'end.1': '마지막 돌이 놓이자, 봉우리를 덮던 안개가 걷혔다.', 'end.3': '수담(手談), 손으로 나누는 대화. 그대는 이제 이 판의 모든 이와 이야기를 나누었다.', 'end.4': '이제 자네가 가르칠 차례일세.', 'end.5': '끝까지 두어 주셔서 고맙습니다.', 'end.rec': '다섯 상대에게 거둔 승리 {w}번, 별 {s}개', 'study.pz': '판이 멈춰 있습니다. 천천히 살펴보고 두면 시간이 흐릅니다.', 'study.ls': '표시한 곳을 누르면 이어집니다.', 'pz.autoHint': '이번에는 처음부터 훈수를 보여 드립니다.', 'pz.skip': '이 단계 건너뛰기', 'scen.skipped': '건너뜀', 'scen.nextUp': '이어서 할 단계', 'opt.title': '설정', 'opt.sound': '소리', 'opt.music': '음악', 'opt.sfx': '효과음과 목소리', 'opt.vib': '진동', 'opt.on': '켜짐', 'opt.off': '꺼짐', 'opt.reset': '기록 지우기', 'opt.resetAsk': '익히기와 혼자서 기록을 모두 지웁니다. 한 번 더 누르면 지워집니다.', 'opt.resetDone': '기록을 지웠습니다.', 'opt.about': '정보', 'opt.privacy': '이 게임은 개인정보를 모으거나 밖으로 보내지 않습니다. 진행 기록과 설정은 이 기기 안에만 저장됩니다.', 'opt.ppol': '개인정보 처리방침', 'opt.oss': '사용한 공개 소프트웨어와 글꼴', 'opt.ver': '버전 {v}', 'back.exit': '한 번 더 누르면 종료합니다', 'hint.tap': '꾹 누르고 있어야 병사가 모여 낙관이 찍힙니다', 'hint.tap.pc': '누른 채 잠깐 기다려야 병사가 모여 낙관이 찍힙니다', 'pro.1': '산골 서당에 수담을 배우러 온 첫날.', 'pro.2': '박 훈장이 동자승 동이를 불러 자네 앞에 앉혔다.', 'pro.3': '말로 다투지 말고 손으로 이야기해 보게. 그것이 수담(手談)일세.', 'pro.go': '대국 시작', 'deny.here': '여기에는 놓을 수 없어요',
+  'deny.king': '상대 왕 가까이에는 놓을 수 없어요', 'deny.near': '적 병사와 너무 가까워요', 'deny.hold': '두 번 톡톡 누르면 둘레 병사가 이리로 와요.', 'charge.none': '상대 진영에서 왕 가까이 있는 우리 병사가 없어요', 'end.watch': '엔딩 보기', 'end.again': '엔딩 다시 보기', 'end.skip': '건너뛰기', 'end.home': '처음 화면으로', 'end.1': '마지막 돌이 놓이자, 봉우리를 덮던 안개가 걷혔다.', 'end.3': '수담(手談), 손으로 나누는 대화. 그대는 이제 이 판의 모든 이와 이야기를 나누었다.', 'end.4': '이제 자네가 가르칠 차례일세.', 'end.5': '끝까지 두어 주셔서 고맙습니다.', 'end.rec': '다섯 상대에게 거둔 승리 {w}번, 별 {s}개', 'study.pz': '판이 멈춰 있습니다. 천천히 살펴보고 두면 시간이 흐릅니다.', 'study.ls': '표시한 곳을 누르면 이어집니다.', 'pz.autoHint': '이번에는 처음부터 훈수를 보여 드립니다.', 'pz.skip': '이 단계 건너뛰기', 'scen.skipped': '건너뜀', 'scen.nextUp': '이어서 할 단계', 'opt.title': '설정', 'opt.sound': '소리', 'opt.music': '음악', 'opt.sfx': '효과음과 목소리', 'opt.vib': '진동', 'opt.on': '켜짐', 'opt.off': '꺼짐', 'opt.reset': '기록 지우기', 'opt.resetAsk': '익히기와 혼자서 기록을 모두 지웁니다. 한 번 더 누르면 지워집니다.', 'opt.resetDone': '기록을 지웠습니다.', 'opt.about': '정보', 'opt.privacy': '이 게임은 개인정보를 모으거나 밖으로 보내지 않습니다. 진행 기록과 설정은 이 기기 안에만 저장됩니다.', 'opt.ppol': '개인정보 처리방침', 'opt.oss': '사용한 공개 소프트웨어와 글꼴', 'opt.ver': '버전 {v}', 'back.exit': '한 번 더 누르면 종료합니다', 'hint.tap': '꾹 누르고 있어야 병사가 모여 낙관이 찍힙니다', 'hint.tap.pc': '누른 채 잠깐 기다려야 병사가 모여 낙관이 찍힙니다', 'pro.1': '산골 서당에 수담을 배우러 온 첫날.', 'pro.2': '박 훈장이 동자승 동이를 불러 자네 앞에 앉혔다.', 'pro.3': '말로 다투지 말고 손으로 이야기해 보게. 그것이 수담(手談)일세.', 'pro.go': '대국 시작', 'deny.here': '여기에는 놓을 수 없어요',
   'deny.mount': '산에는 낙관을 찍을 수 없어요', 'deny.stone': '돌밭에는 낙관을 찍을 수 없어요',
   cool: '붓을 고르는 중', cap: '병력 한도에 도달했어요', noki: '기가 부족해요', far: '원정: 기가 1.5배 듭니다',
   'hint.pale': '옅은 낙관: 병사들이 분대를 이뤄 스스로 판단합니다. 공격, 포위, 집 허물기, 왕 수비 중 가장 나은 것을 고릅니다',
@@ -24,9 +24,9 @@ const KO = {
   "pc.rD": "옅은 낙관 (분대)",
   "pc.drag": "왼쪽 누른 채 끌기",
   "pc.dragD": "진 치기",
-  "pc.hold": "상대 땅 왼쪽 누르기",
-  "pc.holdD": "지휘 (병사 모으기)",
-  "pc.dbl": "더블클릭",
+  "pc.hold": "더블클릭 (누른 채 끌기)",
+  "pc.holdD": "둘레 병사 옮기기",
+  "pc.dbl": "상대 왕 더블클릭",
   "pc.dblD": "돌격",
   "learn.done": "익히기를 모두 마쳤습니다",
   "learn.doneNote": '이제 혼자서에서 동이부터 국수까지 네 명과 겨뤄 보세요.',
@@ -74,7 +74,7 @@ const KO = {
   'res.draw': '두 나라의 점수가 같습니다', 'res.win2p': '{who} 승리', 'res.win': '승리', 'res.lose': '패배', 'res.drawBig': '무승부',
   'res.king': '{who}이 {loser} 왕의 기력을 모두 꺾었습니다', 'res.time': '3분이 지나 집과 포로를 셉니다',
   'sc.ok': '{title} 성공', 'sc.fail': '{title} 실패', 'sc.goal': '목표: {goal}', 'sc.next': '다음 단계', 'sc.tip': '요령: {tip}', 'scp.cross': '강 건넌 병사 {n} / {b}',
-  'hud.terr': '집', 'hud.meta': '병사 {n}/{cap}', 'hud.pri': '포로 {n}', 'hud.flag': '깃발 {n}', 'hud.kiRate': '기 +{r}/초', 'cue.gather': '모으기', 'cue.none': '모을 병사 없음', 'deny.nogather': '손이 닿는 곳에 모을 병사가 없어요', 'cue.charge': '왕에게 돌격', 'hold.cap': '병력이 가득 찼어요', 'hold.ki': '기가 부족해요', 'hint.foeLand': '상대 집 안에서는 우리 병사가 쉽게 쓰러집니다. 내 집 안에서는 더 잘 버팁니다', 'hud.goal': '목표',
+  'hud.terr': '집', 'hud.meta': '병사 {n}/{cap}', 'hud.pri': '포로 {n}', 'hud.flag': '깃발 {n}', 'hud.kiRate': '기 +{r}/초', 'cue.charge': '왕에게 돌격', 'gd.move': '두 번 톡톡, 두 번째에 누른 채 끌기', 'gd.move.pc': '두 번 클릭, 두 번째에 누른 채 끌기', 'cue.move': '옮기기', 'deny.nomove': '이 둘레에 옮길 병사가 없어요', 'hint.move': '옮기기: 두 번 톡톡 누르면 둘레 병사가 그 자리로 옵니다. 두 번째에 누른 채 끌면 따라옵니다. 상대 왕을 두 번 톡톡 누르면 돌격합니다', 'hold.cap': '병력이 가득 찼어요', 'hold.ki': '기가 부족해요', 'hint.foeLand': '상대 집 안에서는 우리 병사가 쉽게 쓰러집니다. 내 집 안에서는 더 잘 버팁니다', 'hud.goal': '목표',
   'title.play': '상대 {total}명과 겨루기', 'title.playBeat': '상대 {total}명 중 {beat}명을 이김',
   'ros.lockRole': '앞 상대를 이기면', 'ros.about': '{name} · {role}  {about}  (전적 {w}승 {l}패)', 'ros.aboutNew': '{name} · {role}  {about}',
   'ros.lockAbout': '{name}을(를) 이기면 만날 수 있습니다.', 'ros.hiddenRole': '네 명을 모두 이기면', 'ros.hiddenAbout': '네 명을 모두 이기면 수담의 신이 기다립니다.', 'ros.wins': '이긴 상대 {beat} / {total}',
@@ -86,8 +86,7 @@ const KO = {
   team0: '홍군', team1: '청군', seal: '진', logo: '수담', doctitle: '수담 · 실시간 바둑',
   tn0: '청군', tn1: '홍군', tn2: '황군', tn3: '녹군', tn4: '자군', tn5: '갈군',
   pig0: '쪽빛', pig1: '주홍', pig2: '송화', pig3: '청록', pig4: '자주', pig5: '대자', pig6: '연지', pig7: '하늘',
-  lv1: '입문', lv2: '초급', lv3: '중급', lv4: '상급', lv5: '고수', lv6: '신',
-  'gd.hold': '꾹 누르고 있기', 'gd.tap2': '두 번 톡톡', 'gd.tap2.pc': '두 번 클릭', 'gd.press': '여기를 꾹 눌렀다 떼기', 'gd.flick': '꾹 누른 채 튕기듯 떼기', 'gd.flick.pc': '오른쪽 단추로 눌렀다 떼기', 'gd.path': '점선을 따라 긋기', 'scp.terr': '집 {a} / {b}', 'scp.pri': '포로 {a} / {b}', 'scp.left': "남은 적 {n}", 'scp.moves': "남은 수 {n}", 'scp.alive': '살아남은 병사 {n} / {b}', 'scp.hp': '왕 기력 {n}, 끝까지 지키기', 'scp.ehp': '상대 왕 기력 {n}, 50 이하로', 'scp.score': '점수 {a} 대 {b}',
+  lv1: '입문', lv2: '초급', lv3: '중급', lv4: '상급', lv5: '고수', lv6: '신', 'gd.tap2': '두 번 톡톡', 'gd.tap2.pc': '두 번 클릭', 'gd.press': '여기를 꾹 눌렀다 떼기', 'gd.flick': '꾹 누른 채 튕기듯 떼기', 'gd.flick.pc': '오른쪽 단추로 눌렀다 떼기', 'gd.path': '점선을 따라 긋기', 'scp.terr': '집 {a} / {b}', 'scp.pri': '포로 {a} / {b}', 'scp.left': "남은 적 {n}", 'scp.moves': "남은 수 {n}", 'scp.alive': '살아남은 병사 {n} / {b}', 'scp.hp': '왕 기력 {n}, 끝까지 지키기', 'scp.ehp': '상대 왕 기력 {n}, 50 이하로', 'scp.score': '점수 {a} 대 {b}',
   'sq.king': '왕 돌격', 'sq.hunt': '포위', 'sq.raid': '집 허물기', 'sq.defend': '왕 수비', 'sq.join': '합류', 'sq.rally': '집결'
 };
 
@@ -116,13 +115,13 @@ const PC_HTML = {
   "k052": "<b>옅은 낙관</b>: <b>오른쪽 단추</b>(또는 Shift를 누른 채 왼쪽 단추)로 누르고 있다가 떼면 병사들이 분대를 이뤄 스스로 판단합니다. 왕 돌격, 상대 무리 포위, 상대 집 허물기, 내 왕 수비 가운데 가장 나은 것을 골라 무리 지어 움직입니다.",
   "k056": "누른 채 끌면 선이 된다",
   "k057": "왼쪽 단추를 누른 채 마우스를 끌면 붓이 지나간 자리를 따라 병사들이 늘어서고, 그 자리를 지킵니다. 다가온 적만 상대합니다.",
-  "k065": "상대가 차지한 땅을 왼쪽 단추로 누르고 있으면 마우스 둘레의 내 병사들이 그곳으로 모입니다. 누른 채 끌면 마우스를 따라오고, 단추를 떼면 그 자리를 지킵니다.",
-  "k067": "상대 땅의 같은 곳을 <b>더블클릭</b>하면 근처 병사들이 분대를 이뤄 여러 방향에서 상대 왕을 에워싸며 <b>돌격</b>합니다.",
+  "k065": "어디서든 <b>더블클릭</b>하면 마우스 둘레의 내 병사들이 무리 모양 그대로 그 자리로 옵니다. 두 번째 클릭에서 단추를 떼지 않고 끌면 마우스를 따라오고, 단추를 떼면 그 자리를 지킵니다.",
+  "k067": "<b>상대 왕을 더블클릭</b>하면 상대 진영에서 왕 가까이 있는 내 병사가 모두 분대를 이뤄 여러 방향에서 왕을 에워싸며 <b>돌격</b>합니다.",
   "k128": "왼쪽 단추로 눌렀다 떼기",
   "k130": "오른쪽 단추로 눌렀다 떼기",
   "k132": "왼쪽 단추를 누른 채 끌기",
-  "k134": "상대 땅을 왼쪽 단추로 누르기",
-  "k136": "더블클릭",
+  "k134": "더블클릭 (누른 채 끌기)",
+  "k136": "상대 왕을 더블클릭",
   "k139": "위쪽 가운데 ‖ 버튼 또는 Esc 키"
  },
  "en": {
@@ -134,13 +133,13 @@ const PC_HTML = {
   "k052": "<b>Pale seal</b>: hold the <b>right button</b> (or Shift with the left button) and release it, and they form a squad that thinks for itself. It storms the king, nets an enemy group, breaks enemy land or comes home to defend, whichever looks best.",
   "k056": "Drag with the button held to draw a wall",
   "k057": "Hold the left button and drag the mouse: soldiers line up along your brush stroke and hold the line, engaging only enemies that come close.",
-  "k065": "Hold the left button on land the enemy holds and your soldiers around the pointer gather there. Drag and they follow the pointer; release and they hold that place.",
-  "k067": "<b>Double-click</b> the same place on enemy land and nearby soldiers form a squad and <b>charge</b>, closing on the enemy king from several sides.",
+  "k065": "<b>Double-click</b> anywhere and your soldiers around the pointer come to that spot, keeping their shape. Keep the button down on the second click and drag, and they follow the pointer; release and they hold that place.",
+  "k067": "<b>Double-click the enemy king</b> and every soldier of yours near him on the enemy side forms a squad and <b>charges</b>, closing on him from several sides.",
   "k128": "Hold left button, release",
   "k130": "Hold right button, release",
   "k132": "Left button drag",
-  "k134": "Hold left button on enemy land",
-  "k136": "Double-click",
+  "k134": "Double-click (hold and drag)",
+  "k136": "Double-click the enemy king",
   "k139": "‖ button at top centre, or the Esc key"
  },
  "ja": {
@@ -152,13 +151,13 @@ const PC_HTML = {
   "k052": "<b>淡い落款</b>：<b>右ボタン</b>（またはShiftを押しながら左ボタン）で押してから離すと、兵は分隊を組んで自ら判断します。王への突撃、石の包囲、相手の地の切り崩し、自分の王の守りのうち最善を選びます。",
   "k056": "ボタンを押したまま引くと線になる",
   "k057": "左ボタンを押したままマウスを引くと、筆の跡に沿って兵が並び、その場を守ります。近づいた敵とだけ戦います。",
-  "k065": "相手が押さえた土地を左ボタンで押し続けると、ポインターのまわりの自分の兵がそこへ集まります。押したまま動かすとポインターについてきて、ボタンを離すとその場を守ります。",
-  "k067": "相手の地の同じ場所を<b>ダブルクリック</b>すると、近くの兵が分隊を組み、多方向から相手の王を囲みながら<b>突撃</b>します。",
+  "k065": "どこでも<b>ダブルクリック</b>すると、ポインターのまわりの味方の兵が形を保ったままその場所へ来ます。二度目のクリックでボタンを離さずに引くとポインターについてきて、ボタンを離すとその場を守ります。",
+  "k067": "<b>相手の王をダブルクリック</b>すると、相手の陣で王の近くにいる味方の兵がみな分隊を組み、多方向から王を囲みながら<b>突撃</b>します。",
   "k128": "左ボタンで押して離す",
   "k130": "右ボタンで押して離す",
   "k132": "左ボタンでドラッグ",
-  "k134": "相手の地を左ボタンで押す",
-  "k136": "ダブルクリック",
+  "k134": "ダブルクリック(押したまま引く)",
+  "k136": "相手の王をダブルクリック",
   "k139": "上中央の ‖ ボタン、または Esc キー"
  },
  "zh": {
@@ -170,13 +169,13 @@ const PC_HTML = {
   "k052": "<b>淡落款</b>：用<b>右键</b>（或按住Shift用左键）按住再松开，士兵组成小队自行判断，在冲击王、包围棋块、破坏对方地盘、回防己方王之中选择最佳。",
   "k056": "按住键拖动即成线",
   "k057": "按住左键拖动鼠标，士兵会沿着笔迹排开并守住阵地，只与靠近的敌人交战。",
-  "k065": "在对方占据的土地上按住左键，指针周围的己方士兵会向那里集结。按住拖动，士兵会跟着指针走；松开后守住该处。",
-  "k067": "在对方地盘的同一处<b>双击</b>，附近士兵组成小队，从多个方向包围对方的王发起<b>冲锋</b>。",
+  "k065": "在任何地方<b>双击</b>，指针周围的我方士兵会保持队形来到那里。第二下按住不放拖动，他们就跟着指针走；松开后守住该处。",
+  "k067": "<b>双击对方的王</b>，在对方阵地里靠近王的我方士兵都会组成小队，从多个方向包围王发起<b>冲锋</b>。",
   "k128": "左键按住后松开",
   "k130": "右键按住后松开",
   "k132": "左键拖动",
-  "k134": "在对方地盘按住左键",
-  "k136": "双击",
+  "k134": "双击（按住拖动）",
+  "k136": "双击对方的王",
   "k139": "上方中间的 ‖ 按钮，或 Esc 键"
  }
 };
