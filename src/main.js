@@ -589,7 +589,7 @@ function newGame(mode, keepMap, opts) {
   if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
     if (sc.puzzle && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start (two stars at most, as with the button)
     $('studyNote').textContent = t(sc.puzzle ? 'study.pz' : 'study.ls'); }
-  if (opp && !AUTOPLAY) { loadOppVoice(opp); setTimeout(() => oppSays('hello'), sc ? 5200 : 900); }
+  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!(sc && sc.coach)) setTimeout(() => oppSays('hello'), sc ? 5200 : 900); }
   if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
   if (!sc && !AUTOPLAY) setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
@@ -1343,10 +1343,14 @@ function loadOppVoice(opp) {
 function playOppVoice(line) {
   AU.speak(OPPV[line], 0.9, G && G.opp && G.opp.id === 'gisin' ? 0.3 : 0.06, { maxWait: 3 }); // 기신 speaks from the mist
 }
-function oppSays(line) {
-  if (!G || !G.opp || AUTOPLAY || G.mode !== 'ai') return;
+// the rival's words, shown and spoken together. While someone else is speaking, or a lesson is showing a gesture, he
+// waits his turn (up to about eight seconds, then lets it go), so his line never lands as a bare caption over 박 훈장
+function oppSays(line, tries) {
+  if (!G || !G.opp || AUTOPLAY || G.mode !== 'ai' || G.over) return;
   const said = G.oppSaid || (G.oppSaid = {});
   if (line !== 'hello' && G.time - (said.any === undefined ? -99 : said.any) < 12) return;
+  const busy = AU.voiceWait() > 0.2 || tutorBusy() || (G.scen && G.scen.coach && (G.frozen || (G.slow || 1) < 1 || (G.tutor && G.tutor.sticky)));
+  if (busy) { if ((tries || 0) < 16) { const g0 = G; setTimeout(() => { if (G === g0) oppSays(line, (tries || 0) + 1); }, 500); } return; }
   said.any = G.time; said[line] = (said[line] || 0) + 1;
   toast(`${on(G.opp, 'name')}: “${on(G.opp, line)}”`); playOppVoice(line);
 }
@@ -1674,9 +1678,9 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
     spot: (fx, fy) => snap(fx * W, fy * H),
-    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => performance.now() < tutorVoiceEnd || tutorPending.size > 0, slow: (on) => setSlow(on),
+    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => tutorBusy(), slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
-    pause: () => { G.frozen = true; document.body.classList.add('studying'); }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
+    pause: () => { G.frozen = true; document.body.classList.add('studying'); }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
@@ -2464,6 +2468,8 @@ function tutorSpeak(buf) {
 }
 // lines that wait for the voice before them (the bubble shows when he starts speaking, so words and voice stay together)
 const tutorPending = new Set();
+// 박 훈장 is speaking, about to (a line shown whose recording is still loading), or has lines waiting
+const tutorBusy = () => performance.now() < tutorVoiceEnd || tutorPending.size > 0 || !!(G && G.tutor && tutorHeard(G.tutor.key) && tutorVoiceEnd < G.tutor.at && performance.now() - G.tutor.at < 2500);
 let tutorT = 0;
 const tutorLen = (key) => { const b = TUTV[`${tutorKey(key)}-${getLang()}.mp3`]; return b ? b.duration * 1000 : 6000; };
 $('tutor').addEventListener('pointerdown', (e) => { const el = $('tutor'); if (!el.classList.contains('voiced')) return; e.stopPropagation(); e.preventDefault(); el.classList.toggle('open'); });
