@@ -262,5 +262,11 @@
   "en": "Your army is full. Gather them, then tap twice to charge.",
   "ja": "兵がいっぱいじゃ。集めて二度押せば突撃じゃ。",
   "zh": "兵已满了。集合后点两下就是冲锋。"
+ },
+ "tut-dtap2": {
+  "ko": "됐네. 그 자리를 두 번 누르면 모인 병사가 동이 왕에게 돌격하네.",
+  "en": "Good. Tap that spot twice and the gathered soldiers charge Dongi's king.",
+  "ja": "よし。その場所を二度押せば、集めた兵がトンイの王へ突撃するぞ。",
+  "zh": "好。在那里点两下，集合的士兵就会冲向童伊的王。"
  }
 }

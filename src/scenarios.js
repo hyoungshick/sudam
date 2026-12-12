@@ -53,7 +53,7 @@ export const SCENARIOS = [
         else if (S.cur === 'pale') { if (st.pale > 0 || gave) finish(); }
         else if (S.cur === 'guard') { if (st.dark > S.dark0 || gave) { finish(st.dark > S.dark0 ? 'tut.guard_ok' : null); S.cool = t + 15; } } // no reminder of the same thing right after
         else if (S.cur === 'cmd') {
-          if (st.cmd > 0) { S.done.cmd = 1; S.cur = 'dtap'; S.real = performance.now(); A.say('tut.dtap', { sticky: true, again: true }); aim(); }
+          if (st.cmd > 0) { S.done.cmd = 1; S.cur = 'dtap'; S.real = performance.now(); A.say(A.heard('tut.dtap2') ? 'tut.dtap2' : 'tut.dtap', { sticky: true, again: true }); aim(); } // the line that says where the charge goes, once recorded
           else if (gave) finish();
         } else if (S.cur === 'dtap') { if (st.dtap > 0 || gave) finish(st.dtap > 0 ? 'tut.dtap_ok' : null); }
         return;
