@@ -698,14 +698,16 @@ function moveHold(id, x, y) {
 // why a seal or line stops growing (the army is full, or ki ran out): shown beside its count, with the bar that limits it
 // flashing once, so a line that covers only its first stretch is understood rather than taken for a fault
 function holdLimit(h, short) {
-  const sd = G.sides[h.team], lim = !short ? '' : used(h.team) >= CFG.cap ? 'cap' : sd.ki < CFG.kiCost * (h.mult || 1) ? 'ki' : '';
+  const sd = G.sides[h.team], lim = !short ? '' : used(h.team) + ([...G.holds.values()].includes(h) ? 0 : h.count) >= CFG.cap ? 'cap' : sd.ki < CFG.kiCost * (h.mult || 1) ? 'ki' : '';
   if (lim && lim !== h.lim && (h.team === 0 || G.mode === '2p')) { const sx = h.team ? 'R' : 'L', el = lim === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   h.lim = lim;
 }
 function fillLine(h) {
   const sd = G.sides[h.team]; if (sd.cool > 0) return;
   const cost = CFG.kiCost * (h.mult || 1), need = Math.min(CFG.maxBatch, Math.ceil(h.len / CFG.lineGap) + 1); let got = 0;
-  while (h.count < need && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; got++; }
+  // the army counts this hold's soldiers too, also on the release, when it has already left G.holds
+  const mine = () => used(h.team) + ([...G.holds.values()].includes(h) ? 0 : h.count);
+  while (h.count < need && mine() < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; got++; }
   if (got) AU.holdNote(h.count, h.team, panOf(h.x));
   holdLimit(h, h.count < need);
 }
@@ -749,6 +751,8 @@ function endHold(id, light) {
     }
     if (n) { fillLine(h); restroke(h); }
   }
+  { const over = used(h.team) + h.count - CFG.cap; if (over > 0) { h.count -= over; G.sides[h.team].ki = Math.min(CFG.kiMax, G.sides[h.team].ki + over * CFG.kiCost * (h.mult || 1)); } }
+  if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
   if (h.line && h.path.length >= 3 && !flickLine) {
     // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
     const F = h.path[0], E = h.path[h.path.length - 1];
