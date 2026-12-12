@@ -88,7 +88,7 @@ export default {
   },
   js: {
     'deny.side': '只能放在己方一侧', 'deny.foeLand': '不能放在对方的地里', 'deny.foeInfl': '这里对方势力很强',
-    'deny.king': '离对方的王太近', 'deny.near': '离敌兵太近', 'deny.hold': '按住不放，周围的士兵就会集结过来。', 'hint.gather': '集结：按住拖动，士兵会跟着手指走。在同一处连点两下就会冲锋', 'charge.none': '周围没有可以冲锋的士兵', 'end.watch': '观看结局', 'end.again': '再看一遍结局', 'end.skip': '跳过', 'end.home': '回到标题', 'end.1': '最后一子落下，笼罩山峰的雾散了。', 'end.3': '手谈，以手对话。你已与这盘棋上的每一个人交谈过。', 'end.4': '现在轮到你来教了。', 'end.5': '感谢你一直下到最后。', 'end.rec': '对五位对手共{w}胜，星星{s}颗', 'study.pz': '棋盘已暂停。看清楚再下，落子后才开始计时。', 'study.ls': '点一下标出的地方就继续。', 'pz.autoHint': '这次一开始就给你看提示。', 'pz.skip': '跳过这一步', 'scen.skipped': '已跳过', 'scen.nextUp': '下一步', 'opt.title': '设置', 'opt.sound': '声音', 'opt.music': '音乐', 'opt.sfx': '音效与语音', 'opt.vib': '振动', 'opt.on': '开', 'opt.off': '关', 'opt.reset': '清除记录', 'opt.resetAsk': '将清除所有练习与单人对局记录。再按一次即清除。', 'opt.resetDone': '记录已清除。', 'opt.about': '关于', 'opt.privacy': '本游戏不收集个人信息，也不向外发送任何数据。进度和设置只保存在本设备上。', 'opt.ppol': '隐私政策', 'opt.oss': '使用的开源软件与字体', 'opt.ver': '版本 {v}', 'back.exit': '再按一次退出', 'hint.tap': '按住不放，士兵才会聚来，印章才会盖下', 'hint.tap.pc': '按住鼠标不放，士兵才会聚来，印章才会盖下', 'pro.1': '来到山间书堂学棋的第一天。', 'pro.2': '朴先生唤来小沙弥童伊，让他坐在你对面。', 'pro.3': '不要用嘴争，用手来交谈。这就是手谈。', 'pro.go': '开始对局', 'deny.here': '这里不能放置',
+    'deny.king': '离对方的王太近', 'deny.near': '离敌兵太近', 'deny.hold': '按住不放，周围的士兵就会集结过来。', 'hint.gather': '集结：按住拖动，士兵会跟着手指走。在同一处连点两下就会冲锋', 'charge.none': '周围没有可以冲锋的士兵', 'end.watch': '观看结局', 'end.again': '再看一遍结局', 'end.skip': '跳过', 'end.home': '回到标题', 'end.1': '最后一子落下，笼罩山峰的雾散了。', 'end.3': '手谈，以手对话。你已与这盘棋上的每一个人交谈过。', 'end.4': '现在轮到你来教了。', 'end.5': '感谢你一直下到最后。', 'end.rec': '对五位对手共{w}胜，星星{s}颗', 'study.pz': '棋盘已暂停。看清楚再下，落子后才开始计时。', 'study.ls': '点一下标出的地方就继续。', 'pz.autoHint': '这次一开始就给你看提示。', 'pz.skip': '跳过这一步', 'scen.skipped': '已跳过', 'scen.nextUp': '下一步', 'opt.title': '设置', 'opt.sound': '声音', 'opt.music': '音乐', 'opt.sfx': '音效与语音', 'opt.vib': '振动', 'opt.on': '开', 'opt.off': '关', 'opt.reset': '清除记录', 'opt.resetAsk': '将清除所有练习与单人对局记录。再按一次即清除。', 'opt.resetDone': '记录已清除。', 'opt.about': '关于', 'opt.privacy': '本游戏不收集个人信息，也不向外发送任何数据。进度和设置只保存在本设备上。', 'opt.ppol': '隐私政策', 'opt.oss': '使用的开源软件与字体', 'opt.ver': '版本 {v}', 'back.exit': '再按一次退出', 'hint.tap': '按住不放，士兵才会聚来，印章才会盖下', 'hint.tap.pc': '按住鼠标不放，士兵才会聚来，印章才会盖下', 'pro.1': '来到山间书堂学手谈的第一天。', 'pro.2': '朴先生唤来小沙弥童伊，让他坐在你对面。', 'pro.3': '不要用嘴争，用手来交谈。这就是手谈。', 'pro.go': '开始对局', 'deny.here': '这里不能放置',
     'deny.mount': '山上不能盖落款', 'deny.stone': '石滩上不能盖落款',
     cool: '正在调笔', cap: '兵力已达上限', noki: '气不足', far: '远征：气耗1.5倍',
     'hint.pale': '淡落款：士兵组成小队，在冲锋、包围、破地、护王之中自行选择最佳',
@@ -102,7 +102,7 @@ export default {
     'hud.terr': '目', 'hud.meta': '兵 {n}/{cap}', 'hud.pri': '提子 {n}', 'hud.flag': '旗 {n}', 'hud.kiRate': '气 +{r}/秒', 'hold.cap': '兵力已满', 'hold.ki': '气不足', 'hint.foeLand': '在对方地盘里我方士兵更容易倒下，在自己的地盘里则更能坚守。', 'hud.goal': '目标',
     'title.play': '与{total}位对手较量', 'title.playBeat': '{total}位对手中已胜{beat}位',
     'ros.lockRole': '战胜前一位后开放', 'ros.about': '{name} · {role}  {about}  （{w}胜{l}负）', 'ros.aboutNew': '{name} · {role}  {about}',
-    'ros.lockAbout': '战胜{name}后即可遇见。', 'ros.hiddenRole': '战胜全部四位后', 'ros.hiddenAbout': '战胜全部四位后，围棋之神将在等候。', 'ros.wins': '已胜对手 {beat} / {total}',
+    'ros.lockAbout': '战胜{name}后即可遇见。', 'ros.hiddenRole': '战胜全部四位后', 'ros.hiddenAbout': '战胜全部四位后，手谈之神将在等候。', 'ros.wins': '已胜对手 {beat} / {total}',
     'set.eyeAi': '对局准备', 'set.eye2p': '双人对局准备', 'set.titleAi': '与电脑对局', 'set.title2p': '同一台设备面对面', 'set.vs': '挑战{name}',
     'set.me': '我的颜色', 'set.opp': '对手颜色', 'set.left': '左边颜色', 'set.right': '右边颜色', 'set.map': '地图 {seed}', 'set.similar': '{a}：与{b}太相似，不能选择',
     'scen.locked': '完成前一步后开放', 'scen.no': '第{i}步 · {tag}', 'scen.goal': '目标 · {goal}', 'scen.time': '限时 {time}',
@@ -302,15 +302,15 @@ export default {
     'op.hunjang.capture': "不懂死活，就是这个下场。", 'op.hunjang.kinghit': "王的身边太空虚了。", 'op.hunjang.danger': "呵，是我大意了。",
     'op.guksu.capture': "收下一块棋。", 'op.guksu.kinghit': "护王的手慢了一步。", 'op.guksu.danger': "颇有两下子。",
     'op.gisin.capture': "这早已注定。", 'op.gisin.kinghit': "你的王气息短了。", 'op.gisin.danger': "……有意思。",
-    'op.dongi.name': '童伊', 'op.dongi.role': '小沙弥', 'op.dongi.about': "在寺院庭中捡棋子学会下棋的小沙弥。一边围地，一边瞅准空当悄悄向你的王靠近。",
+    'op.dongi.name': '童伊', 'op.dongi.role': '小沙弥', 'op.dongi.about': "在寺院庭中偷看着学会手谈的小沙弥。一边围地，一边瞅准空当悄悄向你的王靠近。",
     'op.dongi.hello': '师父说，下得慢就会输。', 'op.dongi.win': '咦，我赢了？', 'op.dongi.lose': '下次我会下快一点。',
     'op.dolsoe.name': '石头', 'op.dolsoe.role': '樵夫', 'op.dolsoe.about': '力大无穷的樵夫。手比脑子快，直冲你的王而来，自家的地却守得马虎。',
     'op.dolsoe.hello': '砍柴也好，手谈也好，使劲砍下去就行。', 'op.dolsoe.win': '哈哈，抓住王就完事了。', 'op.dolsoe.lose': '看来得学学怎么围地了。',
-    'op.hunjang.name': '朴先生', 'op.hunjang.role': '私塾先生', 'op.hunjang.about': '在村里私塾教棋的先生。靠着河与边缘围出坚实的地，从不着急。',
+    'op.hunjang.name': '朴先生', 'op.hunjang.role': '私塾先生', 'op.hunjang.about': '在村里私塾教手谈的先生。靠着河与边缘围出坚实的地，从不着急。',
     'op.hunjang.hello': '先围边角之地，做出两眼再开战。', 'op.hunjang.win': '基本功必须扎实。', 'op.hunjang.lose': '呵，倒向学生学了一课。',
-    'op.gisin.name': '棋神', 'op.gisin.role': '围棋之神', 'op.gisin.about': "围棋之神。比谁都算得多，从第一手起就扼住你的王的咽喉。",
+    'op.gisin.name': '棋神', 'op.gisin.role': '手谈之神', 'op.gisin.about': "手谈之神。比谁都算得多，从第一手起就扼住你的王的咽喉。",
     'op.gisin.hello': '你的每一手，我都已算尽。', 'op.gisin.win': '棋盘虽广，路只有一条。', 'op.gisin.lose': '许久没有下得这么痛快了。',
-    'op.guksu.name': '国手', 'op.guksu.role': '围棋高手', 'op.guksu.about': '名震八道的老国手。审时度势，领先则守，落后则攻。',
+    'op.guksu.name': '国手', 'op.guksu.role': '手谈高手', 'op.guksu.about': '名震八道的老国手。审时度势，领先则守，落后则攻。',
     'op.guksu.hello': '手谈者，以手对话也。', 'op.guksu.win': '今天我的话多了些。', 'op.guksu.lose': '听了一段好故事。'
   }
 };

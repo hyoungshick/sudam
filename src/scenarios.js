@@ -68,7 +68,10 @@ export const SCENARIOS = [
       if (S.done.seal2 && !S.done.line) return begin('line', 'tut.line', st.line > 0);
       // the opening is over: 동이 wakes up, and a few seconds later a band of his walks in
       if (S.done.line && !S.ready && t >= S.cool) { S.ready = t; A.calm(1); A.say('tut.ready', { again: true }); S.cool = t + 6; return; }
-      if (S.ready && !S.inv && t >= S.ready + 6) {
+      // 동이 greets the player when he wakes, once 박 훈장 has finished saying he will come
+      if (S.ready && !S.once.hello && !A.speaking()) { S.once.hello = 1; A.oppSay('hello'); }
+      // his band walks in after his greeting has been heard (or a while later if it could not be)
+      if (S.ready && !S.inv && t >= S.ready + 6 && !A.speaking() && ((A.G.oppSaid && A.G.oppSaid.hello) || t >= S.ready + 18)) {
         // a band of 동이's walks into our land: ringed by a line, it is taken whole
         // it stops a little in front of our king, between him and the river: close enough to home that our lines may be drawn around it
         let c = null; for (const [dx, dy] of [[150, 30], [150, -30], [130, 70], [130, -70], [170, 0]]) { const q = { x: K.x + S.dir * dx, y: K.y + dy }; if (A.can(q)) { c = q; break; } }
