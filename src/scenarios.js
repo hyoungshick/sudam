@@ -274,14 +274,14 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
+    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 70, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
       // 동이's army is already over the river and marching on our king; his own king has only a few guards
       const g = A.spot((A.riverX(K.y) + S.dir * 280) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, 18, 'charge');
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 3, 'guard');
       A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 10, 'guard');
-      const c = A.spot((E.x - S.dir * 160) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, 56, 'hold'); S.c = c;
+      const c = A.spot((E.x - S.dir * 160) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, 64, 'hold'); S.c = c;
       A.settle();
     },
     tick(A) { pzTick(A); },
