@@ -29,6 +29,8 @@ const SWEEP = +Q.get('sweep') || SWEEP_STEPS; // sixteenths per golden-line pass
 const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
 // an ordered band marches and a charge runs (?march= and ?run= are for testing)
 if (+Q.get('march')) CFG.march = +Q.get('march'); if (+Q.get('run')) CFG.run = +Q.get('run');
+// ki income and the army cap, for tuning (?kiregen= ?kiterr= ?kiflag= ?cap=)
+for (const [q, k] of [['kiregen', 'kiRegen'], ['kiterr', 'kiTerr'], ['kiflag', 'kiFlag'], ['cap', 'cap']]) if (+Q.get(q)) CFG[k] = +Q.get(q);
 const $ = (id) => document.getElementById(id);
 const show = (id) => $(id).classList.remove('hidden');
 const hide = (id) => $(id).classList.add('hidden');
@@ -352,6 +354,15 @@ function enemyBlock(team, x, y) {
   let near = false; forNear(x, y, gap, (s) => { if (!near && s.team === foe && (s.x - x) ** 2 + (s.y - y) ** 2 < gap * gap) near = true; });
   return near ? t('deny.near') : '';
 }
+// the nearest spot a short step from (x, y) where team may place a seal, on the side nearer its king (null if none)
+function nearFree(team, x, y, reach) {
+  for (let r = 8; r <= reach; r += 8) {
+    let best = null, bd = 1e9; const k = G.sides[team].king;
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (!canPlace(team, px, py)) continue; const d = dist(px, py, k.x, k.y); if (d < bd) { bd = d; best = { x: px, y: py }; } }
+    if (best) return best; // the nearest ring that has room, and on it the side nearer our king
+  }
+  return null;
+}
 function placeWhy(team, x, y) {
   if (x < 40 || y < 40 || x > W - 40 || y > H - 40) return tr('deny.here');
   const t = gridT(x, y);
@@ -598,7 +609,9 @@ function newGame(mode, keepMap, opts) {
   G.aiOn = mode === 'ai' && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission)));
   G.frozen = !!(sc && (sc.puzzle || sc.mission)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
   G.scen = sc; G.scState = {};
-  if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle || sc.mission) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
+  if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory();
+    // a day that opens in the middle of a game shows its land and count from the start (the clock waits for the first touch)
+    G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow(); if (sc.puzzle || sc.mission) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
     if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
     $('studyNote').textContent = t(sc.puzzle || sc.mission ? 'study.pz' : 'study.ls'); }
   if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc) setTimeout(() => oppSays('hello'), 900); }
@@ -642,7 +655,7 @@ function clearGame() {
   G = null;
 }
 // ki the side earns each second: the base, its settled land, its banners (the same sum the clock adds)
-const kiRate = (sd) => CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3;
+const kiRate = (sd) => CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / CFG.kiTerr + sd.flagsN * CFG.kiFlag;
 // 교대 (relief): when the army is full, a new seal is manned by soldiers who stand idle far behind the front, where our
 // ground is held several times over. G.resv lists them in an order of leaving that never costs land (see buildReserve).
 const RELIEF = Q.get('relief') !== '0';
@@ -947,7 +960,8 @@ function aiThink(tm, dt) {
   sty = Object.assign({}, sty, { invade: sty.invade * lv.invade, deep: sty.deep * lv.deep, charge: Math.min(0.95, sty.charge * lv.charge), guard: Math.round(sty.guard * lv.guard), cmd: lv.cmd ? sty.cmd : 99 });
   if (G.aiCalm >= 2 && tm === 1) sty = Object.assign({}, sty, { invade: 0, deep: 0, charge: 0, chargeMin: 9999, dtapMin: 9999, cmd: 99 });
   // a calmed rival (a lesson's quiet one) stays calm: falling behind does not turn him into an attacker
-  if ((sty.adapt || lv.adapt) && G.timeLeft < 100 && !(G.aiCalm >= 2 && tm === 1)) {
+  // a calmed rival in 익히기 (calm 1 or 2) never turns all-out aggressive when behind
+  if ((sty.adapt || lv.adapt) && G.timeLeft < 100 && !(G.aiCalm && tm === 1)) {
     const lead = G.score[tm] - G.score[1 - tm];
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
     else if (lead > 40 && !sty.relentless) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 }); // 기신 never sits on a lead
@@ -1359,7 +1373,7 @@ function checkGroups() {
       forNear(px, py, 24, (o) => { if (!occ && o.team === tm && (o.x - px) ** 2 + (o.y - py) ** 2 < 24 * 24) occ = true; });
       if (!occ) eye++;
     }
-    if (eye >= CFG.eyeCells) { for (const s of gp) s.atari = 0; continue; }
+    if (eye >= CFG.eyeCells) { for (const s of gp) { s.atari = 0; s.eyed = G.time; } continue; }
     let enemy = 0;
     forNear(cx, cy, r + 70, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d < r * 0.5 || d > r + 70) return; enemy |= 1 << ((((Math.atan2(o.y - cy, o.x - cx) + Math.PI) / (Math.PI / 4)) | 0) % 8); });
     let blocked = enemy;
@@ -1441,7 +1455,7 @@ function update(dt) {
     sd.cool = Math.max(0, sd.cool - dt / (G.slow || 1)); // the hand's pause after a seal runs on real time, also in a lesson's slow motion
     if (!(G.scen && G.scen.noRegen)) sd.ki = Math.min(CFG.kiMax, sd.ki + kiRate(sd) * dt);
   }
-  if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { endScenario(r); return; } }
+  if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { if (G.scen.mission) { if (!G.scState.ms) missionEnds(r); } else { endScenario(r); return; } } }
   for (const tm of [0, 1]) if (G.ai[tm].lv && G.ai[tm].lv.reads && (tm === 1 ? G.mode === 'ai' && G.aiOn : AUTOPLAY)) readMoves(tm);
   // when the computer plays both sides, neither may always move first within a frame
   G.flip = !G.flip;
@@ -1639,7 +1653,7 @@ function update(dt) {
     if (!G.scen || G.scen.dead) G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
     G.score = scoreNow();
     AU.countEnd(); $('vign').classList.remove('beat');
-    if (G.scen) endScenario(G.scen.timeout(scenarioAPI()));
+    if (G.scen) { const A = scenarioAPI(); if (G.scen.mission && !G.scState.ms && G.scen.kept && G.scen.kept(A)) G.scState.ms = 'win'; endScenario(G.scen.timeout(A)); }
     else endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
   }
   updateHud();
@@ -1709,17 +1723,16 @@ function endScenario(result, how) {
   }
   if (sc.puzzle && win) { tutorHide(true); setTimeout(() => tutorVoice('pz.ok'), 300); }
   if (sc.mission && !win) {
-    // a missed mission: why it was lost (the reason its line implies, or the king), 박 훈장's word and his hint, and
-    // trying again first; as with the puzzles, the hint shows from the start after two misses and the day can be
-    // skipped after three
-    tutorHide(true); setTimeout(() => tutorVoice('pz.fail'), 500);
+    // a lost day ends like a real game: the score table, why (the king, or the count), and 박 훈장's hint; trying again
+    // comes first, and after three losses the day can be skipped
+    tutorHide(true); setTimeout(() => tutorVoice('tut.lose'), 500);
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
-    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : sn(sc, 'fail'), reason: sn(sc, 'goal'), stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint') + (nf >= 2 ? ' ' + t('pz.autoHint') : ''), next: skip });
+    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('sc.fail', { title: sn(sc, 'title') }), reason: sn(sc, 'goal') + (G.scState.ms === 'win' ? ' ✓' : ''), stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost';
     setTimeout(() => showScreen('over'), 1200);
     return;
   }
-  if (sc.mission && win) { tutorHide(true); setTimeout(() => tutorVoice('ms.ok'), 300); }
+
   if (sc.coach) {
     // the first game ends like a real game, with the score table and a last word from 박 훈장
     const line = win ? 'tut.win' : 'tut.lose'; setTimeout(() => tutorVoice(line), 1500);
@@ -1740,6 +1753,15 @@ function endScenario(result, how) {
   if (win && next) { for (let i = 0; i < 24; i++) setTimeout(() => { if (G) splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2); }, i * 30); setTimeout(() => cheerNext(SCENARIOS.indexOf(next)), 500); return; }
   fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
   setTimeout(() => showScreen('over'), 1400);
+}
+
+// a day's mission met or missed: the game itself goes on to the end. 박 훈장 says a word, the mission line is struck
+// through (or greyed), and the rival plays as himself from here (the day's after() wakes him)
+function missionEnds(r) {
+  const sc = G.scen, A = scenarioAPI(); G.scState.ms = r; G.hinted = false;
+  tutorHide(true); setTimeout(() => { if (G && G.scen === sc && !G.over) tutorSay(r === 'win' ? 'ms.ok' : 'ms.miss', { again: true }); }, 300);
+  if (r === 'win') { AU.stone(true); const K = G.sides[0].king; for (let i = 0; i < 10; i++) setTimeout(() => { if (G) splash(K.x + (Math.random() - 0.5) * 300, K.y + (Math.random() - 0.5) * 200, GOLD, 3, 3, 1); }, i * 40); }
+  if (sc.after) sc.after(A, r); else { A.calm(false); if (sc.opp) G.aiOn = true; }
 }
 
 // ===================================================================== scenario helpers
@@ -1832,7 +1854,9 @@ function scenarioAPI() {
     moves: () => movesUsed(),
     // a puzzle's prey band claims no ground of its own, so the net around it can be drawn whenever the player is ready
     soften: (tag, w) => { for (const s of G.soldiers) if (s.tag === tag) s.infl = w; },
-    tagged: (tag) => { let n = 0; for (const s of G.soldiers) if (s.tag === tag) n++; return n; }
+    tagged: (tag) => { let n = 0; for (const s of G.soldiers) if (s.tag === tag) n++; return n; },
+    // a tagged band that has an eye of its own (alive for good, as in Go)
+    eyed: (tag) => G.soldiers.some((s) => s.tag === tag && G.time - (s.eyed ?? -9) < 3)
   };
 }
 
@@ -2180,7 +2204,7 @@ function updateHud() {
   if ((G.over || s > 10) && G.cdLast) { G.cdLast = 0; $('vign').classList.remove('beat'); }
   const gl = $('goal');
   // a lesson's goal and how far it has come; the first game has none (the land each side holds is at the top, and the player reckons the rest)
-  if (G.scen && G.scen.mission) { gl.style.display = 'block'; gl.classList.add('mission'); const m = sn(G.scen, 'goal'); if (gl.textContent !== m) gl.textContent = m; }
+  if (G.scen && G.scen.mission) { gl.style.display = 'block'; gl.classList.add('mission'); const ms = G.scState && G.scState.ms; gl.classList.toggle('done', ms === 'win'); gl.classList.toggle('miss', ms === 'lose'); const m = sn(G.scen, 'goal'); if (gl.textContent !== m) gl.textContent = m; }
   else if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
 }
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
