@@ -29,6 +29,8 @@ const SWEEP = +Q.get('sweep') || SWEEP_STEPS; // sixteenths per golden-line pass
 const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
 // an ordered band marches and a charge runs (?march= and ?run= are for testing)
 if (+Q.get('march')) CFG.march = +Q.get('march'); if (+Q.get('run')) CFG.run = +Q.get('run');
+// ki income and the army cap, for tuning (?kiregen= ?kiterr= ?kiflag= ?cap=)
+for (const [q, k] of [['kiregen', 'kiRegen'], ['kiterr', 'kiTerr'], ['kiflag', 'kiFlag'], ['cap', 'cap']]) if (+Q.get(q)) CFG[k] = +Q.get(q);
 const $ = (id) => document.getElementById(id);
 const show = (id) => $(id).classList.remove('hidden');
 const hide = (id) => $(id).classList.add('hidden');
@@ -642,7 +644,7 @@ function clearGame() {
   G = null;
 }
 // ki the side earns each second: the base, its settled land, its banners (the same sum the clock adds)
-const kiRate = (sd) => CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3;
+const kiRate = (sd) => CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / CFG.kiTerr + sd.flagsN * CFG.kiFlag;
 // 교대 (relief): when the army is full, a new seal is manned by soldiers who stand idle far behind the front, where our
 // ground is held several times over. G.resv lists them in an order of leaving that never costs land (see buildReserve).
 const RELIEF = Q.get('relief') !== '0';
