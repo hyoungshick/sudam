@@ -371,7 +371,9 @@ function placeWhy(team, x, y) {
   return enemyBlock(team, x, y);
 }
 const canPlace = (team, x, y) => placeWhy(team, x, y) === '';
-const lineOK = (team, x, y) => x > 30 && y > 30 && x < W - 30 && y < H - 30 && walkable(x, y) && gridT(x, y) !== T.FORD && gridT(x, y) !== T.BRIDGE && Math.abs(x - riverX(MAP, y)) > CFG.riverHalf + 8 && enemyBlock(team, x, y) === '';
+// ground a line may run over: as for seals, not on mountains or stony ground, and not on water, fords or bridges
+const lineGround = (x, y) => { const t = gridT(x, y); return walkable(x, y) && t !== T.FORD && t !== T.BRIDGE && t !== T.MOUNT && t !== T.STONE && Math.abs(x - riverX(MAP, y)) > CFG.riverHalf + 8; };
+const lineOK = (team, x, y) => x > 30 && y > 30 && x < W - 30 && y < H - 30 && lineGround(x, y) && enemyBlock(team, x, y) === '';
 // sending soldiers onto the far bank costs more ki
 const kiMult = (team, x, y) => sideOf(x, y) === team ? 1 : 1.5;
 
@@ -862,7 +864,7 @@ function lineAnchors(path, count) {
   const at = (s) => { let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; } const u = clamp(s / (segs[i] || 1), 0, 1), a = path[i], b = path[i + 1] || path[i]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [a[0] + dx * u, a[1] + dy * u, -dy / l, dx / l]; };
   for (let r = 0; r < rows && anchors.length < count; r++) for (let k = 0; k < perRow && anchors.length < count; k++) {
     const [x, y, nx, ny] = at((k + 0.5) / perRow * L), off = (r - (rows - 1) / 2) * 10;
-    const ax = x + nx * off, ay = y + ny * off; anchors.push(walkable(ax, ay) ? [ax, ay] : [x, y]);
+    const ax = x + nx * off, ay = y + ny * off; anchors.push(lineGround(ax, ay) ? [ax, ay] : [x, y]);
   }
   return { anchors, path, cut };
 }
@@ -2788,7 +2790,7 @@ function isFlick(e) {
 // rival king sends it at him, a tap on the band itself lets it go. A finger that stays down on the second tap and drags
 // leads the band at once. Two taps on the rival king send our soldiers near him on his side at him.
 // A tap is a press lifted within a fifth of a second, barely moved.
-let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 200, MOVE_R = 150, CHARGE_R = 500, SEL_MS = 6000;
+let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 200, MOVE_R = 105, CHARGE_R = 500, SEL_MS = 6000;
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
 let lastActAt = 0, tapSeq = 0, lastOrder = null;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
@@ -2951,7 +2953,9 @@ function identChime() {
 }
 function runIdent(done) {
   const el = $('ident'); $('identCopy').textContent = `© ${new Date().getFullYear()} HERSOFT`;
-  let updated = false; try { updated = sessionStorage.getItem('sudam.updated') === '1'; sessionStorage.removeItem('sudam.updated'); } catch (_) { /* private mode */ }
+  // the ident opens the game once per visit: any later load in the same session (an update taken on the way back to the
+  // title, the page reloaded by the browser after a game) comes straight back to the title
+  let updated = false; try { updated = sessionStorage.getItem('sudam.updated') === '1' || sessionStorage.getItem('sudam.ident') === '1'; sessionStorage.removeItem('sudam.updated'); sessionStorage.setItem('sudam.ident', '1'); } catch (_) { /* private mode */ }
   if (Q.has('notitle') || AUTOPLAY || updated) { el.remove(); done(); return; } // after an update the first touch starts the sound
   let stage = 0, t1 = 0, fin = false;
   // the chime is let ring out (or faded, when the ident is skipped) before the title and its music come in
