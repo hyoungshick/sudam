@@ -154,20 +154,20 @@ export const SCENARIOS = [
     id: 'pz-river', pz: 'river', mission: true, opp: 'dongi', day: '둘째 날', title: '강가의 무리',
     scene1: '동이는 아침부터 판을 펴 놓고 기다리고 있었다.', scene2: '서두르던 동이의 무리 둘이 강을 건너와 자리를 잡았다.', tag: '잡기',
     goal: '강을 건너온 동이 무리 둘을 잡기', fail: '시간 안에 동이 무리를 다 잡지 못했습니다.',
-    tip: '강과 판 가장자리도 담장입니다. 두 무리 모두 반원으로 둘러싸면 갇힙니다.',
+    tip: '강도 담장입니다. 강을 등진 무리는 반원 하나로 갇힙니다. 기가 모자라면 찰 때까지 기다리세요.',
     time: 90, map: 'lesson', ki: [36, 40],
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.toward = S.dir > 0 ? 0 : Math.PI;
-      // one band of 동이's stands with its back to the river on our bank, away from the bridges and the ford
-      let c = null, best = 1e9; const avoid = A.crossings();
-      for (let y = 120; y < A.H - 120; y += 12) {
-        const x = A.riverX(y) - S.dir * (A.riverHalf + 26); if (!A.can({ x, y })) continue; if (avoid.some((b) => Math.abs(b - y) < 110)) continue;
-        const d = Math.abs(y - A.H * 0.62); if (d < best) { best = d; c = { x, y }; }
-      }
-      S.c = c || A.near(A.riverX(K.y) - S.dir * 60, K.y);
+      // two bands of 동이's stand with their backs to the river on our bank, one high and one low, away from the
+      // bridges and the ford: each is taken by a half ring leaning on the river
+      const avoid = A.crossings(), spotAt = (fy, not) => { let c = null, best = 1e9;
+        for (let y = 90; y < A.H - 90; y += 12) {
+          const x = A.riverX(y) - S.dir * (A.riverHalf + 26); if (!A.can({ x, y })) continue; if (avoid.some((b) => Math.abs(b - y) < 110)) continue; if (not && Math.abs(y - not.y) < 220) continue;
+          const d = Math.abs(y - A.H * fy); if (d < best) { best = d; c = { x, y }; }
+        } return c; };
+      S.c = spotAt(0.62) || A.near(A.riverX(K.y) - S.dir * 60, K.y);
       A.group(1, S.c.x, S.c.y, 12, 'wall', 'b'); A.soften('b', 0.3);
-      // the other against the edge of the board between our king and the river, on the far side from the first
-      const y2 = 62, c2 = A.near((K.x + A.riverX(y2)) / 2, y2); // the top edge: the bottom of the screen is where 박 훈장 speaks
+      const c2 = spotAt(0.22, S.c) || spotAt(0.85, S.c) || A.near(A.riverX(A.H * 0.25) - S.dir * 60, A.H * 0.25);
       A.group(1, c2.x, c2.y, 9, 'wall', 'b2'); A.soften('b2', 0.3); S.c2 = c2;
       // a little land of our own at home; 동이 plays, a little slowly, and may try to bring his bands back
       const h = A.near(K.x + S.dir * 90, K.y); A.group(0, h.x, h.y, 10, 'hold'); A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 6, 'guard'); A.settle();
@@ -184,9 +184,13 @@ export const SCENARIOS = [
           S.key = key; S.path = null;
           // the half ring opens toward whatever wall the band leans on: the river, or the edge of the board
           const wall = Math.abs(A.riverX(cy) - cx) < A.riverHalf + 70 ? S.toward : cy < A.H / 2 ? -0.5 * Math.PI : 0.5 * Math.PI;
-          for (const r of [70, 78, 86, 94, 102]) { const p = trim(A.arc(cx, cy, r, wall + 0.28 * Math.PI, wall + 1.72 * Math.PI, 16)); if (p.length >= 8 && A.drawable(p)) { S.path = p; break; } }
+          // far enough that the ring's soldiers do not rush the band (they go for enemies within 65 of their place), near
+          // enough to count as closing it (within 70 of its edge)
+          for (const r of [88, 86, 90, 84, 92]) { const p = trim(A.arc(cx, cy, r, wall + 0.28 * Math.PI, wall + 1.72 * Math.PI, 16)); if (p.length >= 8 && A.drawable(p)) { S.path = p; break; } }
         }
-        return S.path ? { kind: 'path', pts: S.path } : null;
+        // the mark waits until there is ki enough for the whole half ring: a ring drawn short leaves the band an opening
+        if (!S.path) return null; let L = 0; for (let k = 1; k < S.path.length; k++) L += Math.hypot(S.path[k][0] - S.path[k - 1][0], S.path[k][1] - S.path[k - 1][1]);
+        return A.G.sides[0].ki >= L / 14 + 2 ? { kind: 'path', pts: S.path } : null;
       }
       return null;
     },

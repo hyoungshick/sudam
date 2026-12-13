@@ -946,7 +946,8 @@ function aiThink(tm, dt) {
   let sty = st.sty;
   sty = Object.assign({}, sty, { invade: sty.invade * lv.invade, deep: sty.deep * lv.deep, charge: Math.min(0.95, sty.charge * lv.charge), guard: Math.round(sty.guard * lv.guard), cmd: lv.cmd ? sty.cmd : 99 });
   if (G.aiCalm >= 2 && tm === 1) sty = Object.assign({}, sty, { invade: 0, deep: 0, charge: 0, chargeMin: 9999, dtapMin: 9999, cmd: 99 });
-  if ((sty.adapt || lv.adapt) && G.timeLeft < 100) {
+  // a calmed rival (a lesson's quiet one) stays calm: falling behind does not turn him into an attacker
+  if ((sty.adapt || lv.adapt) && G.timeLeft < 100 && !(G.aiCalm >= 2 && tm === 1)) {
     const lead = G.score[tm] - G.score[1 - tm];
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
     else if (lead > 40 && !sty.relentless) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 }); // 기신 never sits on a lead
@@ -1362,7 +1363,8 @@ function checkGroups() {
     let enemy = 0;
     forNear(cx, cy, r + 70, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d < r * 0.5 || d > r + 70) return; enemy |= 1 << ((((Math.atan2(o.y - cy, o.x - cx) + Math.PI) / (Math.PI / 4)) | 0) % 8); });
     let blocked = enemy;
-    for (let k = 0; k < 8; k++) { if (blocked & (1 << k)) continue; const a = -Math.PI + (k + 0.5) * Math.PI / 4, px = cx + Math.cos(a) * (r + 30), py = cy + Math.sin(a) * (r + 30); if (!walkable(px, py)) blocked |= 1 << k; }
+    // the river, the water and the board's margin (where no seal or line can go) all close a side
+    for (let k = 0; k < 8; k++) { if (blocked & (1 << k)) continue; const a = -Math.PI + (k + 0.5) * Math.PI / 4, px = cx + Math.cos(a) * (r + 30), py = cy + Math.sin(a) * (r + 30); if (!walkable(px, py) || px < 30 || py < 30 || px > W - 30 || py > H - 30) blocked |= 1 << k; }
     G.groups.push({ team: tm, x: cx, y: cy, r, n: gp.length, blocked });
     const prev = gp.reduce((m, s) => Math.max(m, s.atari), 0);
     if (bits(blocked) === 8 && bits(enemy) >= 5) {
