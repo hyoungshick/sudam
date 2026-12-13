@@ -584,13 +584,13 @@ function newGame(mode, keepMap, opts) {
   });
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
-  G.aiOn = mode === 'ai' && (!sc || !!sc.ai || !!sc.opp); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle)));
+  G.aiOn = mode === 'ai' && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle)));
   G.frozen = !!(sc && sc.puzzle); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && sc.puzzle)); G.hinted = false;
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
     if (sc.puzzle && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start (two stars at most, as with the button)
     $('studyNote').textContent = t(sc.puzzle ? 'study.pz' : 'study.ls'); }
-  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!(sc && sc.coach)) setTimeout(() => oppSays('hello'), sc ? 5200 : 900); }
+  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc) setTimeout(() => oppSays('hello'), 900); }
   if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
   if (!sc && !AUTOPLAY) setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
@@ -1664,7 +1664,7 @@ function endGame(winner, how) {
 }
 function endScenario(result, how) {
   if (G.over) return;
-  G.over = { winner: result === 'win' ? 0 : 1, how: how || 'scenario', result };
+  G.over = { winner: result === 'win' ? 0 : 1, how: how || 'scenario', result }; document.body.classList.remove('fastfwd');
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
   AU.countdown = false; AU.climax = false;
@@ -1697,7 +1697,7 @@ function endScenario(result, how) {
     // the last step of 익히기: a graduation, then straight on to the rivals
     for (let i = 0; i < 60; i++) setTimeout(() => { if (!G) return; splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 3, 5, 1.4); }, i * 25);
     fillResult({ big: '勝', small: t('learn.done'), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars, starRule: sn(sc, 'starRule'), note: t('learn.doneNote'), table: true,
-      next: { label: t('learn.toSolo'), go: () => { clearGame(); renderRoster(); go('roster'); } } });
+      next: SEEN.grad || Q.has('noscene') ? { label: t('learn.toSolo'), go: () => { clearGame(); renderRoster(); go('roster'); } } : { label: t('learn.next'), go: () => { clearGame(); showGraduation(() => { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); go('roster'); }); } } });
     setTimeout(() => showScreen('over'), 1800);
     return;
   }
@@ -1718,13 +1718,15 @@ function addSoldier(team, x, y, mode, tag) {
   const p = snap(x, y);
   G.soldiers.push({ team, x: p.x, y: p.y, vx: 0, vy: 0, mode, ax: p.x, ay: p.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: 1, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: team ? -1.57 : 1.57, atari: 0, tag });
 }
+// ?pzp=a:1,b:2 hands numbers to a step's setup, for tuning it
+const PZP = Object.fromEntries((Q.get('pzp') || '').split(',').filter(Boolean).map((kv) => { const [k, v] = kv.split(':'); return [k, +v]; }));
 function scenarioAPI() {
   return {
-    get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; },
+    get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; }, params: PZP,
     spot: (fx, fy) => snap(fx * W, fy * H),
     say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
-    pause: () => { G.frozen = true; document.body.classList.add('studying'); }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
+    pause: () => { G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
@@ -2472,7 +2474,7 @@ function renderScen() {
     const prev = i > 0 ? SCENARIOS[i - 1].id : null, locked = i > 0 && !(SCEN[prev] > 0) && !SKIP[prev] && !(st > 0) && !SKIP[sc.id];
     const nextUp = !locked && !(st > 0) && !SKIP[sc.id] && !SCENARIOS.slice(0, i).some((p) => !(SCEN[p.id] > 0) && !SKIP[p.id]);
     const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '') + (nextUp ? ' next' : '');
-    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${!(st > 0) && SKIP[sc.id] ? t('scen.skipped') : '★'.repeat(st) + '☆'.repeat(3 - st)}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
+    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${sn(sc, 'day')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${!(st > 0) && SKIP[sc.id] ? t('scen.skipped') : '★'.repeat(st) + '☆'.repeat(3 - st)}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
     if (locked) b.disabled = true; else b.onclick = () => startScenario(i);
     box.appendChild(b);
   });
@@ -2485,30 +2487,56 @@ function openBrief(i) {
   go('brief');
 }
 $('bStart').onclick = () => startScenario(curScen);
+// a scene of the story: who is there, two or three lines appearing one after another (a line with `who` is spoken by
+// that person and may have a recording), and a button to go on. The prologue, the opening of each day of 익히기 and the
+// leave-taking at its end are all shown this way. A tap shows everything at once; a tap after that (or the button) goes on.
+const SCENEV = {};
+function sceneVoice(v, alive) {
+  if (!v || !AU.ctx || !AU.on) return; const [dir, file] = v, idx = dir === 'tutor' ? tutorIndex : voiceIndex; if (!idx || !idx.has(file)) return;
+  const k = dir + '/' + file; (SCENEV[k] ? Promise.resolve(SCENEV[k]) : fetch(`./assets/voice/${k}`).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => (SCENEV[k] = buf))).then((buf) => { if (alive()) AU.speak(buf, 0.95, 0.06); }).catch(() => {});
+}
+function showScene(sc, then) {
+  const el = $('prologue'), cast = sc.cast.map((id) => OPPONENTS.find((o) => o.id === id));
+  $('prDay').textContent = sc.day || ''; $('prA').innerHTML = cast[0] ? portrait(cast[0].id) + `<b>${on(cast[0], 'name')}</b>` : ''; $('prB').innerHTML = cast[1] ? portrait(cast[1].id) + `<b>${on(cast[1], 'name')}</b>` : ''; $('prB').style.display = cast[1] ? '' : 'none';
+  const P = ['pr1', 'pr2', 'pr3']; let quoteAt = -1, voice = null;
+  P.forEach((id, k) => { const L = sc.lines[k], p = $(id); p.style.display = L ? '' : 'none'; if (!L) return; p.className = L.who ? 'pr-q' : ''; p.textContent = L.who ? `${on(OPPONENTS.find((o) => o.id === L.who), 'name')}: “${L.text}”` : L.text; if (L.voice) { quoteAt = k; voice = L.voice; } });
+  $('prGo').textContent = sc.go;
+  // a day's scene is shorter and quicker than the prologue
+  const quick = !sc.slow, n = sc.lines.length, lineAt = quick ? [500, 2600, 4700] : [800, 3400, 6200], endAt = quick ? lineAt[n - 1] + 1700 : 8400;
+  el.classList.toggle('quick', quick); el.classList.toggle('two', n < 3);
+  el.classList.remove('play', 'fin'); void el.offsetWidth; el.classList.add('play'); showScreen('prologue');
+  if (AU.ctx && AU.on) AU.gong(AU.ctx.currentTime + 0.3, quick ? 0.045 : 0.07, 55);
+  let done = false, said = false, sayT = 0; const say = () => { clearTimeout(sayT); if (said || done) return; said = true; sceneVoice(voice, () => !done); };
+  if (voice) sayT = setTimeout(say, lineAt[quoteAt] + 300);
+  const t0 = performance.now(), go = () => { if (done) return; done = true; clearTimeout(sayT); AU.hush(); then(); };
+  el.onclick = () => { if (!el.classList.contains('fin') && performance.now() - t0 < endAt) { el.classList.add('fin'); say(); return; } go(); };
+  $('prGo').onclick = (e) => { e.stopPropagation(); go(); };
+}
 // the story begins once: the first day at the mountain school, 박 훈장 seats 동이 across from the player
 function showPrologue(then) {
-  const h = OPPONENTS.find((o) => o.id === 'hunjang'), d = OPPONENTS.find((o) => o.id === 'dongi');
-  $('prA').innerHTML = portrait(h.id) + `<b>${on(h, 'name')}</b>`; $('prB').innerHTML = portrait(d.id) + `<b>${on(d, 'name')}</b>`;
-  $('pr1').textContent = t('pro.1'); $('pr2').textContent = t('pro.2'); $('pr3').textContent = `${on(h, 'name')}: “${t('pro.3')}”`; $('prGo').textContent = t('pro.go');
-  const el = $('prologue'); el.classList.remove('play', 'fin'); void el.offsetWidth; el.classList.add('play'); showScreen('prologue');
-  if (AU.ctx && AU.on) AU.gong(AU.ctx.currentTime + 0.3, 0.07, 55);
-  // 박 훈장's words to 동이 are spoken as they appear (when the recording exists); a tap that shows everything brings them at once
-  let said = null, sayT = 0; const say = () => { clearTimeout(sayT); if (said !== null || done) return; said = 0; const f = `pro-3-${getLang()}.mp3`;
-    if (!AU.ctx || !tutorIndex.has(f)) return;
-    (TUTV[f] ? Promise.resolve(TUTV[f]) : fetch('./assets/voice/tutor/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => (TUTV[f] = buf))).then((buf) => { if (!done) AU.speak(buf, 0.95, 0.06); }).catch(() => {}); };
-  sayT = setTimeout(say, 6500);
-  let done = false; const go = () => { if (done) return; done = true; clearTimeout(sayT); saveJSON('sudam.prologue', 1); then(); };
-  // a tap shows everything at once; a tap once everything is shown (or the button) starts the game
-  el.onclick = () => { if (!el.classList.contains('fin') && performance.now() - t0 < 8400) { el.classList.add('fin'); say(); return; } go(); };
-  $('prGo').onclick = (e) => { e.stopPropagation(); go(); };
-  const t0 = performance.now();
+  showScene({ slow: true, day: tx('sc.first-game.day', '첫째 날'), cast: ['hunjang', 'dongi'], go: t('pro.go'),
+    lines: [{ text: t('pro.1') }, { text: t('pro.2') }, { who: 'hunjang', text: t('pro.3'), voice: ['tutor', `pro-3-${getLang()}.mp3`] }] },
+  () => { saveJSON('sudam.prologue', 1); then(); });
+}
+// each later day opens with its scene the first time it is played (?noscene skips them, for tests)
+const SEEN = loadJSON('sudam.scenes') || {};
+function dayScene(sc) {
+  const o = OPPONENTS.find((x) => x.id === sc.opp), lines = [{ text: sn(sc, 'scene1') }, { text: sn(sc, 'scene2') }];
+  if (sc.sceneSay && o) lines.push({ who: o.id, text: on(o, sc.sceneSay), voice: ['opp', `${o.id}-${sc.sceneSay}-${getLang()}.mp3`] });
+  return { day: sn(sc, 'day'), cast: [o ? o.id : 'hunjang'], lines, go: t('scene.go') };
+}
+// the end of 익히기: 박 훈장 lets the player go, and the peak behind the school is still in its mist
+function showGraduation(then) {
+  showScene({ day: t('grad.day'), cast: ['hunjang'], go: t('learn.toSolo'),
+    lines: [{ text: t('grad.1') }, { who: 'hunjang', text: tutorText('grad.1'), voice: ['tutor', `grad-1-${getLang()}.mp3`] }, { text: t('grad.2') }] }, then);
 }
 function startScenario(i) {
   if (i === 0 && !loadJSON('sudam.prologue')) { AU.init(); showPrologue(() => startScenario(0)); return; }
+  { const sc0 = SCENARIOS[i]; if (sc0.scene1 && !SEEN[sc0.id] && !Q.has('noscene')) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i); }); return; } }
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
   const sc = SCENARIOS[i], el = $('learnIntro');
-  $('liNo').textContent = t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liGoal').textContent = sn(sc, 'goal');
+  $('liNo').textContent = sn(sc, 'day') + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liGoal').textContent = sn(sc, 'goal');
   el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
 }
 // 박 훈장, the teacher of the first game: his lines (assets/voice/tutor/lines.json, four languages) shown in a bubble
@@ -2815,7 +2843,7 @@ async function boot() {
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a0 = performance.now();
-    if (G && !uiOpen() && !G.frozen) for (let k = 0; k < SPEEDUP; k++) update(dt * (G.slow || 1));
+    if (G && !uiOpen() && !G.frozen) for (let k = 0; k < SPEEDUP * (G.over ? 1 : G.fast || 1); k++) update(dt * (G.slow || 1)); // G.fast: a puzzle with nothing left to do is watched at double speed
     else if (G && G.frozen && !uiOpen()) updateHud(); // a puzzle being studied still shows its clock and goal
     const a1 = performance.now();
     drawFrame(dt);
@@ -2830,4 +2858,4 @@ async function boot() {
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
-window.__rts = { onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { grad: () => showGraduation(() => { renderRoster(); go('roster'); }), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };

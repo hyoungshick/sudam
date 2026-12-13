@@ -1,7 +1,8 @@
 import { t } from './i18n.js';
-// SUDAM 익히기 (learn): eight short steps in the spirit of a Go primer. Each step teaches one gesture and then puts it
-// to work in a small situation (two bands to capture, two eyes to make, a ford to hold), so the gestures and the plans behind
-// them are learned together. The first four steps have no clock; the last one is a real game with a coach.
+// SUDAM 익히기 (learn): five days at the mountain school. The first day is a real game against 동이 with 박 훈장 at the
+// player's side, where every gesture is taught as the game calls for it. The four days after it are one problem each
+// (take a band, save a band, hold the king, strike back), and each opens with a short scene (day, scene) so the days
+// read as one story: 동이 comes back for more, 돌쇠 the woodcutter sits down in his place, and the school lets the player go.
 // Each step sets up the board, shows ink guide marks (where to press, which line to draw, when to flick or tap twice),
 // and is judged by check() every frame and timeout() when time runs out. guide(A) returns the current mark:
 //   { kind: 'press' | 'flick' | 'path' | 'tap2' | 'note', at: {x, y}, pts: [[x, y], ...], text: 'g1' }
@@ -16,7 +17,7 @@ export const SCENARIOS = [
   // and is skipped with a word if the player already knows it); after that he only puts in a word when the board
   // asks for one: the king pressed, the rival ahead, ki left unused, a hand resting.
   {
-    id: 'first-game', title: '첫 대국', tag: '대국', coach: true, opp: 'dongi', map: 'lesson', time: 180, dead: true, seed: 1900, ki: [90, 40],
+    id: 'first-game', day: '첫째 날', title: '첫 대국', tag: '대국', coach: true, opp: 'dongi', map: 'lesson', time: 180, dead: true, seed: 1900, ki: [90, 40],
     goal: '3분 뒤 집과 포로로 앞서기',
     tip: '처음 1분은 강과 가장자리에 기대어 집을 넓히고, 상대가 왕에게 다가오면 왕 곁에 진한 낙관을 찍으세요.',
     // the opening is gentle: each new gesture stops the board until the player touches it, the spot to use is marked, and
@@ -145,34 +146,12 @@ export const SCENARIOS = [
     stars: (A) => A.G.sides[1].king.hp <= 0 || A.G.score[0] - A.G.score[1] >= 150 ? 3 : A.G.score[0] - A.G.score[1] >= 50 ? 2 : 1,
     starRule: '150점 차 이상 ★★★, 50점 차 이상 ★★'
   },
-  // 묘수풀이: seven small battle problems. The board waits while the player studies it and starts with the first touch;
+  // 묘수풀이: four small battle problems. The board waits while the player studies it and starts with the first touch;
   // ki is fixed and moves (seals and lines) are counted, so the obvious play falls short and the key move has to be found.
   // 박 훈장 sets each one and gives a hint on request (then the best mark is two stars).
   {
-    id: 'pz-dyke', pz: 'dyke', puzzle: true, title: '터진 둑', tag: '잡기', goal: '한 수로 적 무리 잡기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [26, 0], seed: 2001,
-    setup(A) {
-      const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.back = S.dir > 0 ? Math.PI : 0;
-      const c = A.near(K.x + S.dir * 170, K.y - 10); S.c = c;
-      A.group(1, c.x, c.y, 10, 'wall', 'b'); A.soften('b', 0.3);
-      // the net is judged in eight sectors, as the capture rule does: our soldiers hold six of them, and the two on either
-      // side of the sector facing our king are open (the burst places in the dyke). One stroke across the three closes both.
-      const sec = (k) => -Math.PI + (k + 0.5) * Math.PI / 4; let mid = 0, md = 9;
-      for (let k = 0; k < 8; k++) { const d = Math.abs(((sec(k) - S.back) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI); if (d < md) { md = d; mid = k; } }
-      S.mid = sec(mid);
-      for (let k = 0; k < 8; k++) { if (k === (mid + 1) % 8 || k === (mid + 7) % 8) continue; A.ring(0, c.x, c.y, 64, sec(k) - 0.1 * Math.PI, sec(k) + 0.1 * Math.PI, 3, 'wall'); }
-    },
-    tick(A) { pzTick(A); },
-    guide(A) {
-      const S = A.state; if (!A.drawable(S.path)) { S.path = null; for (const r of [74, 80, 86, 68]) { const p = A.arc(S.c.x, S.c.y, r, S.mid - 0.42 * Math.PI, S.mid + 0.42 * Math.PI, 12); if (A.drawable(p)) { S.path = p; break; } } }
-      return S.path ? { kind: 'path', pts: S.path } : null;
-    },
-    progress: (A) => t('scp.moves', { n: 1 - A.moves() }),
-    check: (A) => A.tagged('b') === 0 ? 'win' : pzStall(A),
-    timeout: () => 'lose',
-    stars: (A) => A.G.hinted ? 2 : 3
-  },
-  {
-    id: 'pz-river', pz: 'river', puzzle: true, title: '강가로 몰기', tag: '잡기', goal: '기 24로 강가의 무리 잡기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [24, 0], seed: 2002,
+    id: 'pz-river', pz: 'river', puzzle: true, opp: 'dongi', day: '둘째 날', title: '강가로 몰기',
+    scene1: '동이는 아침부터 판을 펴 놓고 기다리고 있었다.', scene2: '서두르던 동이의 무리 하나가 강가까지 밀려났다.', tag: '잡기', goal: '기 24로 강가의 무리 잡기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [24, 0], seed: 2002,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.toward = S.dir > 0 ? 0 : Math.PI;
       // a band standing with its back to the river on our bank, away from the bridges and the ford
@@ -198,7 +177,8 @@ export const SCENARIOS = [
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-eye', pz: 'eye', puzzle: true, title: '급소', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [48, 0], seed: 2003,
+    id: 'pz-eye', pz: 'eye', puzzle: true, opp: 'dongi', day: '셋째 날', title: '급소',
+    scene1: '강가에서 한 무리를 잃은 동이는 밤새 궁리를 한 모양이었다.', scene2: '이번에는 동이가 먼저 그물을 쳐 왔다.', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [48, 0], seed: 2003,
     setup(A) {
       const S = A.state, c = A.openGround(0.64, 0.5, 170, 1); S.c = c;
       // a solid band with no land of its own: without an eye it is taken once the net closes. The eye follows the
@@ -214,38 +194,42 @@ export const SCENARIOS = [
       // a closed circle drawn against the band: its inside becomes the band's own land at once
       // (in a real game the golden line does this a moment later; the puzzle would otherwise hang on its timing)
       if (A.moves() > 0) { const b = A.lastLine(); if (b && b.anchors.length > 5) { const P = b.anchors; const f = P[0], l = P[P.length - 1]; let x = 0, y = 0; for (const q of P) { x += q[0]; y += q[1]; } x /= P.length; y /= P.length; let r = 0; for (const q of P) r += Math.hypot(q[0] - x, q[1] - y); r /= P.length; if (Math.hypot(f[0] - l[0], f[1] - l[1]) < r * 1.1 && r < 75) { A.settleIn(x, y, r * 1.05); S.eyeAt = { x, y }; } } }
-      // twelve seconds in, the rival closes the open side as tight as it can: right against the band, or outside
-      // whatever the player has put there
-      if (A.t >= 12 && !S.closed) {
-        S.closed = true; const mine = A.G.soldiers.filter((o) => o.team === 0);
+      // 동이 closes the open side as tight as he can, right against the band or outside whatever the player has put
+      // there: five seconds after the player's move, or twelve seconds in if none has come. Once the move is made
+      // nothing is left to do, so the board runs fast to the verdict
+      if (A.moves() > 0 && A.G.holds.size === 0) A.fast(2);
+      if (!S.closed && (A.t >= 12 || (A.moves() > 0 && S.mt !== undefined && A.t - S.mt >= 5))) {
+        S.closed = true; S.closedAt = A.t; const mine = A.G.soldiers.filter((o) => o.team === 0);
         const R = [102, 135, 165].find((R) => !mine.some((o) => { const d = Math.hypot(o.x - S.c.x, o.y - S.c.y), an = (Math.atan2(o.y - S.c.y, o.x - S.c.x) + 2 * Math.PI) % (2 * Math.PI); return Math.abs(d - R) < 34 && an > 1.0 * Math.PI && an < 2 * Math.PI; })) || 190;
         A.ring(1, S.c.x, S.c.y, R, 1.08 * Math.PI, 1.92 * Math.PI, Math.round(R * 0.84 * Math.PI / 14));
       }
     },
     guide(A) { const S = A.state; if (!A.drawable(S.path) && A.t - (S.pt || -9) > 0.5) { S.pt = A.t; S.path = A.bestWall(S.cands, 1); } return S.path ? { kind: 'path', pts: S.path } : null; },
     progress: (A) => t('scp.alive', { n: A.tagged('core'), b: 10 }),
-    check: (A) => A.tagged('core') < 10 ? 'lose' : A.t >= 26 ? 'win' : null,
+    check: (A) => A.tagged('core') < 10 ? 'lose' : A.state.closed && A.t - A.state.closedAt >= 6 ? 'win' : null,
     timeout: (A) => A.tagged('core') >= 10 ? 'win' : 'lose',
     stars: (A) => A.G.hinted ? 2 : 3
   },
   {
-    id: 'pz-ford', pz: 'ford', puzzle: true, title: '다리목', tag: '수비', goal: '40초 동안 왕 기력 50 지키기', moves: 2, time: 40, map: 'lesson', homeR: 9999, noRegen: true, ki: [56, 0], seed: 2004,
+    id: 'pz-ford', pz: 'ford', puzzle: true, opp: 'dolsoe', day: '넷째 날', title: '다리목',
+    scene1: '나뭇짐을 지고 지나가던 돌쇠가 마루 끝에 걸터앉았다.', scene2: '구경만 하겠다던 그가 어느새 동이 자리에 앉아 있었다.', sceneSay: 'hello', tag: '수비', goal: '40초 동안 왕 기력 50 지키기', moves: 2, time: 40, map: 'lesson', homeR: 9999, noRegen: true, ki: [56, 0], seed: 2004,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1;
-      // the army stands across from the upper bridge: it will cross there, not at the ford straight ahead of the king
-      const by = A.crossings().slice().sort((a, b) => a - b)[0]; S.by = by;
-      const g = A.spot((A.riverX(by) + S.dir * 160) / A.W, (by + 30) / A.H); A.group(1, g.x, g.y, 26, 'charge');
+      // the army stands across from the lower bridge: it will cross there, not at the ford straight ahead of the king
+      // (the upper bridge lies under the top of the screen, where the goal and the clock are)
+      const by = A.crossings().slice().sort((a, b) => b - a)[0]; S.by = by;
+      const g = A.spot((A.riverX(by) + S.dir * 160) / A.W, (by - 30) / A.H); A.group(1, g.x, g.y, 26, 'charge');
       A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 6, 'guard');
     },
-    tick(A) { pzTick(A); },
+    tick(A) { pzTick(A); if (A.moves() >= 2 && A.G.holds.size === 0) A.fast(2); }, // both moves made: the rest is watched at double speed
     guide(A) {
       const S = A.state, K = A.G.sides[0].king;
       if (A.moves() === 0) {
         const trim = (p) => { while (p.length && !A.lineOK(p[0][0], p[0][1])) p.shift(); while (p.length && !A.lineOK(p[p.length - 1][0], p[p.length - 1][1])) p.pop(); return p; };
-        if (!A.drawable(S.path)) { S.path = null; for (const off of [14, 24]) for (const r of [60, 70, 52]) { const y = S.by, a0 = S.dir > 0 ? 0.5 * Math.PI : -0.5 * Math.PI; const p = trim(A.arc(A.riverX(y) - S.dir * (A.riverHalf + off), y, r, a0, a0 + Math.PI, 12)); if (p.length >= 7 && A.drawable(p)) { S.path = p; break; } if (S.path) break; } }
+        if (!A.drawable(S.path)) { S.path = null; for (const off of [14, 24]) for (const r of [84, 92, 76, 66]) { const y = S.by, a0 = S.dir > 0 ? 0.5 * Math.PI : -0.5 * Math.PI; const p = trim(A.arc(A.riverX(y) - S.dir * (A.riverHalf + off), y, r, a0, a0 + Math.PI, 12)); if (p.length >= 7 && A.drawable(p)) { S.path = p; break; } if (S.path) break; } }
         return S.path ? { kind: 'path', pts: S.path } : null;
       }
-      if (!S.p || !A.can(S.p)) S.p = A.near(K.x + S.dir * 60, K.y - 50);
+      if (!S.p || !A.can(S.p)) S.p = A.near(K.x + S.dir * 60, K.y + 50);
       return { kind: 'press', at: S.p };
     },
     progress: (A) => t('scp.hp', { n: Math.ceil(A.G.sides[0].king.hp) }),
@@ -253,74 +237,32 @@ export const SCENARIOS = [
     timeout: (A) => A.G.sides[0].king.hp >= 50 ? 'win' : 'lose',
     stars: (A) => A.G.hinted ? 2 : 3
   },
+  // the last day: 돌쇠 throws everything at our king, so his own is thinly kept. Neither hand wins alone: the charge alone
+  // is too slow to beat his army to it, and the shield alone only holds. No ki: the two commands of two taps are all there is.
   {
-    id: 'pz-empty', pz: 'empty', puzzle: true, title: '빈 땅 먼저', tag: '집', goal: '가운데 빈 땅을 내 집으로', moves: 1, time: 20, map: 'lesson', homeR: 9999, noRegen: true, ki: [26, 0], seed: 2005,
-    setup(A) {
-      const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.mouth = S.dir > 0 ? 0 : Math.PI;
-      const c = A.openGround((K.x + S.dir * 300) / A.W, K.y / A.H, 120, 0); S.c = c;
-      // our soldiers already wall the ground on three sides; the mouth faces the river and 동이 is on his way to it
-      A.ring(0, c.x, c.y, 112, S.mouth + 0.26 * Math.PI, S.mouth + 1.74 * Math.PI, 26, 'wall');
-    },
-    tick(A) {
-      pzTick(A); const S = A.state;
-      if (A.t >= 7 && !S.came) {
-        S.came = true; let ours = 0; for (const s of A.G.soldiers) if (s.team === 0 && Math.hypot(s.x - (S.c.x + Math.cos(S.mouth) * 112), s.y - (S.c.y + Math.sin(S.mouth) * 112)) < 40) ours++;
-        // 동이 arrives at the mouth: if our line is already there the ground inside is ours, otherwise he walls it in with us
-        if (ours < 2) { A.ring(1, S.c.x, S.c.y, 112, S.mouth - 0.22 * Math.PI, S.mouth + 0.22 * Math.PI, 6, 'wall'); S.lost = true; } else S.won = true;
-      }
-    },
-    guide(A) {
-      const S = A.state; if (!A.drawable(S.path)) { S.path = null; for (const r of [112, 104, 120]) { const p = A.arc(S.c.x, S.c.y, r, S.mouth - 0.3 * Math.PI, S.mouth + 0.3 * Math.PI, 8); if (A.drawable(p)) { S.path = p; break; } } }
-      return S.path ? { kind: 'path', pts: S.path } : null;
-    },
-    progress: (A) => t('scp.moves', { n: 1 - A.moves() }),
-    check: (A) => A.state.won && A.t >= 8 ? 'win' : A.state.lost && A.t >= 9 ? 'lose' : null,
-    timeout: () => 'lose',
-    stars: (A) => A.G.hinted ? 2 : 3
-  },
-  {
-    id: 'pz-neck', pz: 'neck', hintKey: 'pz.neck.hint2', puzzle: true, title: '왕 목덜미', tag: '공격', goal: '70초 안에 상대 왕 기력 50 이하로', moves: 99, time: 70, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2006,
-    setup(A) {
-      const S = A.state, E = A.G.sides[1].king; S.dir = E.x > A.G.sides[0].king.x ? 1 : -1;
-      A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 6, 'guard');
-      A.ring(1, E.x, E.y, 120, 0.85 * Math.PI, 1.15 * Math.PI, 4);
-      // our army stands on our own bank, by the river: it has to be led over before it can charge
-      const c = A.spot((A.riverX(E.y) - S.dir * 110) / A.W, E.y / A.H); A.group(0, c.x, c.y, 58, 'hold'); S.c = c;
-      const m = A.G.sides[0].king; A.ring(0, m.x, m.y, 45, 0, Math.PI * 2, 10, 'guard');
-      A.settle();
-    },
-    tick(A) { pzTick(A); if (A.stats.cmd !== A.state.cmdN) { A.state.cmdN = A.stats.cmd; A.state.mvT = A.t; } },
-    guide(A) {
-      const S = A.state, E = A.G.sides[1].king;
-      // our band starts on our bank: two taps beside it, the second dragged over the river, then two taps on the king
-      // while the band walks over nothing is marked; once it is within reach of the king, two taps on him
-      if (A.G.cmds[0]) return null;
-      // the mark waits until most of the band has come within reach, so it charges as one
-      const idle = A.reach(0, true);
-      if (idle >= 15 && (idle >= 40 || A.t - (S.mvT || 0) > 16)) return { kind: 'tap2', at: { x: E.x, y: E.y } };
-      if (A.across(0) < 10 && A.t - (S.mvT || -99) > 12) { if (A.t - (S.gt || -9) > 1.5) { S.gt = A.t; S.mf = A.moveSpot(S.c.x, S.c.y, 10); S.mt = A.spot((E.x - S.dir * 230) / A.W, E.y / A.H); } return S.mf ? { kind: 'move', at: S.mf, to: S.mt } : null; }
-      return null;
-    },
-    progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
-    check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : null,
-    timeout: () => 'lose',
-    stars: (A) => A.G.hinted ? 2 : 3
-  },
-  {
-    id: 'pz-counter', pz: 'counter', puzzle: true, title: '역습', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 80, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
+    id: 'pz-counter', pz: 'counter', puzzle: true, opp: 'dolsoe', day: '닷새째', title: '역습',
+    scene1: '어제 왕을 못 잡은 돌쇠는 나무하러 갈 생각도 잊고 다시 왔다.', scene2: '이번에는 가진 군사를 모두 몰아 왕에게 달려든다.', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
-      // 동이's army is already over the river and marching on our king; his own king has only a few guards
-      const g = A.spot((A.riverX(K.y) + S.dir * 280) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, 15, 'charge');
-      A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, 3, 'guard');
-      A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 10, 'guard');
-      const c = A.spot((E.x - S.dir * 160) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, 64, 'hold'); S.c = c;
+      // the numbers are measured (docs): unshielded, our king is down to 50 in 17 to 29 seconds while his is still above 70;
+      // with the band brought in front of our king it keeps 85 or more, and the charge takes 29 to 40 seconds
+      const P = A.params || {}, n1 = P.n1 || 24, d1 = P.d1 || 270, g0 = P.g0 || 6, g1 = P.g1 || 8, home = P.home || 40, far = P.far || 46, hd = P.hd || 240, fd = P.fd || 440; S.to = P.to || 30;
+      // his army is already over the river and close to our king
+      const g = A.spot((K.x + S.dir * d1) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, n1, 'charge'); S.from = g;
+      A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, g1, 'guard');
+      A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, g0, 'guard');
+      // a band of ours rests to one side of the king, out of the army's way; another stands near his king
+      const h = A.spot((K.x + S.dir * 10) / A.W, (K.y - hd) / A.H); A.group(0, h.x, h.y, home, 'hold', 'home'); S.h = h;
+      const c = A.spot((E.x - S.dir * fd) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, far, 'hold'); S.c = c;
       A.settle();
     },
-    tick(A) { pzTick(A); },
+    tick(A) { pzTick(A); if (A.stats.cmd && A.stats.dtap && !A.G.cmds[0]) A.fast(2); },
     guide(A) {
-      const S = A.state, E = A.G.sides[1].king;
-      return { kind: 'tap2', at: { x: E.x, y: E.y } };
+      const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king;
+      // first the shield: the resting band, led between the king and the army; then two taps on his king
+      if (!A.stats.cmd) { if (A.G.cmds[0]) return null; const d = Math.hypot(S.from.x - K.x, S.from.y - K.y) || 1; return { kind: 'move', at: S.h, to: A.spot((K.x + (S.from.x - K.x) / d * S.to) / A.W, (K.y + (S.from.y - K.y) / d * S.to) / A.H) }; }
+      if (A.G.cmds[0]) return null;
+      return A.stats.dtap ? null : { kind: 'tap2', at: { x: E.x, y: E.y } };
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
     check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : A.G.sides[0].king.hp <= 50 ? 'lose' : null,

@@ -255,6 +255,7 @@
   #btnHint { display: none; width: auto; padding: 0 12px; font-size: 18px; }
   body.puzzle #btnHint { display: inline-flex; align-items: center; }
   body.studying #timer { opacity: 0.35; }
+  body.fastfwd #timer::after { content: '▸▸'; font-size: 15px; margin-left: 4px; vertical-align: middle; opacity: 0.55; }
   /* 박 훈장's bubble (the first game) */
   #tutor { position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; align-items: center; max-width: min(620px, 92vw); padding: 8px 14px 8px 8px; background: rgba(247,241,228,0.94); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 18px rgba(32,31,35,0.12); pointer-events: none; zoom: var(--ui, 1); }
   #tutor.hidden { display: none; }
@@ -319,6 +320,12 @@
   #prologue.play #pr1 { animation: rvIn 1.4s ease 0.8s forwards; } #prologue.play #pr2 { animation: rvIn 1.4s ease 3.4s forwards; } #prologue.play #pr3 { animation: rvIn 1.6s ease 6.2s forwards; }
   .pr-act { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); text-align: center; opacity: 0; }
   #prologue.play .pr-act { animation: rvIn 1s ease 8.4s forwards; }
+  .pr-day { position: absolute; left: 0; right: 0; top: max(3%, env(safe-area-inset-top)); text-align: center; font-size: clamp(26px, 7vh, 40px); color: var(--ink); opacity: 0; text-shadow: 0 0 12px #f3ecdc; }
+  #prologue.play .pr-day { animation: rvIn 1.2s ease 0.2s forwards; }
+  /* a day's scene: one face, quicker lines */
+  #prologue.quick .pr-cast { top: 18%; } #prologue.quick.play #prA { animation-delay: 0.3s; } #prologue.quick.play #prB { animation-delay: 1.2s; }
+  #prologue.quick.play #pr1 { animation-delay: 0.5s; } #prologue.quick.play #pr2 { animation-delay: 2.6s; } #prologue.quick.play #pr3 { animation-delay: 4.7s; }
+  #prologue.quick.play .pr-act { animation-delay: 6.4s; } #prologue.quick.two.play .pr-act { animation-delay: 4.3s; }
   #prologue.fin * { animation-delay: 0s !important; animation-duration: 0.3s !important; }
   .opt-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 7px 2px; border-bottom: 1px solid var(--line); font-size: 15px; }
   .opt-row input[type=range] { width: min(240px, 50%); accent-color: #b3352a; }
@@ -519,6 +526,7 @@
 <!-- ======================= prologue: once, before the very first game -->
 <div class="screen hidden" id="prologue">
   <div class="en-art"><img class="en-img" src="assets/art/reveal-landscape.webp" alt=""></div>
+  <div class="pr-day brush" id="prDay"></div>
   <div class="pr-cast"><div id="prA"></div><div id="prB"></div></div>
   <div class="pr-text"><p id="pr1"></p><p id="pr2"></p><p class="pr-q" id="pr3"></p></div>
   <div class="pr-act"><button class="btn" id="prGo"></button></div>
@@ -551,7 +559,7 @@
 <div class="screen hidden scrim" id="scen">
   <div class="panel sheet" style="width:min(760px,100%)">
     <button data-ta="a08" class="x" data-back aria-label="닫기">×</button>
-    <div class="sheet-head"><div><div data-t="k026" class="eyebrow">익히기</div><h2 data-t="k027" class="sheet-title brush">차근차근 익히기</h2></div><div class="eyebrow" id="scenStars" style="margin-left:auto"></div></div>
+    <div class="sheet-head"><div><div data-t="k026" class="eyebrow">익히기</div><h2 data-t="k027" class="sheet-title brush">서당에서의 닷새</h2></div><div class="eyebrow" id="scenStars" style="margin-left:auto"></div></div>
     <div class="cards" id="scenCards"></div>
   </div>
 </div>
