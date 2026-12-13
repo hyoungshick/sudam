@@ -142,13 +142,12 @@ export const SCENARIOS = [
     },
     guide: (A) => A.state.g || null,
     check: () => null,
-    timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose',
-    stars: (A) => A.G.sides[1].king.hp <= 0 || A.G.score[0] - A.G.score[1] >= 150 ? 3 : A.G.score[0] - A.G.score[1] >= 50 ? 2 : 1,
-    starRule: '150점 차 이상 ★★★, 50점 차 이상 ★★'
+    timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   },
   // 묘수풀이: four small battle problems. The board waits while the player studies it and starts with the first touch;
   // ki is fixed and moves (seals and lines) are counted, so the obvious play falls short and the key move has to be found.
-  // 박 훈장 sets each one and gives a hint on request (then the best mark is two stars).
+  // 박 훈장 sets each one and gives a hint on request. A day is either done or not: there are no stars in 익히기, so
+  // asking for the hint costs nothing (stars measure play in 혼자서).
   {
     id: 'pz-river', pz: 'river', puzzle: true, opp: 'dongi', day: '둘째 날', title: '강가로 몰기',
     scene1: '동이는 아침부터 판을 펴 놓고 기다리고 있었다.', scene2: '서두르던 동이의 무리 하나가 강가까지 밀려났다.', tag: '잡기', goal: '기 24로 강가의 무리 잡기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [24, 0], seed: 2002,
@@ -173,8 +172,7 @@ export const SCENARIOS = [
     },
     progress: (A) => t('scp.moves', { n: 1 - A.moves() }),
     check: (A) => A.tagged('b') === 0 ? 'win' : pzStall(A),
-    timeout: () => 'lose',
-    stars: (A) => A.G.hinted ? 2 : 3
+    timeout: () => 'lose'
   },
   {
     id: 'pz-eye', pz: 'eye', puzzle: true, opp: 'dongi', day: '셋째 날', title: '급소',
@@ -207,8 +205,7 @@ export const SCENARIOS = [
     guide(A) { const S = A.state; if (!A.drawable(S.path) && A.t - (S.pt || -9) > 0.5) { S.pt = A.t; S.path = A.bestWall(S.cands, 1); } return S.path ? { kind: 'path', pts: S.path } : null; },
     progress: (A) => t('scp.alive', { n: A.tagged('core'), b: 10 }),
     check: (A) => A.tagged('core') < 10 ? 'lose' : A.state.closed && A.t - A.state.closedAt >= 6 ? 'win' : null,
-    timeout: (A) => A.tagged('core') >= 10 ? 'win' : 'lose',
-    stars: (A) => A.G.hinted ? 2 : 3
+    timeout: (A) => A.tagged('core') >= 10 ? 'win' : 'lose'
   },
   {
     id: 'pz-ford', pz: 'ford', puzzle: true, opp: 'dolsoe', day: '넷째 날', title: '다리목',
@@ -234,8 +231,7 @@ export const SCENARIOS = [
     },
     progress: (A) => t('scp.hp', { n: Math.ceil(A.G.sides[0].king.hp) }),
     check: (A) => A.G.sides[0].king.hp < 50 ? 'lose' : null,
-    timeout: (A) => A.G.sides[0].king.hp >= 50 ? 'win' : 'lose',
-    stars: (A) => A.G.hinted ? 2 : 3
+    timeout: (A) => A.G.sides[0].king.hp >= 50 ? 'win' : 'lose'
   },
   // the last day: 돌쇠 throws everything at our king, so his own is thinly kept. Neither hand wins alone: the charge alone
   // is too slow to beat his army to it, and the shield alone only holds. No ki: the two commands of two taps are all there is.
@@ -267,8 +263,7 @@ export const SCENARIOS = [
     },
     progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
     check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : A.G.sides[0].king.hp <= 50 ? 'lose' : null,
-    timeout: () => 'lose',
-    stars: (A) => A.G.hinted ? 2 : 3
+    timeout: () => 'lose'
   }
 ];
 // shared by the puzzles: note the time of each move, and give up on a problem a few seconds after the last move

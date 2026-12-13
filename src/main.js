@@ -588,7 +588,7 @@ function newGame(mode, keepMap, opts) {
   G.frozen = !!(sc && sc.puzzle); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && sc.puzzle)); G.hinted = false;
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
-    if (sc.puzzle && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start (two stars at most, as with the button)
+    if (sc.puzzle && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
     $('studyNote').textContent = t(sc.puzzle ? 'study.pz' : 'study.ls'); }
   if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc) setTimeout(() => oppSays('hello'), 900); }
   if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
@@ -1668,7 +1668,7 @@ function endScenario(result, how) {
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
   AU.countdown = false; AU.climax = false;
-  const win = result === 'win', sc = G.scen, A = scenarioAPI(), stars = win ? sc.stars(A) : 0;
+  const win = result === 'win', sc = G.scen, stars = win ? 1 : 0; // a day of 익히기 is done or not; no stars
   AU.sting(win); setTimeout(() => AU.say(win ? 'victory' : 'defeat'), 700);
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
   const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
@@ -1687,7 +1687,7 @@ function endScenario(result, how) {
   if (sc.coach) {
     // the first game ends like a real game, with the score table and a last word from 박 훈장
     const line = win ? 'tut.win' : 'tut.lose'; setTimeout(() => tutorVoice(line), 1500);
-    fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: win ? stars : null, note: tutorText(line), table: true,
+    fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: tutorText(line), table: true,
       next: win && next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : !win && FAILS[sc.id] >= 3 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null });
     if (!win) { $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; }
     setTimeout(() => showScreen('over'), 1400);
@@ -1696,13 +1696,13 @@ function endScenario(result, how) {
   if (win && idx === SCENARIOS.length - 1) {
     // the last step of 익히기: a graduation, then straight on to the rivals
     for (let i = 0; i < 60; i++) setTimeout(() => { if (!G) return; splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 3, 5, 1.4); }, i * 25);
-    fillResult({ big: '勝', small: t('learn.done'), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars, starRule: sn(sc, 'starRule'), note: t('learn.doneNote'), table: true,
+    fillResult({ big: '勝', small: t('learn.done'), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: t('learn.doneNote'), table: true,
       next: SEEN.grad || Q.has('noscene') ? { label: t('learn.toSolo'), go: () => { clearGame(); renderRoster(); go('roster'); } } : { label: t('learn.next'), go: () => { clearGame(); showGraduation(() => { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); go('roster'); }); } } });
     setTimeout(() => showScreen('over'), 1800);
     return;
   }
-  if (win && next) { for (let i = 0; i < 24; i++) setTimeout(() => { if (G) splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2); }, i * 30); setTimeout(() => cheerNext(stars, SCENARIOS.indexOf(next)), 500); return; }
-  fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: win ? stars : null, starRule: sn(sc, 'starRule'), note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
+  if (win && next) { for (let i = 0; i < 24; i++) setTimeout(() => { if (G) splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2); }, i * 30); setTimeout(() => cheerNext(SCENARIOS.indexOf(next)), 500); return; }
+  fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
   setTimeout(() => showScreen('over'), 1400);
 }
 
@@ -2469,19 +2469,19 @@ let curScen = 0;
 function renderScen() {
   const box = $('scenCards'); box.innerHTML = ''; let total = 0;
   SCENARIOS.forEach((sc, i) => {
-    const st = SCEN[sc.id] || 0; total += st;
+    const st = SCEN[sc.id] || 0; if (st > 0) total++;
     // a step opens once the one before it is cleared, and stays open once cleared itself (old progress survives new steps)
     const prev = i > 0 ? SCENARIOS[i - 1].id : null, locked = i > 0 && !(SCEN[prev] > 0) && !SKIP[prev] && !(st > 0) && !SKIP[sc.id];
     const nextUp = !locked && !(st > 0) && !SKIP[sc.id] && !SCENARIOS.slice(0, i).some((p) => !(SCEN[p.id] > 0) && !SKIP[p.id]);
     const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '') + (nextUp ? ' next' : '');
-    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${sn(sc, 'day')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${!(st > 0) && SKIP[sc.id] ? t('scen.skipped') : '★'.repeat(st) + '☆'.repeat(3 - st)}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
+    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${sn(sc, 'day')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${st > 0 ? '<i class="stamp hz">勝</i>' : SKIP[sc.id] ? t('scen.skipped') : '<i class="stamp todo"></i>'}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
     if (locked) b.disabled = true; else b.onclick = () => startScenario(i);
     box.appendChild(b);
   });
   // the sixth card: leaving the school. It opens when the five days are done (or passed over) and leads on to 혼자서
   const done = SCENARIOS.every((sc) => (SCEN[sc.id] || 0) > 0 || SKIP[sc.id]), g = document.createElement('button');
   g.className = 'card leave' + (done ? '' : ' locked') + (done && !SEEN.grad ? ' next' : '');
-  g.innerHTML = `<span class="tg">${t('grad.tag')}</span><span class="no">${t('grad.no')}</span><span class="nm">${t('grad.day')}</span><span class="gl">${t(done ? 'grad.card' : 'grad.locked')}</span><span class="st">★ ${total} / ${SCENARIOS.length * 3}</span>`;
+  g.innerHTML = `<span class="tg">${t('grad.tag')}</span><span class="no">${t('grad.no')}</span><span class="nm">${t('grad.day')}</span><span class="gl">${t(done ? 'grad.card' : 'grad.locked')}</span><span class="st">${t('grad.count', { n: total })}</span>`;
   if (!done) g.disabled = true; else g.onclick = () => showGraduation(() => { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); go('roster'); });
   box.appendChild(g);
   $('scenStars').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
@@ -2489,7 +2489,7 @@ function renderScen() {
 function openBrief(i) {
   const sc = SCENARIOS[i]; curScen = i;
   $('bNo').textContent = t('scen.no', { i: i + 1, tag: sn(sc, 'tag') }); $('bTitle').textContent = sn(sc, 'title'); $('bText').textContent = sn(sc, 'brief');
-  $('bGoal').textContent = t('scen.goal', { goal: sn(sc, 'goal') }); $('bTime').textContent = t('scen.time', { time: fmtTime(sc.time) }); $('bStarRule').textContent = sn(sc, 'starRule');
+  $('bGoal').textContent = t('scen.goal', { goal: sn(sc, 'goal') }); $('bTime').textContent = t('scen.time', { time: fmtTime(sc.time) }); $('bStarRule').textContent = '';
   go('brief');
 }
 $('bStart').onclick = () => startScenario(curScen);
@@ -2609,11 +2609,10 @@ function praiseAt(kind, x, y) {
   el.className = 'praise brush'; el.textContent = t('praise.' + ((Math.random() * 5) | 0)); el.style.left = sx + 'px'; el.style.top = sy + 'px';
   document.body.appendChild(el); setTimeout(() => el.remove(), 1300); AU.stone(false);
 }
-// clearing a step: stars stamped on the board, then the next step begins by itself (a tap goes on at once)
-function cheerNext(stars, next) {
+// clearing a step: a word and a red seal stamped on the board, then the next step begins by itself (a tap goes on at once)
+function cheerNext(next) {
   const el = $('learnCheer'); $('lcWord').textContent = t('cheer.' + ((Math.random() * 4) | 0));
-  const box = $('lcStars'); box.innerHTML = '';
-  for (let k = 0; k < 3; k++) { const st = document.createElement('span'); st.textContent = k < stars ? '★' : '☆'; st.className = k < stars ? 'on' : ''; st.style.animationDelay = (0.35 + k * 0.28) + 's'; box.appendChild(st); if (k < stars) setTimeout(() => AU.stone(true), 350 + k * 280); }
+  $('lcStars').innerHTML = '<span class="stamp hz on">勝</span>'; setTimeout(() => AU.stone(true), 380);
   el.classList.remove('hidden', 'go'); void el.offsetWidth; el.classList.add('go');
   let done = false; const g0 = G; const go = () => { if (done) return; done = true; el.classList.add('hidden'); el.onclick = null; if (G === g0 && curScreen === null) startScenario(next); };
   el.onclick = go; setTimeout(go, 2800);
@@ -2648,7 +2647,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 // in game
-// a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move (the best mark is then two stars)
+// a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move
 $('btnHint').onclick = () => { if (!G || G.over || !G.scen || !G.scen.puzzle) return; AU.stone(false); G.hinted = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
 $('btnPause').onclick = () => { if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); go('pause'); } };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };

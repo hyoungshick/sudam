@@ -130,7 +130,7 @@
 
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
   #scenCards { grid-template-columns: repeat(3, 1fr); } /* five days and the leave-taking: two full rows */
-  .card.leave { background: rgba(255,255,255,0.18); border-style: dashed; } .card.leave .st { color: var(--ink3); }
+  .card.leave { background: rgba(255,255,255,0.18); border-style: dashed; }
   .mapline { display: flex; align-items: center; gap: 10px; }
   .mapline canvas { width: 120px; height: 56px; border: 1px solid var(--line); border-radius: 3px; }
   .mapline b { font-size: 20px; font-weight: 400; }
@@ -164,7 +164,10 @@
   .card .no { font-size: 11px; color: var(--ink3); font-weight: 700; }
   .card .nm { font-family: var(--fb); font-size: 25px; line-height: 1; }
   .card .gl { font-size: 11px; color: var(--ink2); line-height: 1.35; }
-  .card .st { margin-top: auto; color: var(--gold); letter-spacing: 1px; font-size: 13px; }
+  .card .st { margin-top: auto; color: var(--ink3); font-size: 12px; min-height: 22px; display: flex; align-items: center; }
+  /* a day that is done carries a red seal; one still to do, the faint outline of where it will go */
+  .stamp { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; background: var(--seal); color: var(--paper2); font-size: 15px; line-height: 1; font-style: normal; border-radius: 2px; transform: rotate(-5deg); }
+  .stamp.todo { background: none; border: 1px dashed var(--line); }
   .card .tg { position: absolute; top: 8px; right: 8px; font-size: 10px; color: var(--seal); border: 1px solid rgba(179,53,42,0.4); border-radius: 2px; padding: 0 4px; }
   .card.locked { opacity: 0.4; cursor: default; }
   .goalbox { border-left: 3px solid var(--seal); padding: 4px 0 4px 10px; font-size: 13px; }
@@ -297,10 +300,9 @@
   #learnCheer.go #lcWord { animation: lcIn 0.5s cubic-bezier(.2,1.4,.4,1) forwards; }
   @keyframes lcIn { from { opacity: 0; transform: scale(1.6); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
   #lcStars { display: flex; gap: 10px; margin-top: 6px; }
-  #lcStars span { font-size: calc(46px * var(--ui, 1)); color: var(--line); opacity: 0; }
-  #lcStars span.on { color: var(--gold); }
+  #lcStars span { width: calc(62px * var(--ui, 1)); height: calc(62px * var(--ui, 1)); font-size: calc(44px * var(--ui, 1)); border-radius: 4px; opacity: 0; animation-delay: 0.35s; box-shadow: 0 0 0 1px rgba(179,53,42,0.25); }
   #learnCheer.go #lcStars span { animation: stStamp 0.35s cubic-bezier(.2,1.6,.4,1) forwards; }
-  @keyframes stStamp { from { opacity: 0; transform: scale(2.2) rotate(-12deg); } to { opacity: 1; transform: none; } }
+  @keyframes stStamp { from { opacity: 0; transform: scale(2.2) rotate(-12deg); } to { opacity: 1; transform: rotate(-5deg); } }
   .bar.flash, .meta.flash { animation: hudFlash 0.9s ease-out; }
   @keyframes hudFlash { 0%, 40% { background-color: rgba(165,40,28,0.45); color: #a5281c; } }
   #pcKeys { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); display: none; pointer-events: auto; text-align: left; font: 11px/1.5 var(--fs); color: var(--ink2); background: rgba(247,241,228,0.88); border: 1px solid var(--line); border-radius: 4px; padding: 6px 9px 6px 8px; cursor: pointer; box-shadow: var(--sh); }
