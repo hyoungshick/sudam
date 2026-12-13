@@ -621,6 +621,10 @@ function newGame(mode, keepMap, opts) {
   for (let i = 0; i < 2; i++) refreshField(i);
   showScreen(null);
   AU.climax = false; AU.countdown = false;
+  // building a new board can hold the screen for a moment (the first game on a map not seen before): taps made meanwhile
+  // on the button that started it must not land on the board as a press (a press on the river showed its red no-seal
+  // wash as a thick bar beside the bridge)
+  G.readyAt = performance.now();
 }
 // 기신's realm: thick drifting mist over the board and quiet, open music
 function setRealm(on) {
@@ -2913,6 +2917,7 @@ function orderMark(x, y) { splash(x, y, TEAMS[0].dark, 8, 2.5, 0.7); }
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (!G || G.over || uiOpen()) return;
+  if (performance.now() - (G.readyAt || 0) < 500 || e.timeStamp < (G.readyAt || 0)) return; // a tap from before the board was ready
   AU.init(); AU.startMusic();
   const p = pickGround(e); if (!p) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
