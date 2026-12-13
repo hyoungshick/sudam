@@ -2140,7 +2140,8 @@ function updateHud() {
   $('timer').classList.toggle('cdn', !G.over && s <= 10);
   if ((G.over || s > 10) && G.cdLast) { G.cdLast = 0; $('vign').classList.remove('beat'); }
   const gl = $('goal');
-  if (G.scen) { gl.style.display = 'block'; gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
+  // a lesson's goal and how far it has come; the first game has none (the land each side holds is at the top, and the player reckons the rest)
+  if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
 }
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 

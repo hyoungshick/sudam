@@ -140,7 +140,6 @@ export const SCENARIOS = [
       if (!S.once.ahead && sc[0] - sc[1] > 150) { S.once.ahead = 1; A.say('tut.h_ahead'); S.cool = t + 20; }
     },
     guide: (A) => A.state.g || null,
-    progress: (A) => t('scp.score', { a: A.G.score[0], b: A.G.score[1] }),
     check: () => null,
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose',
     stars: (A) => A.G.sides[1].king.hp <= 0 || A.G.score[0] - A.G.score[1] >= 150 ? 3 : A.G.score[0] - A.G.score[1] >= 50 ? 2 : 1,
