@@ -165,7 +165,6 @@ export default {
     'sc.pz-eye.fail': "没能守住被困的一队。",
     'sc.pz-ford.fail': "王的气力跌到了一半以下。",
     'sc.pz-counter.fail': "时间内没能攻倒石头的王。",
-    'ms.cleared': "这局输了，但今天的任务完成了。",
     'ms.kingFell': "我方的王倒下了。",
     'sc.first-seal.title': "第一个落款",
     'sc.first-seal.tag': "基础",

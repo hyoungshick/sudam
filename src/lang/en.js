@@ -166,7 +166,6 @@ export default {
     'sc.pz-eye.fail': "The trapped band was lost.",
     'sc.pz-ford.fail': "The king fell below half strength.",
     'sc.pz-counter.fail': "Time ran out before Dolsoe's king fell.",
-    'ms.cleared': "You lost the game, but today's mission is done.",
     'ms.kingFell': "Your king has fallen.",
     'sc.first-seal.title': "First seal",
     'sc.first-seal.tag': "Basics",
