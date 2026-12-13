@@ -9,7 +9,7 @@ const isPenta = (n) => PENTA_PC.includes(((n % 12) + 12) % 12);
 const mtof = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
 export const AU = {
-  ctx: null, on: true, musicVol: 1, sfxVol: 1, t0: 0, step: 0, nextTime: 0, timer: null, intensity: 0.15, climax: false, countdown: false, settleQ: [],
+  ctx: null, on: true, musicVol: 1, sfxVol: 1, t0: 0, step: 0, nextTime: 0, timer: null, intensity: 0.15, climax: false, countdown: false, settleQ: [], acc: [null, null], run: [null, null],
   fxQ: [], lowPower: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4, playerTeam: 0, dieIdx: 0, spawnIdx: 0, tension: 0, phrase: null,
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -83,6 +83,7 @@ export const AU = {
   },
   // menus: the calm loop alone; in a game: the generated music, with the climax loop at the end
   setMenu(on) {
+    if (this.menu && !on) this.shuffleMusic();
     this.menu = on; if (!this.ctx) return;
     if (this.amb && !this.mystic) this.amb.wind.g.gain.setTargetAtTime(on ? 0 : 0.022, this.ctx.currentTime, 0.8);
     if (on && this.loops.calm) this.playLoop('calm', this.ctx.currentTime + 0.05);
@@ -170,8 +171,15 @@ export const AU = {
     { name: '평조', chords: [[50, 54, 57, 64, 66], [47, 54, 57, 62, 64], [43, 50, 54, 57, 62], [45, 52, 57, 59, 66]], scale: [62, 64, 66, 69, 71, 74, 76, 78, 81, 83, 86], lead: 'daegeum', jang: 'D..d..K.d.d.K.d.', arp: [0, 2, 4, 3, 5, 4, 2, 1] },
     { name: '굿거리', chords: [[47, 54, 59, 62, 66], [43, 50, 55, 59, 62], [45, 52, 57, 62, 64], [50, 57, 62, 66, 69]], scale: [59, 62, 64, 66, 69, 71, 74, 76, 78, 81, 83], lead: 'gayageum', jang: 'D.d.K.d.D.d.K.dd', arp: [0, 3, 1, 4, 2, 5, 3, 6] },
     { name: '자진모리', chords: [[45, 52, 57, 62, 66], [47, 54, 59, 62, 66], [50, 57, 62, 66, 69], [52, 57, 59, 64, 71]], scale: [64, 66, 69, 71, 74, 76, 78, 81, 83, 86, 88], lead: 'haegeum', jang: 'D..d..K..d..D.d.', arp: [0, 1, 2, 0, 3, 2, 4, 3] },
-    { name: '중모리', chords: [[43, 50, 55, 59, 64], [50, 57, 62, 64, 69], [47, 54, 59, 64, 66], [45, 52, 57, 62, 64]], scale: [62, 64, 66, 69, 71, 74, 76, 78, 81, 83, 86], lead: 'daegeum', jang: 'D...d.K.D...d.K.', arp: [4, 2, 0, 2, 3, 1, 0, 1] }
+    { name: '중모리', chords: [[43, 50, 55, 59, 64], [50, 57, 62, 64, 69], [47, 54, 59, 64, 66], [45, 52, 57, 62, 64]], scale: [62, 64, 66, 69, 71, 74, 76, 78, 81, 83, 86], lead: 'daegeum', jang: 'D...d.K.D...d.K.', arp: [4, 2, 0, 2, 3, 1, 0, 1] },
+    { name: '세마치', chords: [[50, 57, 62, 64, 69], [45, 52, 57, 62, 66], [47, 54, 59, 62, 69], [43, 50, 55, 62, 64]], scale: [62, 64, 66, 69, 71, 74, 76, 78, 81, 83, 86], lead: 'gayageum', jang: 'D..K..d..D..K.d.', arp: [0, 2, 1, 3, 2, 4, 3, 1] },
+    { name: '엇모리', chords: [[45, 52, 57, 64, 66], [43, 50, 57, 62, 66], [47, 54, 59, 64, 69], [50, 57, 62, 66, 71]], scale: [64, 66, 69, 71, 74, 76, 78, 81, 83, 86, 88], lead: 'haegeum', jang: 'D...K..D..K....d', arp: [0, 3, 2, 5, 4, 2, 1, 3] }
   ],
+  // each game walks the sections in its own order (the first stays 평조), and each time round the lead passes to another
+  // instrument, so a long evening of games does not hear the same piece twice in a row
+  order: [0, 1, 2, 3, 4, 5], LEADS: ['daegeum', 'gayageum', 'haegeum'],
+  shuffleMusic() { const rest = [1, 2, 3, 4, 5]; for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; } this.order = [0].concat(rest); this.motif = null; },
+  secIndex(step) { const k = Math.floor(step / 128); return { k, i: this.order[k % this.order.length], round: Math.floor(k / this.order.length) }; },
   DARK: { name: '계면', chords: [[40, 52, 55, 59, 62], [45, 52, 57, 60, 64], [43, 50, 55, 59, 62], [47, 54, 59, 62, 66]], scale: [64, 67, 69, 71, 74, 76, 79, 81, 83, 86, 88], lead: 'haegeum', jang: 'D.dKd.K.D.dKd.Kd', arp: [0, 2, 1, 3, 2, 4, 3, 5] },
   // 기신's realm: open fourths and fifths, a pentatonic without leading tones, played sparsely over wind and a temple bell
   MYSTIC: { name: '선계', chords: [[38, 45, 50, 57, 64], [41, 48, 53, 60, 67], [36, 43, 50, 57, 62], [40, 47, 52, 59, 64]], scale: [62, 65, 67, 69, 72, 74, 77, 79, 81, 84, 86], lead: 'daegeum', jang: '................', arp: [0, 3, 5, 7, 6, 4, 2, 1] },
@@ -182,7 +190,7 @@ export const AU = {
     this.amb.air.g.gain.setTargetAtTime(on ? 0.006 : 0, t, 1.5);
   },
   section(step) { if (this.mystic) return this.MYSTIC; if (this.loopNow && this.loopNow.k === 'climax') return this.SECTIONS[0]; // under the recording everything stays in its key, D
-    return this.tension > 0.5 ? this.DARK : this.SECTIONS[Math.floor((step === undefined ? this.step : step) / 128) % this.SECTIONS.length]; },
+    return this.tension > 0.5 ? this.DARK : this.SECTIONS[this.secIndex(step === undefined ? this.step : step).i]; },
   get CHORDS() { return this.section().chords; },
   get PENTA() { return this.section().scale; },
   schedule() { while (this.nextTime < this.ctx.currentTime + 0.12) { this.playStep(this.step, this.nextTime); this.step++; this.nextTime += SIXTEENTH; } },
@@ -200,7 +208,7 @@ export const AU = {
     if (s % 128 >= 124) this.buk(t, 0.06 + (s % 128 - 124) * 0.04);
     if (s % 128 === 0 && s > 0) this.gong(t, 0.05, 73);
     // the lead instrument plays a phrase every two bars when the music has room for it
-    if (s % 32 === 0 && (I > 0.2 || Math.random() < 0.6)) this.leadPhrase(sec, t, I);
+    if (s % 32 === 0 && (I > 0.2 || Math.random() < 0.6)) this.leadPhrase(sec, t, I, s);
     if (s % 32 === 0) this.buk(t, 0.22 + 0.25 * I);
     if (st === 0 || st === 10) this.pluck(ch[0] - 12, t, 0.13, 0, this.music, true);
     // janggu: calm pulse, then a driving pattern in battle, doubled at the climax
@@ -220,16 +228,14 @@ export const AU = {
       this.pluck(sec.scale[deg], t, 0.07 + 0.04 * Math.min(1, I), 0, this.music);
     }
     // territory settled by the sweep line sounds on the grid, two notes per step at most
-    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); if (this.fxRoom(2, 1, t)) this.voiceAt(q.team, q.n, t + k * 0.012, 0.075, q.pan); }
-    if (this.settleQ.length > 12) this.settleQ.length = 12;
+    this.playSettle(t, 0.085);
     this.playFx(t, ch);
   },
   // under the recorded climax only what belongs to the game itself plays: territory notes, the countdown and the effects, all in D
   playRecorded(s, t) {
     const st = s % 16, ch = this.SECTIONS[0].chords[Math.floor(s / 16) % 4];
     if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
-    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); if (this.fxRoom(2, 1, t)) this.voiceAt(q.team, q.n, t + k * 0.012, 0.06, q.pan); }
-    if (this.settleQ.length > 12) this.settleQ.length = 12;
+    this.playSettle(t, 0.07);
     this.playFx(t, ch);
   },
   // the quiet music of 기신's board: long pads, a temple bell every four bars, a slow flute, scattered high bells, and drums only at the end
@@ -244,24 +250,36 @@ export const AU = {
     if (this.climax && st % 4 === 0) this.deong(t, 0.12);
     if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
     if (this.countdown && st % 4 === 2) this.kung(t, 0.12);
-    for (let k = 0; k < 2 && this.settleQ.length; k++) { const q = this.settleQ.shift(); this.voiceAt(q.team, q.n, t + k * 0.012, 0.05, q.pan); }
-    if (this.settleQ.length > 12) this.settleQ.length = 12;
+    this.playSettle(t, 0.055);
     this.playFx(t, ch);
   },
   // ------------------------------------------------------------------ lead instruments
-  leadPhrase(sec, t, I) {
-    const sc = sec.scale, S = SIXTEENTH;
-    let deg = 3 + ((Math.random() * 4) | 0), at = 0;
-    const rhythms = [[6, 2, 4, 4, 8, 8], [4, 4, 2, 2, 4, 8, 8], [8, 4, 4, 6, 2, 8], [2, 2, 4, 8, 4, 4, 8]], R = rhythms[(Math.random() * rhythms.length) | 0];
-    for (const d of R) {
-      if (at + d > 32) break;
-      deg = clamp(deg + [-2, -1, -1, 1, 1, 2, 0][(Math.random() * 7) | 0], 0, sc.length - 1);
-      const n = sc[deg] - (sec.lead === 'gayageum' ? 0 : 12), dur = d * S, a = 0.05 + 0.03 * Math.min(1, I);
-      if (sec.lead === 'daegeum') this.daegeum(n, t + at * S, dur, a);
-      else if (sec.lead === 'haegeum') this.haegeum(n, t + at * S, dur, a * 0.8);
-      else { this.pluck(n + 12, t + at * S, a * 1.6, 0.2, this.music, d >= 6); if (d >= 6) this.pluck(n + 24, t + (at + 2) * S, a, 0.2, this.music); }
-      at += d;
+  // the lead: each section gets a short motif of its own, heard four times over its eight bars as a little song: stated,
+  // raised a step, varied at its end, and brought down home to the first note of the scale. In a heated board another
+  // instrument answers each phrase a bar later, a few steps lower
+  leadPhrase(sec, t, I, s) {
+    const sc = sec.scale, S = SIXTEENTH, p = Math.floor(((s || 0) % 128) / 32), key = Math.floor((s || 0) / 128) + ':' + sec.name;
+    if (!this.motif || this.motif.key !== key) {
+      const rhythms = [[6, 2, 4, 4, 8, 8], [4, 4, 2, 2, 4, 8, 8], [8, 4, 4, 6, 2, 8], [2, 2, 4, 8, 4, 4, 8], [4, 2, 2, 8, 4, 12], [6, 2, 6, 2, 8, 8]];
+      const R = rhythms[(Math.random() * rhythms.length) | 0], steps = R.map(() => [-2, -1, -1, 1, 1, 2, 0][(Math.random() * 7) | 0]);
+      const round = this.secIndex(s || 0).round, lead = sec === this.DARK || sec === this.MYSTIC ? sec.lead : this.LEADS[(this.LEADS.indexOf(sec.lead) + round) % 3];
+      this.motif = { key, R, steps, start: 3 + ((Math.random() * 3) | 0), lead, answer: this.LEADS[(this.LEADS.indexOf(lead) + 1 + (Math.random() < 0.5 ? 1 : 0)) % 3] };
     }
+    const M = this.motif, play = (inst, n, at, dur, a) => {
+      if (inst === 'daegeum') this.daegeum(n - 12, at, dur, a);
+      else if (inst === 'haegeum') this.haegeum(n - 12, at, dur, a * 0.8);
+      else { this.pluck(n, at, a * 1.6, 0.2, this.music, dur >= 6 * S); if (dur >= 6 * S) this.pluck(n + 12, at + 2 * S, a, 0.2, this.music); }
+    };
+    let deg = clamp(M.start + (p === 1 ? 1 : 0), 0, sc.length - 1), at = 0; const a = 0.05 + 0.03 * Math.min(1, I), notes = [];
+    M.R.forEach((d, k) => {
+      if (at + d > 32) return;
+      let st = M.steps[k]; if (p === 2 && k >= M.R.length - 2) st = -st; // the varied ending
+      deg = clamp(deg + st, 0, sc.length - 1);
+      if (p === 3 && k === M.R.length - 1) { let best = deg, bd = 99; sc.forEach((n, j) => { if (n % 12 === 2 && Math.abs(j - deg) < bd) { bd = Math.abs(j - deg); best = j; } }); deg = best; } // home: the nearest D
+      notes.push([sc[deg], at, d]); at += d;
+    });
+    for (const [n, o, d] of notes) play(M.lead, n, t + o * S, d * S, a);
+    if (I > 0.45) for (const [n, o, d] of notes) if (o + 16 < 32) play(M.answer, n - (sc.includes(n - 5) ? 5 : 7), t + (o + 16) * S, d * S, a * 0.55);
   },
   // daegeum: breathy bamboo flute, scooping up into each note with a growing vibrato
   daegeum(n, t, dur, a) {
@@ -517,7 +535,30 @@ export const AU = {
   flagDown(team, pan) { if (!this.ok()) return; const t = this.now(); this.voiceAt(team, 69, t, 0.05, pan); this.voiceAt(team, 62, t + 0.12, 0.05, pan); },
   charge(team, pan) { if (!this.ok()) return; const t = this.now(); this.buk(t, 0.35); this.deong(t + SIXTEENTH, 0.3); this.deong(t + SIXTEENTH * 2, 0.3); [62, 66, 69, 74].forEach((n, i) => this.voiceAt(team, n + 12, t + i * 0.05, 0.05, pan)); },
   cmd(team, pan) { if (!this.ok()) return; const t = this.now(); [74, 78, 81].forEach((n, i) => this.voiceAt(team, n, t + i * 0.06, 0.035, pan)); },
-  settle(team, y01, pan) { const i = Math.round((1 - y01) * (this.PENTA.length - 1)); this.settleQ.push({ team, n: this.PENTA[i], pan }); },
+  // territory settled by the golden line: the columns it settles within one sixteenth are gathered and played as one
+  // note on the grid, louder and fuller the more land there is, and a sweep through a wide field climbs the scale
+  // step by step (as clearing a long run does in Lumines); the rival's land answers on bells, a little softer
+  settle(team, y01, pan, n) { const A = this.acc[team] || (this.acc[team] = { n: 0, ys: 0, ps: 0 }); const k = n || 1; A.n += k; A.ys += y01 * k; A.ps += pan * k; },
+  playSettle(t, base) {
+    const sc = this.PENTA, top = sc.length - 1;
+    for (const team of [0, 1]) {
+      const A = this.acc[team]; this.acc[team] = null;
+      if (!A) continue;
+      const prev = this.run[team], R = prev && t - prev.t < SIXTEENTH * 2.6 ? prev : { k: 0, total: 0 }; R.k++; R.total += A.n; R.t = t; this.run[team] = R;
+      const y = A.ys / A.n, pan = A.ps / A.n, i = Math.min(top, Math.round((1 - y) * top * 0.55) + Math.min(R.k - 1, 6));
+      const big = Math.min(1, A.n / 14), a = (base + 0.06 * big) * (this.isFoe(team) ? 0.7 : 1);
+      if (this.fxRoom(2, 1, t)) this.voiceAt(team, sc[i], t, a, pan);
+      if (A.n >= 6 && this.fxRoom(2, 1, t)) this.voiceAt(team, sc[Math.min(top, i + 2)], t + 0.008, a * 0.65, -pan * 0.5);
+      if (A.n >= 14 && this.fxRoom(2, 1, t)) this.voiceAt(team, sc[Math.max(0, i - 3)], t + 0.016, a * 0.55, pan * 0.5);
+    }
+  },
+  // one pass of the golden line that settled a wide field: a run up the strings (or bells), and a low drum under it
+  bloom(team, cells) {
+    if (!this.ok() || !this.on) return;
+    const t = this.qTime(4), sc = this.PENTA, n = Math.min(8, 3 + Math.floor(cells / 30)), foe = this.isFoe(team), a = foe ? 0.05 : 0.08;
+    for (let k = 0; k < n; k++) { const deg = Math.min(sc.length - 1, 2 + k); this.voiceAt(team, sc[deg] + (k >= 5 ? 12 : 0), t + k * SIXTEENTH * 0.5, a * (1 - k * 0.06), (k % 2 ? 0.35 : -0.35)); }
+    this.buk(t, foe ? 0.12 : 0.2); if (cells >= 90 && !foe) this.gong(t + SIXTEENTH * 4, 0.05, 98);
+  },
   sting(win) {
     if (!this.ok()) return;
     const t = this.now() + 0.05, ns = win ? [62, 64, 66, 69, 71, 74, 76, 78, 81, 86] : [81, 78, 74, 71, 69, 66, 62];

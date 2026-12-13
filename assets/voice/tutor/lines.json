@@ -138,10 +138,10 @@
   "zh": "童伊有两队过了河。你的气不多，一队一队地吃。"
  },
  "pz-river-hint": {
-  "ko": "강도, 판 가장자리도 담장일세. 무리마다 기대고 선 쪽을 두고 반원을 그어 가두게.",
-  "en": "The river and the board edge are walls too. Draw a half ring round each band, open toward what it leans on.",
-  "ja": "川も盤の端も塀じゃ。一群ごとに、もたれている側を残して半円を引き、閉じ込めなされ。",
-  "zh": "河和棋盘边缘也是墙。每一队都留出它靠着的那一面，画半圆把它困住。"
+  "ko": "강도 담장일세. 강을 등진 무리는 강까지 이어지게 반원 하나만 그으면 갇히네.",
+  "en": "The river is a wall too. A band with its back to the river is shut in by one half ring that reaches the water.",
+  "ja": "川も塀じゃ。川を背にした一群は、川まで届く半円を一つ引けば閉じ込められる。",
+  "zh": "河也是墙。背靠河的一队，只要画一道接到河边的半圆就能困住。"
  },
  "pz-eye-intro": {
   "ko": "자네 무리가 동이 땅 한가운데서 갇히게 생겼네. 시간이 다할 때까지 살려 두게.",

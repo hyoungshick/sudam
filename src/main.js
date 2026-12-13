@@ -173,13 +173,16 @@ function sealTex(tm) {
 // ===================================================================== shaders
 const terrTex = new THREE.DataTexture(new Uint8Array(TN * 4), TW, TH, THREE.RGBAFormat);
 terrTex.minFilter = terrTex.magFilter = THREE.LinearFilter; terrTex.needsUpdate = true;
-const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uSweepDir: { value: 1 }, uMyst: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
+// how wet each cell's ink still is: land just settled by the golden line soaks in dark and spreading, then dries
+const freshTex = new THREE.DataTexture(new Uint8Array(TN), TW, TH, THREE.RedFormat);
+freshTex.minFilter = freshTex.magFilter = THREE.LinearFilter; freshTex.unpackAlignment = 1; freshTex.needsUpdate = true; // rows of 90 single bytes
+const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uFresh: { value: freshTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uSweepDir: { value: 1 }, uMyst: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
 const terrainMat = new THREE.ShaderMaterial({
   uniforms: terrainU,
   vertexShader: `attribute float aForest; attribute float aStone; attribute float aWet; attribute float aMt;
     varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
     void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix)*normal); vF = aForest; vS = aStone; vWet = aWet; vMt = aMt; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; uniform float uMyst; uniform vec3 uLight; uniform float uT;
+  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform sampler2D uFresh; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; uniform float uMyst; uniform vec3 uLight; uniform float uT;
     varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
     ${NOISE_GLSL}
     void main(){
@@ -219,7 +222,9 @@ const terrainMat = new THREE.ShaderMaterial({
       vec2 tuv = vec2(vW.x/180.0 + 0.5, vW.z/84.0 + 0.5) + (vec2(vnoise(p*0.45), vnoise(p*0.45 + 7.0)) - 0.5)*0.012;
       vec4 tt = texture2D(uTerr, tuv);
       float e = vnoise(p*0.7)*0.5 + vnoise(p*2.1)*0.25;
-      float a0 = smoothstep(0.30 + e*0.3, 0.46 + e*0.3, tt.r), a1 = smoothstep(0.30 + e*0.3, 0.46 + e*0.3, tt.g);
+      // wet ink spreads a little past the land's edge and sits darker, then dries back to its place and its colour
+      float wet = texture2D(uFresh, tuv + (vec2(vnoise(p*1.3 + 3.0), vnoise(p*1.3 + 9.0)) - 0.5)*0.01).r;
+      float a0 = smoothstep(0.30 + e*0.3 - wet*0.16, 0.46 + e*0.3 - wet*0.1, tt.r), a1 = smoothstep(0.30 + e*0.3 - wet*0.16, 0.46 + e*0.3 - wet*0.1, tt.g);
       float l0 = smoothstep(0.2, 0.9, tt.b)*(1.0-a0), l1 = smoothstep(0.2, 0.9, tt.a)*(1.0-a1);
       col *= mix(vec3(1.0), mix(vec3(1.0), uC0, 0.6), a0*(0.75+0.25*grain));
       col *= mix(vec3(1.0), mix(vec3(1.0), uC1, 0.6), a1*(0.75+0.25*grain));
@@ -227,6 +232,9 @@ const terrainMat = new THREE.ShaderMaterial({
       col *= mix(vec3(1.0), mix(vec3(1.0), uC1, 0.22), l1);
       col = mix(col, col*uC0*1.4, a0*(1.0-a0)*1.5);
       col = mix(col, col*uC1*1.4, a1*(1.0-a1)*1.5);
+      float bloom = wet*wet*(0.55 + 0.45*vnoise(p*3.1));
+      col *= mix(vec3(1.0), mix(vec3(1.0), uC0*0.85, 0.55), a0*bloom);
+      col *= mix(vec3(1.0), mix(vec3(1.0), uC1*0.85, 0.55), a1*bloom);
       // the golden sweep line and its fading trail
       float dx = (vW.x - uSweep) * uSweepDir;
       float line = smoothstep(0.55, 0.0, abs(dx));
@@ -557,7 +565,7 @@ function newGame(mode, keepMap, opts) {
   G = {
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
-    infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1,
+    infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1, passNew: [0, 0],
     flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
     ai: [0, 1].map(() => ({ t: 0, next: 1.0 + Math.random() * 0.5, cmdT: 10 + Math.random() * 2 }))
   };
@@ -938,7 +946,8 @@ function aiThink(tm, dt) {
   let sty = st.sty;
   sty = Object.assign({}, sty, { invade: sty.invade * lv.invade, deep: sty.deep * lv.deep, charge: Math.min(0.95, sty.charge * lv.charge), guard: Math.round(sty.guard * lv.guard), cmd: lv.cmd ? sty.cmd : 99 });
   if (G.aiCalm >= 2 && tm === 1) sty = Object.assign({}, sty, { invade: 0, deep: 0, charge: 0, chargeMin: 9999, dtapMin: 9999, cmd: 99 });
-  if ((sty.adapt || lv.adapt) && G.timeLeft < 100) {
+  // a calmed rival (a lesson's quiet one) stays calm: falling behind does not turn him into an attacker
+  if ((sty.adapt || lv.adapt) && G.timeLeft < 100 && !(G.aiCalm >= 2 && tm === 1)) {
     const lead = G.score[tm] - G.score[1 - tm];
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
     else if (lead > 40 && !sty.relentless) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 }); // 기신 never sits on a lead
@@ -1282,8 +1291,9 @@ function settleColumn(tx) {
     } else if (s >= 0) { ST[c] = Math.max(0, ST[c] - (L === 2 ? 2 : 1)); if (ST[c] === 0) S[c] = -1; }
   }
   const px = tx * TC + TC / 2;
-  if (n0) { AU.settle(0, y0 / n0 / TH, panOf(px)); const yy = (y0 / n0 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[0].col, 3, 1.2, 0.8); }
-  if (n1) { AU.settle(1, y1 / n1 / TH, panOf(px)); const yy = (y1 / n1 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[1].col, 3, 1.2, 0.8); }
+  if (n0) { AU.settle(0, y0 / n0 / TH, panOf(px), n0); const yy = (y0 / n0 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[0].col, Math.min(10, 3 + (n0 >> 1)), 1.2 + n0 * 0.08, 0.8); }
+  if (n1) { AU.settle(1, y1 / n1 / TH, panOf(px), n1); const yy = (y1 / n1 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[1].col, Math.min(10, 3 + (n1 >> 1)), 1.2 + n1 * 0.08, 0.8); }
+  G.passNew[0] += n0; G.passNew[1] += n1;
 }
 // after each full sweep: plant a banner on each large territory, take down banners whose ground was lost
 function updateFlags() {
@@ -1314,15 +1324,16 @@ function updateFlags() {
   G.sides[0].flagsN = G.flags.filter((f) => f.team === 0 && !f.dying).length; G.sides[1].flagsN = G.flags.filter((f) => f.team === 1 && !f.dying).length;
 }
 function uploadTerritory() {
-  const d = terrTex.image.data, S = G ? G.settled : null;
+  const d = terrTex.image.data, fd = freshTex.image.data, S = G ? G.settled : null;
   for (let c = 0; c < TN; c++) {
     const o = c * 4;
-    if (!S) { d[o] = d[o + 1] = d[o + 2] = d[o + 3] = 0; continue; }
+    if (!S) { d[o] = d[o + 1] = d[o + 2] = d[o + 3] = 0; fd[c] = 0; continue; }
     const s = S[c], k = 150 + G.str[c] * 22 + G.fresh[c] * 40;
     d[o] = s === 0 ? Math.min(255, k) : 0; d[o + 1] = s === 1 ? Math.min(255, k) : 0;
     d[o + 2] = Math.min(255, G.infl[0][c] * 110); d[o + 3] = Math.min(255, G.infl[1][c] * 110);
+    fd[c] = Math.min(255, G.fresh[c] * 255);
   }
-  terrTex.needsUpdate = true;
+  terrTex.needsUpdate = true; freshTex.needsUpdate = true;
 }
 
 // ===================================================================== groups: a group with no way out is captured whole
@@ -1352,7 +1363,8 @@ function checkGroups() {
     let enemy = 0;
     forNear(cx, cy, r + 70, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d < r * 0.5 || d > r + 70) return; enemy |= 1 << ((((Math.atan2(o.y - cy, o.x - cx) + Math.PI) / (Math.PI / 4)) | 0) % 8); });
     let blocked = enemy;
-    for (let k = 0; k < 8; k++) { if (blocked & (1 << k)) continue; const a = -Math.PI + (k + 0.5) * Math.PI / 4, px = cx + Math.cos(a) * (r + 30), py = cy + Math.sin(a) * (r + 30); if (!walkable(px, py)) blocked |= 1 << k; }
+    // the river, the water and the board's margin (where no seal or line can go) all close a side
+    for (let k = 0; k < 8; k++) { if (blocked & (1 << k)) continue; const a = -Math.PI + (k + 0.5) * Math.PI / 4, px = cx + Math.cos(a) * (r + 30), py = cy + Math.sin(a) * (r + 30); if (!walkable(px, py) || px < 30 || py < 30 || px > W - 30 || py > H - 30) blocked |= 1 << k; }
     G.groups.push({ team: tm, x: cx, y: cy, r, n: gp.length, blocked });
     const prev = gp.reduce((m, s) => Math.max(m, s.atari), 0);
     if (bits(blocked) === 8 && bits(enemy) >= 5) {
@@ -1421,9 +1433,9 @@ function update(dt) {
   const sweepU = (G.clock / (SIXTEENTH * SWEEP)) % 1, col = Math.min(TW - 1, Math.floor(sweepU * TW));
   if (G.sweepCol < 0) G.sweepCol = col;
   let guard = 0;
-  while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sente ? TW - 1 - G.sweepCol : G.sweepCol); if (G.sweepCol === TW - 1) updateFlags(); }
+  while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sente ? TW - 1 - G.sweepCol : G.sweepCol); if (G.sweepCol === TW - 1) { updateFlags(); for (const tm of [0, 1]) if (G.passNew[tm] >= (AU.isFoe(tm) ? 90 : 60)) AU.bloom(tm, G.passNew[tm]); G.passNew = [0, 0]; } } // a bloom for a wide field taken in one pass, not for every pass
   G.sweepX = G.sente ? (1 - sweepU) * W : sweepU * W;
-  for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 1.2);
+  for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 0.5); // ink dries over two seconds behind the line
 
   for (const sd of G.sides) {
     sd.cool = Math.max(0, sd.cool - dt / (G.slow || 1)); // the hand's pause after a seal runs on real time, also in a lesson's slow motion
