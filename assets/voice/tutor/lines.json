@@ -132,22 +132,22 @@
   "zh": "没关系。手谈是输着输着才长进的。再下一盘吧。"
  },
  "pz-river-intro": {
-  "ko": "기가 얼마 없네. 강가에 선 무리를 잡아 보게.",
-  "en": "You have little ki. Take the band standing by the river.",
-  "ja": "気が少ないの。川辺に立つ一群を取ってみなされ。",
-  "zh": "气不多了。把站在河边的那一队吃掉。"
+  "ko": "동이 무리 둘이 강을 건너왔네. 기가 넉넉지 않으니 하나씩 차근차근 잡게.",
+  "en": "Two of Dongi's bands have crossed the river. Your ki is short, so take them one at a time.",
+  "ja": "トンイの二群が川を渡ってきたぞ。気は多くないゆえ、一つずつ着実に取りなされ。",
+  "zh": "童伊有两队过了河。你的气不多，一队一队地吃。"
  },
  "pz-river-hint": {
-  "ko": "강도 담장일세. 강에 기대어 반원만 그으면 되네.",
-  "en": "The river is a wall too. A half circle leaning on it is enough.",
-  "ja": "川も塀じゃ。川に寄せて半円を引くだけでよい。",
-  "zh": "河也是墙。靠着河画半个圆就够了。"
+  "ko": "강도, 판 가장자리도 담장일세. 무리마다 기대고 선 쪽을 두고 반원을 그어 가두게.",
+  "en": "The river and the board edge are walls too. Draw a half ring round each band, open toward what it leans on.",
+  "ja": "川も盤の端も塀じゃ。一群ごとに、もたれている側を残して半円を引き、閉じ込めなされ。",
+  "zh": "河和棋盘边缘也是墙。每一队都留出它靠着的那一面，画半圆把它困住。"
  },
  "pz-eye-intro": {
-  "ko": "자네 무리가 갇혔네. 곧 상대가 열린 쪽을 막으러 오네. 한 수로 살려 보게.",
-  "en": "Your band is trapped, and the rival is coming to close the open side. Save it in one move.",
-  "ja": "そなたの一群が閉じ込められた。じきに相手が開いた側をふさぎに来る。一手で生かしてみなされ。",
-  "zh": "你的一队被困住了，对方马上要来堵开口。用一手救活它。"
+  "ko": "자네 무리가 동이 땅 한가운데서 갇히게 생겼네. 시간이 다할 때까지 살려 두게.",
+  "en": "Your band is about to be shut in, deep in Dongi's land. Keep it alive until time runs out.",
+  "ja": "おぬしの一群がトンイの地の真ん中で囲まれかけておる。時間が尽きるまで生かしておきなされ。",
+  "zh": "你的一队快要被困在童伊地盘的正中了。坚持到时间结束，让它活下来。"
  },
  "pz-eye-hint": {
   "ko": "뚫고 나가려 하지 말고, 무리에 붙여 열린 쪽에 넉넉한 원을 그려 집을 짓게.",
@@ -156,16 +156,16 @@
   "zh": "别想着突围。贴着棋块，在开口那边画个大圆，做出一块地。"
  },
  "pz-ford-intro": {
-  "ko": "돌쇠는 집은 안 보고 왕만 보네. 군사가 몰려오니 두 수로 왕을 지켜 보게.",
-  "en": "Dolsoe never looks at land, only at the king. His soldiers are coming. Guard your king in two moves.",
-  "ja": "トルセは地など見ず、王ばかり見ておる。兵が押し寄せてくるぞ。二手で王を守ってみなされ。",
-  "zh": "石头不看地，只盯着王。他的兵冲过来了。用两手守住你的王。"
+  "ko": "돌쇠는 집은 안 보고 왕만 보네. 다리를 건너 몰려올 테니 시간이 다할 때까지 왕을 지키게.",
+  "en": "Dolsoe never looks at land, only at the king. He will pour over the bridge. Guard your king until time runs out.",
+  "ja": "トルセは地など見ず、王ばかり見ておる。橋を渡って押し寄せてくるぞ。時間が尽きるまで王を守りなされ。",
+  "zh": "石头不看地，只盯着王。他会过桥蜂拥而来。守住你的王，直到时间结束。"
  },
  "pz-ford-hint": {
-  "ko": "적이 어느 다리로 오는지 보게. 그 목을 막고 남은 수로 왕 곁을 지키게.",
-  "en": "Watch which crossing they take. Close that mouth, and use the other move beside your king.",
-  "ja": "敵がどの橋から来るかを見なされ。その口をふさぎ、残る一手で王のそばを守るのじゃ。",
-  "zh": "看清敌人从哪座桥过来。堵住那个口子，剩下一手守在王旁边。"
+  "ko": "적이 어느 다리로 오는지 보게. 다리 끝을 선으로 막고, 왕 곁에는 진한 낙관을 찍게.",
+  "en": "Watch which bridge they use. Wall off the bridge end with a line, and set dark seals beside the king.",
+  "ja": "敵がどの橋から来るか見なされ。橋のたもとを線でふさぎ、王のそばには濃い落款を押しなされ。",
+  "zh": "看清敌人从哪座桥来。用线封住桥头，在王身边盖下浓印。"
  },
  "pz-counter-intro": {
   "ko": "돌쇠가 군사를 다 끌고 왔네. 그러니 저쪽 왕 곁은 비었지. 한 손으로는 막고 한 손으로는 치게.",
@@ -232,5 +232,17 @@
   "en": "That is all this school can teach you. Next time, let us sit down not as teacher and pupil but as rivals.",
   "ja": "この書堂で教えられるのはここまでじゃ。次は師匠としてではなく、好敵手として向かい合おう。",
   "zh": "这书堂能教你的就到这里了。下次相见，不做师徒，做对手吧。"
+ },
+ "ms-ford-wave": {
+  "ko": "다른 다리로도 오네. 그쪽 끝도 막게.",
+  "en": "More are coming by the other bridge. Close that end too.",
+  "ja": "別の橋からも来るぞ。そちらのたもともふさぎなされ。",
+  "zh": "另一座桥也有人来了。把那边桥头也封住。"
+ },
+ "ms-ok": {
+  "ko": "잘했네. 실전에서도 그렇게 두면 되네.",
+  "en": "Well done. Play it just like that in a real game.",
+  "ja": "見事じゃ。本番でもそのように打てばよい。",
+  "zh": "做得好。实战里也这样下就行。"
  }
 }
