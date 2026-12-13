@@ -248,6 +248,9 @@
   @keyframes vBeat { 0% { opacity: calc(0.45 + 0.55 * var(--v, 0)); } 100% { opacity: calc(0.1 + 0.25 * var(--v, 0)); } }
   #goal { position: absolute; top: max(42px, calc(env(safe-area-inset-top) + 40px)); left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 3px; background: rgba(247,241,228,0.92); border: 1px solid rgba(179,53,42,0.35); color: var(--ink); white-space: nowrap; display: none; }
   #goal b { color: var(--seal); margin-right: 6px; }
+  #goal.mission.done { text-decoration: line-through; text-decoration-color: var(--seal); text-decoration-thickness: 2px; opacity: 0.75; }
+  #goal.mission.done::after { content: ' ✓'; color: var(--seal); text-decoration: none; display: inline-block; margin-left: 4px; }
+  #goal.mission.miss { opacity: 0.45; }
   #topBtns { position: absolute; top: max(6px, env(safe-area-inset-top)); left: 50%; transform: translateX(52px); display: flex; gap: 6px; pointer-events: auto; }
   .ibtn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: rgba(247,241,228,0.88); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
   .ibtn svg { width: 18px; height: 18px; stroke: var(--ink); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

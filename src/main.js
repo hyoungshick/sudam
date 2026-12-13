@@ -354,6 +354,15 @@ function enemyBlock(team, x, y) {
   let near = false; forNear(x, y, gap, (s) => { if (!near && s.team === foe && (s.x - x) ** 2 + (s.y - y) ** 2 < gap * gap) near = true; });
   return near ? t('deny.near') : '';
 }
+// the nearest spot a short step from (x, y) where team may place a seal, on the side nearer its king (null if none)
+function nearFree(team, x, y, reach) {
+  for (let r = 8; r <= reach; r += 8) {
+    let best = null, bd = 1e9; const k = G.sides[team].king;
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (!canPlace(team, px, py)) continue; const d = dist(px, py, k.x, k.y); if (d < bd) { bd = d; best = { x: px, y: py }; } }
+    if (best) return best; // the nearest ring that has room, and on it the side nearer our king
+  }
+  return null;
+}
 function placeWhy(team, x, y) {
   if (x < 40 || y < 40 || x > W - 40 || y > H - 40) return tr('deny.here');
   const t = gridT(x, y);
@@ -1443,7 +1452,7 @@ function update(dt) {
     sd.cool = Math.max(0, sd.cool - dt / (G.slow || 1)); // the hand's pause after a seal runs on real time, also in a lesson's slow motion
     if (!(G.scen && G.scen.noRegen)) sd.ki = Math.min(CFG.kiMax, sd.ki + kiRate(sd) * dt);
   }
-  if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { endScenario(r); return; } }
+  if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { if (G.scen.mission) { if (!G.scState.ms) missionEnds(r); } else { endScenario(r); return; } } }
   for (const tm of [0, 1]) if (G.ai[tm].lv && G.ai[tm].lv.reads && (tm === 1 ? G.mode === 'ai' && G.aiOn : AUTOPLAY)) readMoves(tm);
   // when the computer plays both sides, neither may always move first within a frame
   G.flip = !G.flip;
@@ -1641,7 +1650,7 @@ function update(dt) {
     if (!G.scen || G.scen.dead) G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
     G.score = scoreNow();
     AU.countEnd(); $('vign').classList.remove('beat');
-    if (G.scen) endScenario(G.scen.timeout(scenarioAPI()));
+    if (G.scen) { const A = scenarioAPI(); if (G.scen.mission && !G.scState.ms && G.scen.kept && G.scen.kept(A)) G.scState.ms = 'win'; endScenario(G.scen.timeout(A)); }
     else endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
   }
   updateHud();
@@ -1694,11 +1703,13 @@ function endScenario(result, how) {
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
   AU.countdown = false; AU.climax = false;
-  const win = result === 'win', sc = G.scen, stars = win ? 1 : 0; // a day of 익히기 is done or not; no stars
+  const win = result === 'win', sc = G.scen;
+  // a day of 익히기 is done or not (no stars): a mission day is done when the game is won or its mission was met
+  const cleared = win || !!(sc.mission && G.scState.ms === 'win'), stars = cleared ? 1 : 0;
   AU.sting(win); setTimeout(() => AU.say(win ? 'victory' : 'defeat'), 700);
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
-  const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
-  if (win) { if (FAILS[sc.id]) { delete FAILS[sc.id]; saveFails(); } } else { FAILS[sc.id] = (FAILS[sc.id] || 0) + 1; saveFails(); }
+  const idx = SCENARIOS.indexOf(sc), next = cleared && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
+  if (cleared) { if (FAILS[sc.id]) { delete FAILS[sc.id]; saveFails(); } } else { FAILS[sc.id] = (FAILS[sc.id] || 0) + 1; saveFails(); }
   if (sc.puzzle && !win) {
     // a missed puzzle: a word from 박 훈장 and straight back to the board (다시 두기 restarts it). After two misses the
     // next try opens with the hint shown; after three the step can be skipped, so nobody is stuck behind one puzzle
@@ -1710,18 +1721,24 @@ function endScenario(result, how) {
     return;
   }
   if (sc.puzzle && win) { tutorHide(true); setTimeout(() => tutorVoice('pz.ok'), 300); }
+  if (sc.mission && !win && cleared) {
+    // the game was lost on the count (or by the king) but the day's mission was met: the day is done all the same, and
+    // the screen says so, with the score table and the way on to the next day
+    fillResult({ big: '敗', small: t('ms.cleared'), reason: sn(sc, 'goal') + ' ✓', stars: null, note: tutorText('ms.ok'), table: true, next: next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : null });
+    setTimeout(() => showScreen('over'), 1200);
+    return;
+  }
   if (sc.mission && !win) {
-    // a missed mission: why it was lost (the reason its line implies, or the king), 박 훈장's word and his hint, and
-    // trying again first; as with the puzzles, the hint shows from the start after two misses and the day can be
-    // skipped after three
-    tutorHide(true); setTimeout(() => tutorVoice('pz.fail'), 500);
+    // a lost day ends like a real game: the score table, why (the king, or the count), and 박 훈장's hint; trying again
+    // comes first, and after three losses the day can be skipped
+    tutorHide(true); setTimeout(() => tutorVoice('tut.lose'), 500);
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
-    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : sn(sc, 'fail'), reason: sn(sc, 'goal'), stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint') + (nf >= 2 ? ' ' + t('pz.autoHint') : ''), next: skip });
+    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('sc.fail', { title: sn(sc, 'title') }), reason: sn(sc, 'goal') + (G.scState.ms === 'win' ? ' ✓' : ''), stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost';
     setTimeout(() => showScreen('over'), 1200);
     return;
   }
-  if (sc.mission && win) { tutorHide(true); setTimeout(() => tutorVoice('ms.ok'), 300); }
+
   if (sc.coach) {
     // the first game ends like a real game, with the score table and a last word from 박 훈장
     const line = win ? 'tut.win' : 'tut.lose'; setTimeout(() => tutorVoice(line), 1500);
@@ -1742,6 +1759,15 @@ function endScenario(result, how) {
   if (win && next) { for (let i = 0; i < 24; i++) setTimeout(() => { if (G) splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2); }, i * 30); setTimeout(() => cheerNext(SCENARIOS.indexOf(next)), 500); return; }
   fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
   setTimeout(() => showScreen('over'), 1400);
+}
+
+// a day's mission met or missed: the game itself goes on to the end. 박 훈장 says a word, the mission line is struck
+// through (or greyed), and the rival plays as himself from here (the day's after() wakes him)
+function missionEnds(r) {
+  const sc = G.scen, A = scenarioAPI(); G.scState.ms = r; G.hinted = false;
+  tutorHide(true); setTimeout(() => { if (G && G.scen === sc && !G.over) tutorSay(r === 'win' ? 'ms.ok' : 'ms.miss', { again: true }); }, 300);
+  if (r === 'win') { AU.stone(true); const K = G.sides[0].king; for (let i = 0; i < 10; i++) setTimeout(() => { if (G) splash(K.x + (Math.random() - 0.5) * 300, K.y + (Math.random() - 0.5) * 200, GOLD, 3, 3, 1); }, i * 40); }
+  if (sc.after) sc.after(A, r); else { A.calm(false); if (sc.opp) G.aiOn = true; }
 }
 
 // ===================================================================== scenario helpers
@@ -2182,7 +2208,7 @@ function updateHud() {
   if ((G.over || s > 10) && G.cdLast) { G.cdLast = 0; $('vign').classList.remove('beat'); }
   const gl = $('goal');
   // a lesson's goal and how far it has come; the first game has none (the land each side holds is at the top, and the player reckons the rest)
-  if (G.scen && G.scen.mission) { gl.style.display = 'block'; gl.classList.add('mission'); const m = sn(G.scen, 'goal'); if (gl.textContent !== m) gl.textContent = m; }
+  if (G.scen && G.scen.mission) { gl.style.display = 'block'; gl.classList.add('mission'); const ms = G.scState && G.scState.ms; gl.classList.toggle('done', ms === 'win'); gl.classList.toggle('miss', ms === 'lose'); const m = sn(G.scen, 'goal'); if (gl.textContent !== m) gl.textContent = m; }
   else if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
 }
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;

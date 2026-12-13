@@ -144,10 +144,11 @@ export const SCENARIOS = [
     check: () => null,
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   },
-  // 임무 (missions): days two to five are short real games against 동이 and 돌쇠, each opening on a situation, as in the
-  // story mode of a strategy game. The rival plays (his own style and level, with a push or two written into the day),
-  // nothing counts the player's moves, and the day is won by doing what the mission line says; it is lost only for the
-  // reason that line implies (time runs out, the band is lost, the king falls), and the result screen says which.
+  // 임무 (missions): days two to five are full three-minute games against 동이 and 돌쇠, each opening on a situation, as in
+  // the story mode of a strategy game. The mission line is the first thing to do; met or missed, the game goes on to its
+  // end (check() marks the mission met or missed as it happens, kept() says at the end whether a keep-it-to-the-end
+  // mission was met, and after() wakes the rival to play as himself), and the day is won as any game is: on the count
+  // at the end, or by the king.
   // The board waits while the player reads it and starts with the first touch; 박 훈장's hint (the 훈수 button) shows
   // marks for a sensible next step, again and again as the board changes.
   {
@@ -155,7 +156,7 @@ export const SCENARIOS = [
     scene1: '동이는 아침부터 판을 펴 놓고 기다리고 있었다.', scene2: '서두르던 동이의 무리 둘이 강을 건너와 자리를 잡았다.', tag: '잡기',
     goal: '강을 건너온 동이 무리 둘을 잡기', fail: '시간 안에 동이 무리를 다 잡지 못했습니다.',
     tip: '강도 담장입니다. 강을 등진 무리는 반원 하나로 갇힙니다. 기가 모자라면 찰 때까지 기다리세요.',
-    time: 90, map: 'lesson', ki: [36, 40],
+    time: 180, dead: true, map: 'lesson', ki: [36, 40],
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.toward = S.dir > 0 ? 0 : Math.PI;
       // two bands of 동이's stand with their backs to the river on our bank, one high and one low, away from the
@@ -195,14 +196,14 @@ export const SCENARIOS = [
       return null;
     },
     check: (A) => A.tagged('b') + A.tagged('b2') === 0 ? 'win' : null,
-    timeout: () => 'lose'
+    timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   },
   {
     id: 'pz-eye', pz: 'eye', mission: true, opp: 'dongi', day: '셋째 날', title: '갇힌 무리',
     scene1: '강가에서 한 무리를 잃은 동이는 밤새 궁리를 한 모양이었다.', scene2: '이번에는 동이가 먼저 그물을 쳐 왔다.', tag: '살리기',
     goal: '갇힌 무리를 끝까지 살려 두기', fail: '갇힌 무리를 지키지 못했습니다.',
     tip: '열린 쪽으로 무리를 골라 빼내거나, 무리에 붙여 넉넉한 원을 그어 빈 집을 만드세요.',
-    time: 90, map: 'lesson', ki: [50, 40],
+    time: 180, dead: true, map: 'lesson', ki: [50, 40],
     setup(A) {
       const S = A.state, c = A.openGround(0.64, 0.5, 170, 1); S.c = c;
       const K = A.G.sides[0].king; S.home = Math.atan2(K.y - c.y, K.x - c.x);
@@ -238,14 +239,15 @@ export const SCENARIOS = [
       return S.path ? { kind: 'path', pts: S.path } : null;
     },
     check: (A) => A.tagged('core') < 10 ? 'lose' : null,
-    timeout: (A) => A.tagged('core') >= 10 ? 'win' : 'lose'
+    kept: (A) => A.tagged('core') >= 10, // the mission is met at the end of the game
+    timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   },
   {
     id: 'pz-ford', pz: 'ford', mission: true, opp: 'dolsoe', day: '넷째 날', title: '다리목',
     scene1: '나뭇짐을 지고 지나가던 돌쇠가 마루 끝에 걸터앉았다.', scene2: '구경만 하겠다던 그가 어느새 동이 자리에 앉아 있었다.', sceneSay: 'hello', tag: '수비',
     goal: '왕 기력을 절반 넘게 지키기', fail: '왕 기력이 절반 아래로 떨어졌습니다.',
     tip: '적이 어느 다리로 오는지 보고 다리 끝을 선으로 막으세요. 왕 곁에는 진한 낙관을 찍으세요.',
-    time: 90, map: 'lesson', ki: [50, 60],
+    time: 180, dead: true, map: 'lesson', ki: [50, 60],
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1;
       // his army stands across from the lower bridge and comes over at once; a second wave follows by the other bridge
@@ -273,7 +275,9 @@ export const SCENARIOS = [
       return { kind: 'press', at: S.p };
     },
     check: (A) => A.G.sides[0].king.hp < 50 ? 'lose' : null,
-    timeout: (A) => A.G.sides[0].king.hp >= 50 ? 'win' : 'lose'
+    kept: (A) => A.G.sides[0].king.hp >= 50,
+    after: () => {}, // 돌쇠 has been playing all along
+    timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   },
   // the last day: 돌쇠 throws everything at our king, so his own is thinly kept. The day ends as a real game does: his
   // king falls (a win) or ours does; time running out is a loss
@@ -282,7 +286,7 @@ export const SCENARIOS = [
     scene1: '어제 왕을 못 잡은 돌쇠는 나무하러 갈 생각도 잊고 다시 왔다.', scene2: '이번에는 가진 군사를 모두 몰아 왕에게 달려든다.', tag: '반격',
     goal: '내 왕을 지키며 돌쇠 왕을 무너뜨리기', fail: '시간 안에 돌쇠 왕을 무너뜨리지 못했습니다.',
     tip: '쉬는 무리를 골라 왕 앞을 막고, 강 건너 무리를 골라 돌쇠 왕을 누르세요.',
-    time: 90, map: 'lesson', ki: [30, 30],
+    time: 180, dead: true, map: 'lesson', ki: [30, 30],
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
       const P = A.params || {}, n1 = P.n1 || 24, d1 = P.d1 || 270, g0 = P.g0 || 6, g1 = P.g1 || 8, home = P.home || 40, far = P.far || 46, hd = P.hd || 235, hx = P.hx || 40, fd = P.fd || 440; S.to = P.to || 30;
@@ -310,7 +314,9 @@ export const SCENARIOS = [
       if (going >= 8 || foes >= 6 || hn < 10) return null;
       return { kind: 'move', at: { x: hx / hn, y: hy / hn }, to: A.spot((E.x - S.dir * 330) / A.W, E.y / A.H) };
     },
-    check: () => null, // the king that falls decides the day
-    timeout: () => 'lose'
+    // his king falling ends the game (a win); seventy-five seconds in, 돌쇠 comes back to his own camp and plays
+    check: (A) => A.t >= 75 ? 'lose' : null,
+    after: (A) => { A.G.aiOn = true; },
+    timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   }
 ];

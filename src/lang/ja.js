@@ -165,6 +165,7 @@ export default {
     'sc.pz-eye.fail': "囲まれた一群を守れませんでした。",
     'sc.pz-ford.fail': "王の気力が半分を割りました。",
     'sc.pz-counter.fail': "時間内にトルセの王を倒せませんでした。",
+    'ms.cleared': "対局には負けましたが、今日の務めは果たしました。",
     'ms.kingFell': "自分の王が倒れました。",
     'sc.first-seal.title': "初めての落款",
     'sc.first-seal.tag': "基本",

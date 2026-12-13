@@ -244,5 +244,11 @@
   "en": "Well done. Play it just like that in a real game.",
   "ja": "見事じゃ。本番でもそのように打てばよい。",
   "zh": "做得好。实战里也这样下就行。"
+ },
+ "ms-miss": {
+  "ko": "이번 임무는 놓쳤네. 그래도 판은 아직 남았으니 끝까지 두게.",
+  "en": "You missed this one. The game isn't over, though. Play it to the end.",
+  "ja": "この務めは逃したのう。じゃが盤はまだ続いておる。最後まで打ちなされ。",
+  "zh": "这次的任务没做成。不过棋局还没完，下到最后吧。"
  }
 }
