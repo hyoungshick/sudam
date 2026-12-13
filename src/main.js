@@ -586,12 +586,13 @@ function newGame(mode, keepMap, opts) {
   });
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
-  G.aiOn = mode === 'ai' && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle)));
-  G.frozen = !!(sc && sc.puzzle); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && sc.puzzle)); G.hinted = false;
+  // noAI: a mission whose rival has sent everything out and has nobody thinking at home
+  G.aiOn = mode === 'ai' && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission)));
+  G.frozen = !!(sc && (sc.puzzle || sc.mission)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
   G.scen = sc; G.scState = {};
-  if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
-    if (sc.puzzle && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
-    $('studyNote').textContent = t(sc.puzzle ? 'study.pz' : 'study.ls'); }
+  if (sc) { G.timeLeft = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); if (sc.puzzle || sc.mission) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
+    if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
+    $('studyNote').textContent = t(sc.puzzle || sc.mission ? 'study.pz' : 'study.ls'); }
   if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc) setTimeout(() => oppSays('hello'), 900); }
   if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
   if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
@@ -1695,6 +1696,18 @@ function endScenario(result, how) {
     return;
   }
   if (sc.puzzle && win) { tutorHide(true); setTimeout(() => tutorVoice('pz.ok'), 300); }
+  if (sc.mission && !win) {
+    // a missed mission: why it was lost (the reason its line implies, or the king), 박 훈장's word and his hint, and
+    // trying again first; as with the puzzles, the hint shows from the start after two misses and the day can be
+    // skipped after three
+    tutorHide(true); setTimeout(() => tutorVoice('pz.fail'), 500);
+    const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
+    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : sn(sc, 'fail'), reason: sn(sc, 'goal'), stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint') + (nf >= 2 ? ' ' + t('pz.autoHint') : ''), next: skip });
+    $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost';
+    setTimeout(() => showScreen('over'), 1200);
+    return;
+  }
+  if (sc.mission && win) { tutorHide(true); setTimeout(() => tutorVoice('ms.ok'), 300); }
   if (sc.coach) {
     // the first game ends like a real game, with the score table and a last word from 박 훈장
     const line = win ? 'tut.win' : 'tut.lose'; setTimeout(() => tutorVoice(line), 1500);
@@ -1915,7 +1928,7 @@ function drawGuide(now) {
   if (gcv.width !== Math.round(innerWidth * dpr) || gcv.height !== Math.round(innerHeight * dpr)) { gcv.width = Math.round(innerWidth * dpr); gcv.height = Math.round(innerHeight * dpr); }
   gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, innerWidth, innerHeight);
   drawDeny(now); drawZones(now); drawLinePreview(); drawCues(now);
-  const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() && (!sc.puzzle || G.hinted) ? sc.guide(scenarioAPI()) : null;
+  const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() && (!(sc.puzzle || sc.mission) || G.hinted) ? sc.guide(scenarioAPI()) : null;
   const txt = g && g.text ? sn(sc, g.text) : '';
   if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
   // 박 훈장's bubble moves up out of the way when the mark is low on the screen
@@ -1928,7 +1941,7 @@ function drawGuide(now) {
     gx.setLineDash([7, 7]); gx.lineDashOffset = -t * 30; gx.lineCap = 'round';
     gx.beginPath(); P.forEach(([x, y], i) => i ? gx.lineTo(x, y) : gx.moveTo(x, y)); gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3.5; gx.stroke(); gx.setLineDash([]);
     // the word goes over the whole stroke (not on it), or under it when the stroke is near the top
-    if ((sc.coach || sc.puzzle) && !(LEARN.path >= LEARNED)) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
+    if ((sc.coach || sc.puzzle || sc.mission) && !(LEARN.path >= LEARNED)) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
     ring(P[0][0], P[0][1], 14 + 4 * Math.sin(t * 4), 0.7, 2.5);
     // a finger dot travelling the path
     let L = 0; const seg = []; for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); L += l; }
@@ -1940,7 +1953,7 @@ function drawGuide(now) {
   if (g.kind === 'press' || g.kind === 'flick') {
     if (g.area) { const [ax] = scr(g.at.x + g.area, g.at.y), R = Math.abs(ax - x); gx.setLineDash([5, 6]); gx.lineDashOffset = -t * 12; ring(x, y, R, 0.55, 2); gx.setLineDash([]); gx.beginPath(); gx.arc(x, y, R, 0, Math.PI * 2); gx.fillStyle = red + '0.07)'; gx.fill(); }
     const ph = (t * 0.8) % 1; ring(x, y, 12 + ph * 34, 0.75 * (1 - ph), 3); ring(x, y, 16, 0.9, 3);
-    if ((sc.coach || sc.puzzle) && !(LEARN[g.kind] >= LEARNED)) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : 'gd.press');
+    if ((sc.coach || sc.puzzle || sc.mission) && !(LEARN[g.kind] >= LEARNED)) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : 'gd.press');
     gx.beginPath(); gx.arc(x, y, 7, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill();
     if (g.kind === 'flick' && isPC()) {
       gx.save(); gx.translate(x + 24, y - 40); gx.scale(1.6, 1.6); gx.lineWidth = 1.2; gx.strokeStyle = ink + '0.9)'; gx.fillStyle = 'rgba(247,241,228,0.95)';
@@ -1956,8 +1969,8 @@ function drawGuide(now) {
     for (const o of [0, 0.18]) { const q = k - o; if (q > 0 && q < 0.35) ring(x, y, 16 + q * 80, 0.8 * (1 - q / 0.35), 3); }
     // a move to somewhere else: where to drag the second tap
     if (g.kind === 'move' && g.to) { const [tx, ty] = scr(g.to.x, g.to.y), d = Math.hypot(tx - x, ty - y) || 1, ux = (tx - x) / d, uy = (ty - y) / d; gx.save(); gx.setLineDash([6, 7]); gx.lineDashOffset = -now / 40; gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3; gx.beginPath(); gx.moveTo(x + ux * 22, y + uy * 22); gx.lineTo(tx, ty); gx.stroke(); gx.setLineDash([]); gx.fillStyle = red + '0.9)'; gx.beginPath(); gx.moveTo(tx + ux * 12, ty + uy * 12); gx.lineTo(tx - uy * 8, ty + ux * 8); gx.lineTo(tx + uy * 8, ty - ux * 8); gx.closePath(); gx.fill(); gx.restore(); }
-    if (g.kind === 'move') { if ((sc.coach || sc.puzzle) && !(LEARN.move >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.move.pc' : 'gd.move'); }
-    else if ((sc.coach || sc.puzzle) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
+    if (g.kind === 'move') { if ((sc.coach || sc.puzzle || sc.mission) && !(LEARN.move >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.move.pc' : 'gd.move'); }
+    else if ((sc.coach || sc.puzzle || sc.mission) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
   }
 }
 function drawFrame(dt) {
@@ -2155,7 +2168,8 @@ function updateHud() {
   if ((G.over || s > 10) && G.cdLast) { G.cdLast = 0; $('vign').classList.remove('beat'); }
   const gl = $('goal');
   // a lesson's goal and how far it has come; the first game has none (the land each side holds is at the top, and the player reckons the rest)
-  if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
+  if (G.scen && G.scen.mission) { gl.style.display = 'block'; gl.classList.add('mission'); const m = sn(G.scen, 'goal'); if (gl.textContent !== m) gl.textContent = m; }
+  else if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
 }
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -2550,7 +2564,7 @@ function showGraduation(then) {
     lines: [{ text: t('grad.1') }, { who: 'hunjang', text: tutorText('grad.1'), voice: ['tutor', `grad-1-${getLang()}.mp3`] }, { text: t('grad.2') }] }, then);
 }
 function startScenario(i) {
-  if (i === 0 && !loadJSON('sudam.prologue')) { AU.init(); showPrologue(() => startScenario(0)); return; }
+  if (i === 0 && !SEEN['first-game'] && !Q.has('noscene')) { AU.init(); if (G) clearGame(); showPrologue(() => { SEEN['first-game'] = 1; saveJSON('sudam.scenes', SEEN); startScenario(0); }); return; }
   { const sc0 = SCENARIOS[i]; if (sc0.scene1 && !SEEN[sc0.id] && !Q.has('noscene')) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i); }); return; } }
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
@@ -2661,7 +2675,7 @@ window.addEventListener('keydown', (e) => {
 
 // in game
 // a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move
-$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !G.scen.puzzle) return; AU.stone(false); G.hinted = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
+$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
 $('btnPause').onclick = () => { if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); go('pause'); } };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
 $('pResume').onclick = () => showScreen(null);
@@ -2735,7 +2749,7 @@ const movable = (s) => s.team === 0 && s.mode !== 'wall' && !s.line && s.mode !=
 function pressAt(id, x, y, pale, sx, sy) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = performance.now(); if (G) lastActAt = G.time;
-  if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && G.scen.puzzle) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
+  if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
   press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
   const K = G.sides[1].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50;
   // the second of two taps

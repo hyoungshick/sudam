@@ -144,129 +144,169 @@ export const SCENARIOS = [
     check: () => null,
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   },
-  // 묘수풀이: four small battle problems. The board waits while the player studies it and starts with the first touch;
-  // ki is fixed and moves (seals and lines) are counted, so the obvious play falls short and the key move has to be found.
-  // 박 훈장 sets each one and gives a hint on request. A day is either done or not: there are no stars in 익히기, so
-  // asking for the hint costs nothing (stars measure play in 혼자서).
+  // 임무 (missions): days two to five are short real games against 동이 and 돌쇠, each opening on a situation, as in the
+  // story mode of a strategy game. The rival plays (his own style and level, with a push or two written into the day),
+  // nothing counts the player's moves, and the day is won by doing what the mission line says; it is lost only for the
+  // reason that line implies (time runs out, the band is lost, the king falls), and the result screen says which.
+  // The board waits while the player reads it and starts with the first touch; 박 훈장's hint (the 훈수 button) shows
+  // marks for a sensible next step, again and again as the board changes.
   {
-    id: 'pz-river', pz: 'river', puzzle: true, opp: 'dongi', day: '둘째 날', title: '강가로 몰기',
-    scene1: '동이는 아침부터 판을 펴 놓고 기다리고 있었다.', scene2: '서두르던 동이의 무리 하나가 강가까지 밀려났다.', tag: '잡기', goal: '기 24로 강가의 무리 잡기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [24, 0], seed: 2002,
+    id: 'pz-river', pz: 'river', mission: true, opp: 'dongi', day: '둘째 날', title: '강가의 무리',
+    scene1: '동이는 아침부터 판을 펴 놓고 기다리고 있었다.', scene2: '서두르던 동이의 무리 둘이 강을 건너와 자리를 잡았다.', tag: '잡기',
+    goal: '강을 건너온 동이 무리 둘을 잡기', fail: '시간 안에 동이 무리를 다 잡지 못했습니다.',
+    tip: '강과 판 가장자리도 담장입니다. 두 무리 모두 반원으로 둘러싸면 갇힙니다.',
+    time: 90, map: 'lesson', ki: [36, 40],
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1; S.toward = S.dir > 0 ? 0 : Math.PI;
-      // a band standing with its back to the river on our bank, away from the bridges and the ford
+      // one band of 동이's stands with its back to the river on our bank, away from the bridges and the ford
       let c = null, best = 1e9; const avoid = A.crossings();
       for (let y = 120; y < A.H - 120; y += 12) {
         const x = A.riverX(y) - S.dir * (A.riverHalf + 26); if (!A.can({ x, y })) continue; if (avoid.some((b) => Math.abs(b - y) < 110)) continue;
-        const d = Math.abs(y - A.H * 0.4); if (d < best) { best = d; c = { x, y }; }
+        const d = Math.abs(y - A.H * 0.62); if (d < best) { best = d; c = { x, y }; }
       }
       S.c = c || A.near(A.riverX(K.y) - S.dir * 60, K.y);
-      A.group(1, S.c.x, S.c.y, 10, 'wall', 'b'); A.soften('b', 0.3);
-      // our soldiers have driven it there and stand back on the land side, too far off to close the net themselves
-      A.ring(0, S.c.x, S.c.y, 150, S.toward + 0.55 * Math.PI, S.toward + 1.45 * Math.PI, 9, 'wall');
+      A.group(1, S.c.x, S.c.y, 12, 'wall', 'b'); A.soften('b', 0.3);
+      // the other against the edge of the board between our king and the river, on the far side from the first
+      const y2 = 62, c2 = A.near((K.x + A.riverX(y2)) / 2, y2); // the top edge: the bottom of the screen is where 박 훈장 speaks
+      A.group(1, c2.x, c2.y, 9, 'wall', 'b2'); A.soften('b2', 0.3); S.c2 = c2;
+      // a little land of our own at home; 동이 plays, a little slowly, and may try to bring his bands back
+      const h = A.near(K.x + S.dir * 90, K.y); A.group(0, h.x, h.y, 10, 'hold'); A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 6, 'guard'); A.settle();
+      A.calm(true); // 동이 builds at home; the day is about taking his two bands
     },
-    tick(A) { pzTick(A); },
+    tick() {},
     guide(A) {
       const S = A.state, trim = (p) => { while (p.length && !A.lineOK(p[0][0], p[0][1])) p.shift(); while (p.length && !A.lineOK(p[p.length - 1][0], p[p.length - 1][1])) p.pop(); return p; };
-      if (!A.drawable(S.path)) { S.path = null; for (const r of [76, 82, 88, 70]) { const p = trim(A.arc(S.c.x, S.c.y, r, S.toward + 0.28 * Math.PI, S.toward + 1.72 * Math.PI, 16)); if (p.length >= 8 && A.drawable(p)) { S.path = p; break; } } }
-      return S.path ? { kind: 'path', pts: S.path } : null;
+      // the band by the river first (a half ring does it), then the one in the open (a whole ring)
+      for (const tag of ['b', 'b2']) {
+        let x = 0, y = 0, n = 0; for (const o of A.G.soldiers) if (o.tag === tag) { x += o.x; y += o.y; n++; } if (!n) continue;
+        const cx = x / n, cy = y / n, key = tag + Math.round(cx / 30) + ',' + Math.round(cy / 30);
+        if (S.key !== key || !A.drawable(S.path)) {
+          S.key = key; S.path = null;
+          // the half ring opens toward whatever wall the band leans on: the river, or the edge of the board
+          const wall = Math.abs(A.riverX(cy) - cx) < A.riverHalf + 70 ? S.toward : cy < A.H / 2 ? -0.5 * Math.PI : 0.5 * Math.PI;
+          for (const r of [70, 78, 86, 94, 102]) { const p = trim(A.arc(cx, cy, r, wall + 0.28 * Math.PI, wall + 1.72 * Math.PI, 16)); if (p.length >= 8 && A.drawable(p)) { S.path = p; break; } }
+        }
+        return S.path ? { kind: 'path', pts: S.path } : null;
+      }
+      return null;
     },
-    progress: (A) => t('scp.moves', { n: 1 - A.moves() }),
-    check: (A) => A.tagged('b') === 0 ? 'win' : pzStall(A),
+    check: (A) => A.tagged('b') + A.tagged('b2') === 0 ? 'win' : null,
     timeout: () => 'lose'
   },
   {
-    id: 'pz-eye', pz: 'eye', puzzle: true, opp: 'dongi', day: '셋째 날', title: '급소',
-    scene1: '강가에서 한 무리를 잃은 동이는 밤새 궁리를 한 모양이었다.', scene2: '이번에는 동이가 먼저 그물을 쳐 왔다.', tag: '살리기', goal: '갇힌 무리 살리기', moves: 1, time: 30, map: 'lesson', homeR: 9999, noRegen: true, ki: [48, 0], seed: 2003,
+    id: 'pz-eye', pz: 'eye', mission: true, opp: 'dongi', day: '셋째 날', title: '갇힌 무리',
+    scene1: '강가에서 한 무리를 잃은 동이는 밤새 궁리를 한 모양이었다.', scene2: '이번에는 동이가 먼저 그물을 쳐 왔다.', tag: '살리기',
+    goal: '갇힌 무리를 끝까지 살려 두기', fail: '갇힌 무리를 지키지 못했습니다.',
+    tip: '열린 쪽으로 무리를 골라 빼내거나, 무리에 붙여 넉넉한 원을 그어 빈 집을 만드세요.',
+    time: 90, map: 'lesson', ki: [50, 40],
     setup(A) {
       const S = A.state, c = A.openGround(0.64, 0.5, 170, 1); S.c = c;
-      // a solid band with no land of its own: without an eye it is taken once the net closes. The eye follows the
-      // real rule (six empty cells of its own land), so the circle to draw is a real one, about a hundred across
-      A.group(0, c.x, c.y, 18, 'wall', 'core');
-      A.ring(1, c.x, c.y, 100, -0.08 * Math.PI, 1.08 * Math.PI, 24);
+      const K = A.G.sides[0].king; S.home = Math.atan2(K.y - c.y, K.x - c.x);
+      // a band of ours deep in 동이's half, his soldiers round three sides of it; the side toward home is still open
+      A.group(0, c.x, c.y, 18, 'hold', 'core');
+      A.ring(1, c.x, c.y, 100, S.home + 0.42 * Math.PI, S.home + 1.58 * Math.PI, 24);
       const cands = [];
-      for (let a = 1.44; a <= 1.56; a += 0.03) for (const d of [86, 90]) for (const r of [52, 55]) cands.push(A.arc(c.x + Math.cos(a * Math.PI) * d, c.y + Math.sin(a * Math.PI) * d, r, 0, Math.PI * 2, 22));
-      S.cands = cands;
+      for (let a = -0.06; a <= 0.06; a += 0.03) for (const d of [86, 90]) for (const r of [52, 55]) cands.push(A.arc(c.x + Math.cos(S.home + a * Math.PI) * d, c.y + Math.sin(S.home + a * Math.PI) * d, r, 0, Math.PI * 2, 22));
+      S.cands = cands; S.mark = 0;
+      A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 6, 'guard');
+      A.calm(true); // 동이's hand is the net, closed twenty seconds in; otherwise he builds at home
     },
     tick(A) {
-      pzTick(A); const S = A.state;
+      const S = A.state;
       // a closed circle drawn against the band: its inside becomes the band's own land at once
-      // (in a real game the golden line does this a moment later; the puzzle would otherwise hang on its timing)
-      if (A.moves() > 0) { const b = A.lastLine(); if (b && b.anchors.length > 5) { const P = b.anchors; const f = P[0], l = P[P.length - 1]; let x = 0, y = 0; for (const q of P) { x += q[0]; y += q[1]; } x /= P.length; y /= P.length; let r = 0; for (const q of P) r += Math.hypot(q[0] - x, q[1] - y); r /= P.length; if (Math.hypot(f[0] - l[0], f[1] - l[1]) < r * 1.1 && r < 75) { A.settleIn(x, y, r * 1.05); S.eyeAt = { x, y }; } } }
-      // 동이 closes the open side as tight as he can, right against the band or outside whatever the player has put
-      // there: five seconds after the player's move, or twelve seconds in if none has come. Once the move is made
-      // nothing is left to do, so the board runs fast to the verdict
-      if (A.moves() > 0 && A.G.holds.size === 0) A.fast(2);
-      if (!S.closed && (A.t >= 12 || (A.moves() > 0 && S.mt !== undefined && A.t - S.mt >= 5))) {
-        S.closed = true; S.closedAt = A.t; const mine = A.G.soldiers.filter((o) => o.team === 0);
-        const R = [102, 135, 165].find((R) => !mine.some((o) => { const d = Math.hypot(o.x - S.c.x, o.y - S.c.y), an = (Math.atan2(o.y - S.c.y, o.x - S.c.x) + 2 * Math.PI) % (2 * Math.PI); return Math.abs(d - R) < 34 && an > 1.0 * Math.PI && an < 2 * Math.PI; })) || 190;
-        A.ring(1, S.c.x, S.c.y, R, 1.08 * Math.PI, 1.92 * Math.PI, Math.round(R * 0.84 * Math.PI / 14));
+      // (in a real game the golden line does this a moment later; here the closing net would beat it to it)
+      const b = A.lastLine(); if (b && b !== S.lastB && b.anchors.length > 5) { S.lastB = b; const P = b.anchors; const f = P[0], l = P[P.length - 1]; let x = 0, y = 0; for (const q of P) { x += q[0]; y += q[1]; } x /= P.length; y /= P.length; let r = 0; for (const q of P) r += Math.hypot(q[0] - x, q[1] - y); r /= P.length; if (Math.hypot(f[0] - l[0], f[1] - l[1]) < r * 0.9) A.settleIn(x, y, r - 8); }
+      // 동이 closes the open side twenty seconds in, outside whatever the player has put there; the band that is still
+      // inside then has to live, and one that has walked out is safe
+      if (!S.closed && A.t >= 20) {
+        S.closed = true; const mine = A.G.soldiers.filter((o) => o.team === 0);
+        const R = [102, 135, 165].find((R) => !mine.some((o) => { const d = Math.hypot(o.x - S.c.x, o.y - S.c.y); let an = Math.atan2(o.y - S.c.y, o.x - S.c.x) - S.home; an = Math.atan2(Math.sin(an), Math.cos(an)); return Math.abs(d - R) < 34 && Math.abs(an) < 0.5 * Math.PI; })) || 190;
+        A.ring(1, S.c.x, S.c.y, R, S.home - 0.42 * Math.PI, S.home + 0.42 * Math.PI, Math.round(R * 0.84 * Math.PI / 14));
       }
     },
-    guide(A) { const S = A.state; if (!A.drawable(S.path) && A.t - (S.pt || -9) > 0.5) { S.pt = A.t; S.path = A.bestWall(S.cands, 1); } return S.path ? { kind: 'path', pts: S.path } : null; },
-    progress: (A) => t('scp.alive', { n: A.tagged('core'), b: 10 }),
-    check: (A) => A.tagged('core') < 10 ? 'lose' : A.state.closed && A.t - A.state.closedAt >= 6 ? 'win' : null,
+    guide(A) {
+      const S = A.state;
+      // before the net closes the band can simply walk out toward home; after, a circle for an eye
+      if (!S.closed && !A.stats.cmd) { let x = 0, y = 0, n = 0; for (const o of A.G.soldiers) if (o.tag === 'core') { x += o.x; y += o.y; n++; } if (!n || A.G.cmds[0]) return null; const K = A.G.sides[0].king; return { kind: 'move', at: { x: x / n, y: y / n }, to: A.spot((K.x + (x / n - K.x) * 0.45) / A.W, (K.y + (y / n - K.y) * 0.45) / A.H) }; }
+      if (A.t - (S.pt || -9) > 0.5 && !A.drawable(S.path)) { S.pt = A.t; S.path = A.bestWall(S.cands, 1); }
+      let x = 0, y = 0, n = 0; for (const o of A.G.soldiers) if (o.tag === 'core') { x += o.x; y += o.y; n++; }
+      if (!n || Math.hypot(x / n - S.c.x, y / n - S.c.y) > 120 || A.landIn(S.c.x, S.c.y, 160, 0) >= 6) return null;
+      return S.path ? { kind: 'path', pts: S.path } : null;
+    },
+    check: (A) => A.tagged('core') < 10 ? 'lose' : null,
     timeout: (A) => A.tagged('core') >= 10 ? 'win' : 'lose'
   },
   {
-    id: 'pz-ford', pz: 'ford', puzzle: true, opp: 'dolsoe', day: '넷째 날', title: '다리목',
-    scene1: '나뭇짐을 지고 지나가던 돌쇠가 마루 끝에 걸터앉았다.', scene2: '구경만 하겠다던 그가 어느새 동이 자리에 앉아 있었다.', sceneSay: 'hello', tag: '수비', goal: '40초 동안 왕 기력 50 지키기', moves: 2, time: 40, map: 'lesson', homeR: 9999, noRegen: true, ki: [56, 0], seed: 2004,
+    id: 'pz-ford', pz: 'ford', mission: true, opp: 'dolsoe', day: '넷째 날', title: '다리목',
+    scene1: '나뭇짐을 지고 지나가던 돌쇠가 마루 끝에 걸터앉았다.', scene2: '구경만 하겠다던 그가 어느새 동이 자리에 앉아 있었다.', sceneSay: 'hello', tag: '수비',
+    goal: '왕 기력을 절반 넘게 지키기', fail: '왕 기력이 절반 아래로 떨어졌습니다.',
+    tip: '적이 어느 다리로 오는지 보고 다리 끝을 선으로 막으세요. 왕 곁에는 진한 낙관을 찍으세요.',
+    time: 90, map: 'lesson', ki: [50, 60],
     setup(A) {
       const S = A.state, K = A.G.sides[0].king; S.dir = A.riverX(K.y) > K.x ? 1 : -1;
-      // the army stands across from the lower bridge: it will cross there, not at the ford straight ahead of the king
-      // (the upper bridge lies under the top of the screen, where the goal and the clock are)
-      const by = A.crossings().slice().sort((a, b) => b - a)[0]; S.by = by;
-      const g = A.spot((A.riverX(by) + S.dir * 160) / A.W, (by - 30) / A.H); A.group(1, g.x, g.y, 26, 'charge');
+      // his army stands across from the lower bridge and comes over at once; a second wave follows by the other bridge
+      const cr = A.crossings().slice().sort((a, b) => b - a); S.by = cr[0]; S.by2 = cr[cr.length - 1];
+      const g = A.spot((A.riverX(S.by) + S.dir * 160) / A.W, (S.by - 30) / A.H); A.group(1, g.x, g.y, 26, 'charge');
       A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, 6, 'guard');
     },
-    tick(A) { pzTick(A); if (A.moves() >= 2 && A.G.holds.size === 0) A.fast(2); }, // both moves made: the rest is watched at double speed
+    tick(A) {
+      const S = A.state;
+      if (!S.wave && A.t >= 40) { S.wave = 1; const g = A.spot((A.riverX(S.by2) + S.dir * 170) / A.W, (S.by2 + 30) / A.H); A.group(1, g.x, g.y, 20, 'charge'); A.say('ms.ford.wave', { again: true }); }
+    },
     guide(A) {
-      const S = A.state, K = A.G.sides[0].king;
-      if (A.moves() === 0) {
-        const trim = (p) => { while (p.length && !A.lineOK(p[0][0], p[0][1])) p.shift(); while (p.length && !A.lineOK(p[p.length - 1][0], p[p.length - 1][1])) p.pop(); return p; };
-        if (!A.drawable(S.path)) { S.path = null; for (const off of [14, 24]) for (const r of [84, 92, 76, 66]) { const y = S.by, a0 = S.dir > 0 ? 0.5 * Math.PI : -0.5 * Math.PI; const p = trim(A.arc(A.riverX(y) - S.dir * (A.riverHalf + off), y, r, a0, a0 + Math.PI, 12)); if (p.length >= 7 && A.drawable(p)) { S.path = p; break; } if (S.path) break; } }
-        return S.path ? { kind: 'path', pts: S.path } : null;
+      const S = A.state, K = A.G.sides[0].king, G = A.G;
+      // a half ring at the end of the bridge the enemy is using, then dark seals between the king and the nearest enemies
+      const trim = (p) => { while (p.length && !A.lineOK(p[0][0], p[0][1])) p.shift(); while (p.length && !A.lineOK(p[p.length - 1][0], p[p.length - 1][1])) p.pop(); return p; };
+      const y = S.wave ? S.by2 : S.by;
+      if (!S.walled || S.walled !== y) {
+        if (!A.drawable(S.path)) { S.path = null; for (const off of [14, 24]) for (const r of [84, 92, 76, 66]) { const a0 = S.dir > 0 ? 0.5 * Math.PI : -0.5 * Math.PI; const p = trim(A.arc(A.riverX(y) - S.dir * (A.riverHalf + off), y, r, a0, a0 + Math.PI, 12)); if (p.length >= 7 && A.drawable(p)) { S.path = p; break; } } }
+        if (S.path && A.stats.line > (S.lines || 0)) { S.lines = A.stats.line; S.walled = y; S.path = null; }
+        else if (S.path) return { kind: 'path', pts: S.path };
       }
-      if (!S.p || !A.can(S.p)) S.p = A.near(K.x + S.dir * 60, K.y + 50);
+      let x = 0, yy = 0, n = 0; for (const o of G.soldiers) if (o.team === 1 && Math.hypot(o.x - K.x, o.y - K.y) < 300) { x += o.x; yy += o.y; n++; }
+      if (!n) return null; const d = Math.hypot(x / n - K.x, yy / n - K.y) || 1;
+      if (!S.p || !A.can(S.p) || A.t - (S.pt || 0) > 3) { S.pt = A.t; S.p = A.near(K.x + (x / n - K.x) / d * 60, K.y + (yy / n - K.y) / d * 60); }
       return { kind: 'press', at: S.p };
     },
-    progress: (A) => t('scp.hp', { n: Math.ceil(A.G.sides[0].king.hp) }),
     check: (A) => A.G.sides[0].king.hp < 50 ? 'lose' : null,
     timeout: (A) => A.G.sides[0].king.hp >= 50 ? 'win' : 'lose'
   },
-  // the last day: 돌쇠 throws everything at our king, so his own is thinly kept. Neither hand wins alone: the charge alone
-  // is too slow to beat his army to it, and the shield alone only holds. No ki: the two commands of two taps are all there is.
+  // the last day: 돌쇠 throws everything at our king, so his own is thinly kept. The day ends as a real game does: his
+  // king falls (a win) or ours does; time running out is a loss
   {
-    id: 'pz-counter', pz: 'counter', puzzle: true, opp: 'dolsoe', day: '닷새째', title: '역습',
-    scene1: '어제 왕을 못 잡은 돌쇠는 나무하러 갈 생각도 잊고 다시 왔다.', scene2: '이번에는 가진 군사를 모두 몰아 왕에게 달려든다.', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
+    id: 'pz-counter', pz: 'counter', mission: true, noAI: true, opp: 'dolsoe', day: '닷새째', title: '역습',
+    scene1: '어제 왕을 못 잡은 돌쇠는 나무하러 갈 생각도 잊고 다시 왔다.', scene2: '이번에는 가진 군사를 모두 몰아 왕에게 달려든다.', tag: '반격',
+    goal: '내 왕을 지키며 돌쇠 왕을 무너뜨리기', fail: '시간 안에 돌쇠 왕을 무너뜨리지 못했습니다.',
+    tip: '쉬는 무리를 골라 왕 앞을 막고, 강 건너 무리를 골라 돌쇠 왕을 누르세요.',
+    time: 90, map: 'lesson', ki: [30, 30],
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
-      // the numbers are measured (docs): with the charge alone our king is down to 50 after about 20 seconds, nearly always
-      // before his; with the band brought in front of our king it holds, and the charge takes 25 to 45 seconds
       const P = A.params || {}, n1 = P.n1 || 24, d1 = P.d1 || 270, g0 = P.g0 || 6, g1 = P.g1 || 8, home = P.home || 40, far = P.far || 46, hd = P.hd || 235, hx = P.hx || 40, fd = P.fd || 440; S.to = P.to || 30;
       // his army is already over the river and close to our king
       const g = A.spot((K.x + S.dir * d1) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, n1, 'charge'); S.from = g;
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, g1, 'guard');
       A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, g0, 'guard');
       // a band of ours rests to one side of the king, out of the army's way; another stands near his king
-      // (it stands clear of the corner of the screen where our own numbers are shown)
       const h = A.spot((K.x + S.dir * hx) / A.W, (K.y - hd) / A.H); A.group(0, h.x, h.y, home, 'hold', 'home'); S.h = h;
-      const c = A.spot((E.x - S.dir * fd) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, far, 'hold'); S.c = c;
+      const c = A.spot((E.x - S.dir * fd) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, far, 'hold', 'far'); S.c = c;
       A.settle();
     },
-    tick(A) { pzTick(A); if (A.stats.cmd && A.stats.dtap && !A.G.cmds[0]) A.fast(2); },
+    // a second wave comes over the ford forty seconds in: the shield has to stay or come back
+    tick(A) { const S = A.state, K = A.G.sides[0].king; if (!S.wave && A.t >= 40) { S.wave = 1; const f = A.crossings().slice(-1)[0]; const g = A.spot((A.riverX(f) + S.dir * 140) / A.W, f / A.H); A.group(1, g.x, g.y, 18, 'charge'); } },
     guide(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king;
-      // first the shield: the resting band, led between the king and the army; then two taps on his king
-      if (!A.stats.cmd) { if (A.G.cmds[0]) return null; const d = Math.hypot(S.from.x - K.x, S.from.y - K.y) || 1; return { kind: 'move', at: S.h, to: A.spot((K.x + (S.from.x - K.x) / d * S.to) / A.W, (K.y + (S.from.y - K.y) / d * S.to) / A.H) }; }
       if (A.G.cmds[0]) return null;
-      return A.stats.dtap ? null : { kind: 'tap2', at: { x: E.x, y: E.y } };
+      // first the shield: the resting band, led between the king and the army; then two taps on his king
+      if (!S.shield) { if (A.stats.cmd) { S.shield = 1; } else { const d = Math.hypot(S.from.x - K.x, S.from.y - K.y) || 1; return { kind: 'move', at: S.h, to: A.spot((K.x + (S.from.x - K.x) / d * S.to) / A.W, (K.y + (S.from.y - K.y) / d * S.to) / A.H) }; } }
+      if (A.reach(0, true) >= 8) return { kind: 'tap2', at: { x: E.x, y: E.y } };
+      // the charge is spent and his army no longer presses our king: the band that shielded it goes over the river
+      // toward his king (soldiers already charging are left alone), and charges in its turn
+      let going = 0, foes = 0, hx = 0, hy = 0, hn = 0;
+      for (const o of A.G.soldiers) { if (o.team === 0 && o.mode === 'free') going++; if (o.team === 1 && Math.hypot(o.x - K.x, o.y - K.y) < 260) foes++; if (o.team === 0 && o.tag === 'home' && o.mode === 'hold') { hx += o.x; hy += o.y; hn++; } }
+      if (going >= 8 || foes >= 6 || hn < 10) return null;
+      return { kind: 'move', at: { x: hx / hn, y: hy / hn }, to: A.spot((E.x - S.dir * 330) / A.W, E.y / A.H) };
     },
-    progress: (A) => t('scp.ehp', { n: Math.ceil(A.G.sides[1].king.hp) }),
-    check: (A) => A.G.sides[1].king.hp <= 50 ? 'win' : A.G.sides[0].king.hp <= 50 ? 'lose' : null,
+    check: () => null, // the king that falls decides the day
     timeout: () => 'lose'
   }
 ];
-// shared by the puzzles: note the time of each move, and give up on a problem a few seconds after the last move
-// has been played without solving it (so a miss ends quickly and the player can try again)
-function pzTick(A) { const S = A.state; if (A.moves() !== S.mn) { S.mn = A.moves(); S.mt = A.t; } }
-function pzStall(A, wait) { const S = A.state; return A.moves() >= (A.G.scen.moves || 1) && A.G.holds.size === 0 && S.mt !== undefined && A.t - S.mt > (wait || 9) ? 'lose' : null; }
