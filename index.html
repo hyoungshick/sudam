@@ -129,6 +129,8 @@
   .sheet .actions { position: sticky; bottom: -16px; margin: 8px -22px -16px; padding: 10px 22px 14px; background: linear-gradient(rgba(247,241,228,0), var(--paper2) 30%); }
 
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  #scenCards { grid-template-columns: repeat(3, 1fr); } /* five days and the leave-taking: two full rows */
+  .card.leave { background: rgba(255,255,255,0.18); border-style: dashed; } .card.leave .st { color: var(--ink3); }
   .mapline { display: flex; align-items: center; gap: 10px; }
   .mapline canvas { width: 120px; height: 56px; border: 1px solid var(--line); border-radius: 3px; }
   .mapline b { font-size: 20px; font-weight: 400; }
@@ -411,7 +413,7 @@
 
   @media (max-height: 430px) { .sheet { padding-top: 12px; } .row { padding: 4px 0; } .chip { width: 26px; height: 26px; } .seg button { min-height: 30px; } h2.sheet-title { font-size: 28px; } .sheet-head { margin-bottom: 6px; } }
   @media (max-height: 340px) { .mbtn { min-height: 48px; padding: 6px 12px; } .mbtn b { font-size: 22px; } .logo h1 { font-size: 64px; } .card { min-height: 80px; } }
-  @media (max-width: 640px) { .cards { grid-template-columns: repeat(2, 1fr); } .page { grid-template-columns: 1fr; } .page svg { display: none; } }
+  @media (max-width: 640px) { .cards, #scenCards { grid-template-columns: repeat(2, 1fr); } .page { grid-template-columns: 1fr; } .page svg { display: none; } }
   #rotate { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: var(--paper); color: var(--ink); font-size: 15px; font-weight: 800; text-align: center; padding: 20px; z-index: 50; }
   @media (orientation: portrait) and (max-width: 820px) { #rotate { display: flex; } }
   #fail { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: var(--paper); color: var(--ink); font-weight: 800; text-align: center; padding: 20px; z-index: 60; }
