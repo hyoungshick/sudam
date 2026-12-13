@@ -438,11 +438,12 @@ function buildWorld() {
   // far ranges and drifting mist
   const far = new THREE.Mesh(new THREE.PlaneGeometry(420, 105), new THREE.MeshBasicMaterial({ map: FAR, transparent: true, depthWrite: false }));
   far.position.set(0, 26, -H / 20 - 26); group.add(far);
+  // drifting banks of mist float beyond the far edge of the board, in front of the distant ranges. None drift over the field:
+  // there they washed out the soldiers and the land under them. The mist that wraps the feet of the mountains is painted on the ground.
   const mists = [];
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 6; i++) {
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: MIST, transparent: true, depthWrite: false, opacity: 0.35 + rnd() * 0.25 }));
-    const near = i < 8 && MAP.mountains.length ? MAP.mountains[i % MAP.mountains.length][0] : null;
-    s.position.set(near ? toX(near.x) + (rnd() - 0.5) * 10 : (rnd() - 0.5) * 190, near ? 4 + rnd() * 4 : 2.5 + rnd() * 5, near ? toZ(near.y) + 4 : (rnd() - 0.5) * 90);
+    s.position.set((rnd() - 0.5) * 200, 3 + rnd() * 4, -H / 20 - 6 - rnd() * 12);
     s.scale.set(30 + rnd() * 25, 9 + rnd() * 5, 1); s.userData.v = (rnd() - 0.5) * 0.6; mists.push(s); group.add(s);
   }
   world = { group, terrain, water, mists };
@@ -604,9 +605,15 @@ function setRealm(on) {
   if (world.realm) { for (const m of world.realm) { world.group.remove(m); m.material.dispose(); } world.realm = null; }
   if (!on) return;
   const rnd = mulberry32(99); world.realm = [];
-  for (let i = 0; i < 26; i++) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: MIST, transparent: true, depthWrite: false, opacity: 0.3 + rnd() * 0.22, color: 0xf4f2ec }));
-    s.position.set((rnd() - 0.5) * 190, 1.6 + rnd() * 3.5, (rnd() - 0.5) * 88); s.scale.set(34 + rnd() * 30, 7 + rnd() * 5, 1); s.userData.v = (rnd() - 0.5) * 0.9;
+  // thick banks beyond the far edge and at the two ends of the board, and only a thin low veil over the field itself, so the
+  // soldiers stay clear. The fog that makes the realm is the one painted on the ground, under the soldiers.
+  for (let i = 0; i < 22; i++) {
+    const veil = i >= 10, end = !veil && i % 3 === 2;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: MIST, transparent: true, depthWrite: false, opacity: veil ? 0.07 + rnd() * 0.06 : 0.3 + rnd() * 0.22, color: 0xf4f2ec }));
+    if (veil) s.position.set((rnd() - 0.5) * 190, 1 + rnd() * 1.2, (rnd() - 0.5) * 80);
+    else if (end) s.position.set((i % 2 ? 1 : -1) * (W / 20 + 6 + rnd() * 10), 1.6 + rnd() * 3, (rnd() - 0.5) * 80);
+    else s.position.set((rnd() - 0.5) * 200, 2 + rnd() * 4, -H / 20 - 5 - rnd() * 12);
+    s.scale.set(34 + rnd() * 30, 7 + rnd() * 5, 1); s.userData.v = (rnd() - 0.5) * 0.9; s.userData.end = end;
     world.realm.push(s); world.group.add(s);
   }
 }
@@ -624,6 +631,11 @@ function clearGame() {
 }
 // ki the side earns each second: the base, its settled land, its banners (the same sum the clock adds)
 const kiRate = (sd) => CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / 250 + sd.flagsN * 0.3;
+// 교대 (relief): when the army is full, a new seal is manned by soldiers who stand idle far behind the front, where our
+// ground is held several times over. G.resv lists them in an order of leaving that never costs land (see buildReserve).
+const RELIEF = Q.get('relief') !== '0';
+const reliefN = (tm) => RELIEF && G.resv && !(G.scen && G.scen.puzzle) ? G.resv[tm].length : 0;
+const capOf = (tm) => CFG.cap + reliefN(tm);
 const used = (tm) => { let n = 0; for (const s of G.soldiers) if (s.team === tm) n++; for (const h of G.holds.values()) if (h.team === tm) n += h.count; return n + G.sides[tm].pending; };
 const panOf = (x) => clamp((x / W) * 2 - 1, -0.9, 0.9);
 
@@ -652,7 +664,7 @@ function beginHold(id, team, x, y) {
   // a press during the short pause after a seal is kept: the new seal starts filling once the pause is over
   const why = placeWhy(team, x, y);
   if (why) { showDeny(team, x, y, 'place'); AU.deny(); if (team === 0 || G.mode === '2p') sayWhy(why); return; }
-  if (CFG.cap - used(team) <= 0) { showDeny(team, x, y, 'cap'); toast(t('cap')); AU.deny(); return; }
+  if (capOf(team) - used(team) <= 0) { showDeny(team, x, y, 'cap'); toast(t('cap')); AU.deny(); return; }
   const mult = kiMult(team, x, y);
   if (sd.ki < CFG.kiCost * mult) { showDeny(team, x, y, 'ki'); toast(t('noki')); AU.deny(); return; }
   const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
@@ -698,7 +710,7 @@ function moveHold(id, x, y) {
 // why a seal or line stops growing (the army is full, or ki ran out): shown beside its count, with the bar that limits it
 // flashing once, so a line that covers only its first stretch is understood rather than taken for a fault
 function holdLimit(h, short) {
-  const sd = G.sides[h.team], lim = !short ? '' : used(h.team) + ([...G.holds.values()].includes(h) ? 0 : h.count) >= CFG.cap ? 'cap' : sd.ki < CFG.kiCost * (h.mult || 1) ? 'ki' : '';
+  const sd = G.sides[h.team], lim = !short ? '' : used(h.team) + ([...G.holds.values()].includes(h) ? 0 : h.count) >= capOf(h.team) ? 'cap' : sd.ki < CFG.kiCost * (h.mult || 1) ? 'ki' : '';
   if (lim && lim !== h.lim && (h.team === 0 || G.mode === '2p')) { const sx = h.team ? 'R' : 'L', el = lim === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   h.lim = lim;
 }
@@ -707,7 +719,7 @@ function fillLine(h) {
   const cost = CFG.kiCost * (h.mult || 1), need = Math.min(CFG.maxBatch, Math.ceil(h.len / CFG.lineGap) + 1); let got = 0;
   // the army counts this hold's soldiers too, also on the release, when it has already left G.holds
   const mine = () => used(h.team) + ([...G.holds.values()].includes(h) ? 0 : h.count);
-  while (h.count < need && mine() < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; got++; }
+  while (h.count < need && mine() < capOf(h.team) && sd.ki >= cost) { h.count++; sd.ki -= cost; got++; }
   if (got) AU.holdNote(h.count, h.team, panOf(h.x));
   holdLimit(h, h.count < need);
 }
@@ -751,7 +763,7 @@ function endHold(id, light, quiet) {
     }
     if (n) { fillLine(h); restroke(h); }
   }
-  { const over = used(h.team) + h.count - CFG.cap; if (over > 0) { h.count -= over; G.sides[h.team].ki = Math.min(CFG.kiMax, G.sides[h.team].ki + over * CFG.kiCost * (h.mult || 1)); } }
+  { const over = used(h.team) + h.count - capOf(h.team); if (over > 0) { h.count -= over; G.sides[h.team].ki = Math.min(CFG.kiMax, G.sides[h.team].ki + over * CFG.kiCost * (h.mult || 1)); } }
   if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
   if (h.line && h.path.length >= 3 && !flickLine) {
     // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
@@ -796,7 +808,7 @@ function spend(tm, count, paid, mult) { if (paid) return true; const c = count *
 function placePoint(team, x, y, count, aiPays, mesh, how) {
   const sd = G.sides[team];
   // the army cap holds for every hand: a computer's order is trimmed to the room that is left (a player's hold never grows past it)
-  if (aiPays) { count = Math.min(count, CFG.cap - used(team)); if (count <= 0 || !spend(team, count, false, kiMult(team, x, y))) return false; }
+  if (aiPays) { count = Math.min(count, capOf(team) - used(team)); if (count <= 0 || !spend(team, count, false, kiMult(team, x, y))) return false; }
   if (!mesh) { mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh); }
   // a player's seal: dark (released still) holds the spot, pale (flicked off) lets the soldiers judge for themselves
   const mode = how || (dist(x, y, sd.king.x, sd.king.y) < 200 ? 'guard' : 'charge');
@@ -827,7 +839,7 @@ function lineAnchors(path, count) {
 }
 function placeLine(team, path, count, aiPays, stroke) {
   const sd = G.sides[team];
-  if (aiPays) { count = Math.min(count, CFG.cap - used(team)); if (count <= 0 || !spend(team, count, false, kiMult(team, path[0][0], path[0][1]))) return false; }
+  if (aiPays) { count = Math.min(count, capOf(team) - used(team)); if (count <= 0 || !spend(team, count, false, kiMult(team, path[0][0], path[0][1]))) return false; }
   const plan = lineAnchors(path, count), anchors = plan.anchors;
   if (plan.cut) { path = plan.path; if (stroke) { scene.remove(stroke); stroke.geometry.dispose(); stroke = null; } }
   if (!stroke) { stroke = strokeMesh(team, path, 1.6); scene.add(stroke); }
@@ -899,7 +911,7 @@ function aiThink(tm, dt) {
   if (G.aiCalm && tm === 1) st.next *= G.aiCalm >= 2 ? 4 : 1.5; // the first lesson: a slow, quiet rival in the opening, then a slower one
   if (sd.cool > 0) return;
   const tries = (n) => Math.max(4, Math.round(n * lv.sample));
-  const left = CFG.cap - used(tm), canN = Math.min(Math.floor(sd.ki / CFG.kiCost), left, CFG.maxBatch);
+  const left = capOf(tm) - used(tm), canN = Math.min(Math.floor(sd.ki / CFG.kiCost), left, CFG.maxBatch);
   const K = sd.king, foes = [], mine = [];
   for (const s of G.soldiers) (s.team === tm ? mine : foes).push(s);
   // 1. the king comes first
@@ -1144,28 +1156,41 @@ function tick16(step) {
     const cost = CFG.kiCost * (h.mult || 1);
     if (sd.cool > 0) { h.t = 0; continue; }
     if (h.line) fillLine(h); // a line waiting on the pause or on ki catches up at once
-    for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < CFG.cap && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
+    for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < capOf(h.team) && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
     if (!h.line) holdLimit(h, h.count < CFG.maxBatch);
     if (h.line) coverStroke(h);
   }
   G.budget = { clash: 2, pop: 2, fade: 2 };
+  const onb = [0, 0]; for (const s of G.soldiers) onb[s.team]++;
+  let relieved = 0;
   for (const b of G.barracks) {
     if (b.queue <= 0) continue;
     const emitN = Math.min(b.queue, b.anchors ? 3 : b.total >= 24 ? 2 : 1);
     for (let i = 0; i < emitN; i++) {
+      // a full army: one of the reserve leaves for each soldier that comes out. With nobody left to relieve, the soldier is not sent and its ki comes back
+      if (onb[b.team] >= CFG.cap) {
+        const R = G.resv ? G.resv[b.team] : []; let out = null;
+        while (R.length && !out) { const s = R.pop(); if (!s.gone && s.mode === 'hold' && s.engaged <= 0) out = s; }
+        if (!out) { b.queue--; G.sides[b.team].pending--; G.sides[b.team].ki = Math.min(CFG.kiMax, G.sides[b.team].ki + CFG.kiCost); if (b.sq) { const sq = G.squads.find((q) => q.id === b.sq); if (sq) sq.pending--; } continue; }
+        out.gone = true; relieved++; onb[b.team]--; addInfl(G.infl[b.team], out.x, out.y, -(out.infl || 1));
+        if (G.budget.fade-- > 0) splash(out.x, out.y, PAPER, 3, 1.4, 0.7);
+        if (b.team === 0 && G.mode === 'ai' && !G.scen) hintOnce('relief', t('hint.relief'), 2);
+      }
+      onb[b.team]++;
       let x, y, ax = 0, ay = 0;
       if (b.anchors) { [ax, ay] = b.anchors[b.total - b.queue]; x = ax; y = ay; }
       else {
         const a = Math.random() * 6.28, r = 4 + Math.random() * 10; x = b.x + Math.cos(a) * r; y = b.y + Math.sin(a) * r; if (!walkable(x, y)) { x = b.x; y = b.y; }
         if (b.mode === 'hold') { const k = b.total - b.queue, rr = 10 * Math.sqrt(k + 0.5), aa = k * 2.39996 + (b.team ? Math.PI : 0); ax = b.x + Math.cos(aa) * rr; ay = b.y + Math.sin(aa) * rr; if (!walkable(ax, ay)) { ax = x; ay = y; } }
       }
-      G.soldiers.push({ team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, waitT: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0 });
+      G.soldiers.push({ team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, waitT: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0, line: !!b.anchors });
       if (b.sq) { const sq = G.squads.find((q) => q.id === b.sq), so = G.soldiers[G.soldiers.length - 1]; so.sq = b.sq; if (sq) { so.k = sq.k++; sq.pending--; } }
       b.queue--; G.sides[b.team].pending--;
       if (b.anchors) splash(x, y, TEAMS[b.team].col, 2, 1.5, 0.7);
     }
     AU.spawn(b.team, panOf(b.x));
   }
+  if (relieved) G.soldiers = G.soldiers.filter((s) => !s.gone);
 }
 
 // ===================================================================== territory: influence, enclosure, sweep
@@ -1175,6 +1200,25 @@ function computeTerritory() {
   for (const s of G.soldiers) addInfl(s.team ? I1 : I0, s.x, s.y, s.mode === 'charge' ? 0.7 : s.infl || 1);
   for (const sd of G.sides) addInfl(sd.team ? I1 : I0, sd.king.x, sd.king.y, 2);
   classifyLand(I0, I1, G.live);
+}
+// who may be relieved: soldiers holding a place (not guards, squads or soldiers on the move) with no enemy near, standing where
+// our influence is several times what the land needs. Those farthest from the enemy go first, and each leaving is taken off a
+// copy of the influence map, so the whole list can leave in order and every cell they stood on still belongs to us.
+const resvI = new Float32Array(TN);
+function buildReserve() {
+  if (!G.resv) G.resv = [[], []];
+  for (const tm of [0, 1]) {
+    const out = []; G.resv[tm] = out; if (!RELIEF || used(tm) < CFG.cap - CFG.maxBatch) continue; // only worked out when the army is nearly full
+    const I = resvI; I.set(G.infl[tm]); const E = G.threat[1 - tm], F = G.infl[1 - tm], cand = [];
+    for (const s of G.soldiers) {
+      if (s.team !== tm || s.mode !== 'hold' || s.engaged > 0 || s.born < 4 || dist(s.x, s.y, s.ax, s.ay) > 30) continue;
+      const d = E[cellIndex(s.x, s.y)] * CELL, c = tIndex(s.x, s.y); if (d < CFG.reliefFar || F[c] > 0.2) continue;
+      cand.push([Math.min(d, 700) + I[c] * 15, s]);
+    }
+    cand.sort((a, b) => b[0] - a[0]);
+    for (const [, s] of cand) { if (I[tIndex(s.x, s.y)] >= CFG.reliefInfl) { out.push(s); addInfl(I, s.x, s.y, -(s.infl || 1)); } }
+    out.reverse(); // the first to leave is at the end, so it can be popped
+  }
 }
 // who each territory cell belongs to, from the two influence fields: 0 / 1 owned, 2 contested, -1 empty, -2 river or rim
 function classifyLand(I0, I1, live) {
@@ -1384,7 +1428,7 @@ function update(dt) {
   rebuildHash();
   G.fieldT -= dt; if (G.fieldT <= 0) { G.fieldT = 0.2; if (G.fieldJob % 2 === 0) rebuildDensity(); refreshField(G.fieldJob % 2); G.fieldJob++; }
   G.threatT -= dt; if (G.threatT <= 0) { G.threatT = 0.4; rebuildThreat(); }
-  G.terrT -= dt; if (G.terrT <= 0) { G.terrT = 0.25; computeTerritory(); }
+  G.terrT -= dt; if (G.terrT <= 0) { G.terrT = 0.25; computeTerritory(); buildReserve(); }
   G.groupT -= dt; if (G.groupT <= 0) { G.groupT = 0.5; checkGroups(); rebuildHash(); }
   updateSquads(dt);
 
@@ -1510,7 +1554,7 @@ function update(dt) {
         if (nearE && nd2 < 30 * 30) { const d = Math.sqrt(nd2), ux = (nearE.x - s.x) / d, uy = (nearE.y - s.y) / d; if (ux * mx + uy * my > 0.3) { mx = mx * 0.4 + ux * 0.6; my = my * 0.4 + uy * 0.6; } }
       }
     }
-    const sw = Math.sin(G.time * 8 + s.ph) * 0.3, base = CFG.speed * SPEED[gridT(s.x, s.y)] * spd * (s.mode === 'charge' ? 1.25 : 1);
+    const sw = Math.sin(G.time * 8 + s.ph) * 0.3, base = CFG.speed * SPEED[gridT(s.x, s.y)] * spd * (s.mode === 'charge' || (s.mode === 'free' && (G.squadById.get(s.sq) || 0).force) ? 1.25 : 1); // a charge is run, not walked
     const tvx = (mx - my * sw) * base + sx * 5, tvy = (my + mx * sw) * base + sy * 5;
     s.vx += (tvx - s.vx) * Math.min(1, dt * 7); s.vy += (tvy - s.vy) * Math.min(1, dt * 7);
     const h0 = groundY(s.x, s.y), nx0 = s.x + s.vx * dt, ny0 = s.y + s.vy * dt, h1 = groundY(nx0, ny0);
@@ -1731,7 +1775,7 @@ function scenarioAPI() {
       let best = null, bd = 1e9;
       for (let yy = 60; yy < H - 60; yy += 20) for (let xx = 60; xx < W - 60; xx += 20) {
         if (!walkable(xx, yy)) continue;
-        let n = 0; for (const s of G.soldiers) if (s.team === 0 && s.mode !== 'wall' && s.mode !== 'guard' && s.mode !== 'cmd' && dist(s.x, s.y, xx, yy) < MOVE_R * 0.8) n++;
+        let n = 0; for (const s of G.soldiers) if (s.team === 0 && s.mode !== 'wall' && !s.line && s.mode !== 'guard' && s.mode !== 'cmd' && dist(s.x, s.y, xx, yy) < MOVE_R * 0.8) n++;
         const d = dist(xx, yy, x, y); if (n >= (min || 10) && d < bd) { bd = d; best = { x: xx, y: yy }; }
       }
       return best;
@@ -1907,7 +1951,7 @@ function drawFrame(dt) {
   drawSquadMarks();
   const t = performance.now() / 1000;
   waterU.uT.value = t; terrainU.uT.value = t;
-  if (world && world.realm) for (const s of world.realm) { s.position.x += s.userData.v * dt; if (s.position.x > 105) s.position.x = -105; if (s.position.x < -105) s.position.x = 105; }
+  if (world && world.realm) for (const s of world.realm) { if (s.userData.end) continue; s.position.x += s.userData.v * dt; if (s.position.x > 105) s.position.x = -105; if (s.position.x < -105) s.position.x = 105; }
   if (world) for (const s of world.mists) { s.position.x += s.userData.v * dt; if (s.position.x > 110) s.position.x = -110; if (s.position.x < -110) s.position.x = 110; }
   // ink drops
   for (let i = 0; i < PMAX; i++) {
@@ -2084,7 +2128,7 @@ function updateHud() {
     $('score' + sx).innerHTML = `${G.score[tm]}<small>${t('hud.terr')}</small>`;
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
-    $('meta' + sx).textContent = t('hud.meta', { n: used(tm), cap: CFG.cap }) + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + (kiRate(sd) > CFG.kiRegen + 0.05 ? ' · ' + t('hud.kiRate', { r: kiRate(sd).toFixed(1) }) : '');
+    $('meta' + sx).textContent = t('hud.meta', { n: Math.min(used(tm), CFG.cap), cap: CFG.cap }) + (used(tm) >= CFG.cap - 2 && RELIEF && G.resv && !(G.scen && G.scen.puzzle) ? ' · ' + t('hud.relief', { n: Math.max(0, capOf(tm) - used(tm)) }) : '') + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + (kiRate(sd) > CFG.kiRegen + 0.05 ? ' · ' + t('hud.kiRate', { r: kiRate(sd).toFixed(1) }) : '');
   }
   const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = fmtTime(s); $('timer').classList.toggle('hot', s <= 30);
   // the last ten seconds: a big brush numeral each second, the timer throbs and the edges of the board flush red
@@ -2667,7 +2711,7 @@ function cancelTapHold() { for (const [hid, h] of G.holds) if (h.team === 0 && !
 // two taps: our soldiers within reach of the spot (walls stay) come to it in the shape they stood in; the finger, if it
 // stays down, leads them, and where it lifts they stand
 function startMove(id, x, y) {
-  const pick = G.soldiers.filter((s) => s.team === 0 && s.mode !== 'wall' && s.mode !== 'guard' && dist(s.x, s.y, x, y) < MOVE_R);
+  const pick = G.soldiers.filter((s) => s.team === 0 && s.mode !== 'wall' && !s.line && s.mode !== 'guard' && dist(s.x, s.y, x, y) < MOVE_R);
   if (!pick.length) return false;
   beginCmd(0, x, y, false, false, MOVE_R); const c = G.cmds[0]; c.move = true; c.grow = 1;
   let cx = 0, cy = 0; for (const s of pick) { cx += s.x; cy += s.y; } cx /= pick.length; cy /= pick.length;
