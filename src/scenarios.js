@@ -163,9 +163,10 @@ export const SCENARIOS = [
   },
   // 임무 (missions): days two to five open in the middle of a game against 동이 and 돌쇠 (the clock at 1:20 to 1:40,
   // land already walled in on both sides, see midBoard), each on a situation, as in the story mode of a strategy game.
-  // The day is won as any game is, on the count at the end or by the king; the mission line is the move that matters
-  // most on that board, and doing it is what puts the game in the player's hands. check() marks it met or missed as it
-  // happens (kept() can still mark it met at the end), and after() sets the rival to play on from there.
+  // The day is won as any game is, on the count at the end or by the king. Each board has one move that matters most
+  // (the mission; no goal is shown, 박 훈장's opening words and his hint point at it), and making it is what puts the
+  // game in the player's hands. check() marks it made or missed as it happens (kept() can still mark it made at the
+  // end), and after() sets the rival to play on from there. goal and fail are kept for the record only.
   // The board waits while the player reads it and starts with the first touch; 박 훈장's hint (the 훈수 button) shows
   // marks for a sensible next step, again and again as the board changes.
   {

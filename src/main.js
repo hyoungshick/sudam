@@ -1449,6 +1449,10 @@ function update(dt) {
   let guard = 0;
   while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sente ? TW - 1 - G.sweepCol : G.sweepCol); if (G.sweepCol === TW - 1) { updateFlags(); for (const tm of [0, 1]) if (G.passNew[tm] >= (AU.isFoe(tm) ? 90 : 60)) AU.bloom(tm, G.passNew[tm]); G.passNew = [0, 0]; } } // a bloom for a wide field taken in one pass, not for every pass
   G.sweepX = G.sente ? (1 - sweepU) * W : sweepU * W;
+  // the golden line is shown only while it moves on steadily: at the start of a game, and whenever the beat clock jumps
+  // (the game's music taking over from the menu's, or a rival's music still loading the first time he is met), it is
+  // hidden for a moment instead of flashing at one spot and leaping to another
+  { const u0 = G.sweepU; G.sweepU = sweepU; let du = u0 === undefined ? 1 : sweepU - u0; if (du < -0.5) du += 1; if (du < 0 || du > 0.06) G.sweepHold = 0.6; G.sweepHold = Math.max(0, (G.sweepHold === undefined ? 0.8 : G.sweepHold) - dt); }
   for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 0.5); // ink dries over two seconds behind the line
 
   for (const sd of G.sides) {
@@ -1727,7 +1731,7 @@ function endScenario(result, how) {
     // comes first, and after three losses the day can be skipped
     tutorHide(true); setTimeout(() => tutorVoice('tut.lose'), 500);
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
-    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('sc.fail', { title: sn(sc, 'title') }), reason: sn(sc, 'goal') + (G.scState.ms === 'win' ? ' ✓' : ''), stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
+    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('sc.fail', { title: sn(sc, 'title') }), reason: '', stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost';
     setTimeout(() => showScreen('over'), 1200);
     return;
@@ -1736,7 +1740,7 @@ function endScenario(result, how) {
   if (sc.coach) {
     // the first game ends like a real game, with the score table and a last word from 박 훈장
     const line = win ? 'tut.win' : 'tut.lose'; setTimeout(() => tutorVoice(line), 1500);
-    fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: tutorText(line), table: true,
+    fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: '', stars: null, note: tutorText(line), table: true,
       next: win && next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : !win && FAILS[sc.id] >= 3 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null });
     if (!win) { $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; }
     setTimeout(() => showScreen('over'), 1400);
@@ -1745,7 +1749,7 @@ function endScenario(result, how) {
   if (win && idx === SCENARIOS.length - 1) {
     // the last step of 익히기: a graduation, then straight on to the rivals
     for (let i = 0; i < 60; i++) setTimeout(() => { if (!G) return; splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 3, 5, 1.4); }, i * 25);
-    fillResult({ big: '勝', small: t('learn.done'), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: t('learn.doneNote'), table: true,
+    fillResult({ big: '勝', small: t('learn.done'), reason: '', stars: null, note: t('learn.doneNote'), table: true,
       next: SEEN.grad || Q.has('noscene') ? { label: t('learn.toSolo'), go: () => { clearGame(); renderRoster(); go('roster'); } } : { label: t('learn.next'), go: () => { clearGame(); showGraduation(() => { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); go('roster'); }); } } });
     setTimeout(() => showScreen('over'), 1800);
     return;
@@ -1755,11 +1759,11 @@ function endScenario(result, how) {
   setTimeout(() => showScreen('over'), 1400);
 }
 
-// a day's mission met or missed: the game itself goes on to the end. 박 훈장 says a word, the mission line is struck
-// through (or greyed), and the rival plays as himself from here (the day's after() wakes him)
+// the day's key move made or missed (nothing on screen names it; 박 훈장's opening words and his hint point at it): the
+// game goes on to the end either way. Made, 박 훈장 praises it; either way the rival plays on from here (the day's after())
 function missionEnds(r) {
   const sc = G.scen, A = scenarioAPI(); G.scState.ms = r; G.hinted = false;
-  tutorHide(true); setTimeout(() => { if (G && G.scen === sc && !G.over) tutorSay(r === 'win' ? 'ms.ok' : 'ms.miss', { again: true }); }, 300);
+  if (r === 'win') { tutorHide(true); setTimeout(() => { if (G && G.scen === sc && !G.over) tutorSay('ms.ok', { again: true }); }, 300); }
   if (r === 'win') { AU.stone(true); const K = G.sides[0].king; for (let i = 0; i < 10; i++) setTimeout(() => { if (G) splash(K.x + (Math.random() - 0.5) * 300, K.y + (Math.random() - 0.5) * 200, GOLD, 3, 3, 1); }, i * 40); }
   if (sc.after) sc.after(A, r); else { A.calm(false); if (sc.opp) G.aiOn = true; }
 }
@@ -2022,7 +2026,7 @@ function drawFrame(dt) {
     else { pA[i] = 0; pPos[i * 3 + 1] = -50; }
   }
   for (const k of ['position', 'aColor', 'aAlpha', 'aSize']) pGeo.attributes[k].needsUpdate = true;
-  terrainU.uSweepOn.value = G && !G.over ? 1 : 0;
+  terrainU.uSweepOn.value = G && !G.over && !(G.sweepHold > 0) ? 1 : 0;
   if (!G) { [bodies, outlines, hats, eyes, feet, shadows].forEach((m) => { m.count = 0; }); uploadTerritory(); return; }
   terrainU.uSweep.value = toX(G.sweepX || 0); terrainU.uSweepDir.value = G && G.sente ? -1 : 1;
   uploadTerritory();
@@ -2203,9 +2207,8 @@ function updateHud() {
   $('timer').classList.toggle('cdn', !G.over && s <= 10);
   if ((G.over || s > 10) && G.cdLast) { G.cdLast = 0; $('vign').classList.remove('beat'); }
   const gl = $('goal');
-  // a lesson's goal and how far it has come; the first game has none (the land each side holds is at the top, and the player reckons the rest)
-  if (G.scen && G.scen.mission) { gl.style.display = 'block'; gl.classList.add('mission'); const ms = G.scState && G.scState.ms; gl.classList.toggle('done', ms === 'win'); gl.classList.toggle('miss', ms === 'lose'); const m = sn(G.scen, 'goal'); if (gl.textContent !== m) gl.textContent = m; }
-  else if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
+  // 익히기 shows no goal: every day is won as a game is, and the land each side holds is at the top
+  if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
 }
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -2537,7 +2540,7 @@ function renderScen() {
     const prev = i > 0 ? SCENARIOS[i - 1].id : null, locked = i > 0 && !(SCEN[prev] > 0) && !SKIP[prev] && !(st > 0) && !SKIP[sc.id];
     const nextUp = !locked && !(st > 0) && !SKIP[sc.id] && !SCENARIOS.slice(0, i).some((p) => !(SCEN[p.id] > 0) && !SKIP[p.id]);
     const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '') + (nextUp ? ' next' : '');
-    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${sn(sc, 'day')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sn(sc, 'goal')}</span><span class="st">${st > 0 ? '<i class="stamp hz">勝</i>' : SKIP[sc.id] ? t('scen.skipped') : '<i class="stamp todo"></i>'}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
+    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${sn(sc, 'day')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sc.scene2 ? sn(sc, 'scene2') : ''}</span><span class="st">${st > 0 ? '<i class="stamp hz">勝</i>' : SKIP[sc.id] ? t('scen.skipped') : '<i class="stamp todo"></i>'}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
     if (locked) b.disabled = true; else b.onclick = () => startScenario(i);
     box.appendChild(b);
   });
@@ -2582,12 +2585,13 @@ function showScene(sc, then) {
   $('prGo').onclick = (e) => { e.stopPropagation(); go(); };
 }
 // the story begins once: the first day at the mountain school, 박 훈장 seats 동이 across from the player
-function showPrologue(then) {
-  showScene({ slow: true, day: tx('sc.first-game.day', '첫째 날'), cast: ['hunjang', 'dongi'], go: t('pro.go'),
+function showPrologue(then, quick) {
+  showScene({ slow: !quick, day: tx('sc.first-game.day', '첫째 날'), cast: ['hunjang', 'dongi'], go: t('pro.go'),
     lines: [{ text: t('pro.1') }, { text: t('pro.2') }, { who: 'hunjang', text: t('pro.3'), voice: ['tutor', `pro-3-${getLang()}.mp3`] }] },
   () => { saveJSON('sudam.prologue', 1); then(); });
 }
-// each later day opens with its scene the first time it is played (?noscene skips them, for tests)
+// each day opens with its scene whenever it is started from the list or after the day before (not when it is played
+// again from the result or pause screen); the first day's is the prologue, slower the first time (?noscene skips them)
 const SEEN = loadJSON('sudam.scenes') || {};
 function dayScene(sc) {
   const o = OPPONENTS.find((x) => x.id === sc.opp), lines = [{ text: sn(sc, 'scene1') }, { text: sn(sc, 'scene2') }];
@@ -2599,13 +2603,16 @@ function showGraduation(then) {
   showScene({ day: t('grad.day'), cast: ['hunjang'], go: t('learn.toSolo'),
     lines: [{ text: t('grad.1') }, { who: 'hunjang', text: tutorText('grad.1'), voice: ['tutor', `grad-1-${getLang()}.mp3`] }, { text: t('grad.2') }] }, then);
 }
-function startScenario(i) {
-  if (i === 0 && !SEEN['first-game'] && !Q.has('noscene')) { AU.init(); if (G) clearGame(); showPrologue(() => { SEEN['first-game'] = 1; saveJSON('sudam.scenes', SEEN); startScenario(0); }); return; }
-  { const sc0 = SCENARIOS[i]; if (sc0.scene1 && !SEEN[sc0.id] && !Q.has('noscene')) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i); }); return; } }
+function startScenario(i, again) {
+  if (!again && !Q.has('noscene')) {
+    const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i, true); };
+    if (i === 0) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
+    if (sc0.scene1) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), seen); return; }
+  }
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
   const sc = SCENARIOS[i], el = $('learnIntro');
-  $('liNo').textContent = sn(sc, 'day') + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liGoal').textContent = sn(sc, 'goal');
+  $('liNo').textContent = sn(sc, 'day') + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liGoal').textContent = ''; $('liGoal').style.display = 'none';
   el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
 }
 // 박 훈장, the teacher of the first game: his lines (assets/voice/tutor/lines.json, four languages) shown in a bubble
@@ -2719,7 +2726,7 @@ $('pOpt').onclick = () => openOpts();
 $('pRules').onclick = () => openRules(0);
 $('pRestart').onclick = () => restart();
 $('pQuit').onclick = () => { AU.hush(); clearGame(); showScreen('title'); };
-function restart() { if (!lastStart) return; if (!lastStart.opts.scenario) rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario)); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
+function restart() { if (!lastStart) return; if (!lastStart.opts.scenario) rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario), true); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
 
 // result
 function fillResult(o) {

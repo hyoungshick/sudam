@@ -4,7 +4,7 @@
 // join a friendly squad, or wait at the river), keeps its plan unless a clearly better one
 // appears, and travels in formation along a path that weighs terrain and enemy density.
 
-import { CELL, GW, GH, N, TC, TW, TH, W, H, dist, clamp, cellIndex, riverX, dijkstra, flowDir } from './map.js';
+import { CELL, GW, GH, N, TC, TW, TH, W, H, SPEED, dist, clamp, cellIndex, riverX, dijkstra, flowDir } from './map.js';
 
 let ctx = null; // { G, MAP, walkable, sideOf, bits, CFG }
 export function initSquads(c) { ctx = c; }
@@ -127,7 +127,9 @@ export function updateSquads(dt) {
     // the leader point walks the path but never runs far ahead of the body of the squad
     const dTarget = dist(sq.x, sq.y, P.x, P.y), lag = dist(sq.x, sq.y, sq.cx, sq.cy);
     if (dTarget > 30 && lag < 70 && sq.field) {
-      const [ux, uy] = flowDir(sq.field, sq.x, sq.y), v = CFG.speed * (sq.force ? CFG.run * 0.88 : 0.82) * dt; // a squad ordered at the king runs
+      // the leader keeps the pace of a marched order (a squad sent at the king goes as fast as a band sent anywhere, no
+      // faster) and slows on the ground it is crossing as its soldiers do, so a ford holds up a charge as it holds up a march
+      const [ux, uy] = flowDir(sq.field, sq.x, sq.y), v = CFG.speed * (SPEED[ctx.MAP.grid[cellIndex(sq.x, sq.y)]] || 1) * (sq.force ? CFG.run * 1.12 : 0.82) * dt; // a step ahead of its soldiers, who then go at full march
       const nx = sq.x + ux * v, ny = sq.y + uy * v;
       if (ctx.walkable(nx, ny)) { sq.x = nx; sq.y = ny; sq.vx = ux; sq.vy = uy; }
     } else if (lag >= 70) { sq.x += (sq.cx - sq.x) * Math.min(1, dt * 0.8); sq.y += (sq.cy - sq.y) * Math.min(1, dt * 0.8); }

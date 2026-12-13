@@ -7,14 +7,14 @@ export const TC = 20, TW = W / TC, TH = H / TC, TN = TW * TH;
 
 export const T = { GRASS: 0, MOUNT: 1, RIVER: 2, BRIDGE: 3, STONE: 4, FOREST: 5, FORD: 6, EDGE: 7 };
 // walking speed per terrain (0 = impassable)
-export const SPEED = [1, 0.45, 0, 1, 0.9, 0.7, 0.45, 0];
+export const SPEED = [1, 0.45, 0, 1, 0.9, 0.7, 0.3, 0]; // a ford is waded: well under half the pace of a bridge
 export const TERRAIN_NAME = ['들', '산', '강', '다리', '돌밭', '숲', '여울', '끝'];
 
 export const CFG = {
   // 300 soldiers a side: about the number of stones a full Go game puts on the board
   cap: 300, maxBatch: 48, cooldown: 1.0, kiMax: 120, kiStart: 40, kiCost: 1, kiRegen: 1.2, kiTerr: 330, kiFlag: 0.25,
   speed: 30, kingSpeed: 40, sepR: 9.5, contactR: 13, fightR: 40, aggro: 75, koBase: 0.2, encircleMul: 1.9,
-  kingR: 70, kingHP: 100, eyeCells: 6, kingNoSeal: 280, kingDpsMax: 12, homeAtt: 0.75, homeDef: 0.8, foeDef: 1.25, cmdR: 260, march: 1, run: 1.25, lineGap: 14, reliefFar: 220, reliefInfl: 3.5, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.66, groupMax: 90
+  kingR: 70, kingHP: 100, eyeCells: 6, kingNoSeal: 280, kingDpsMax: 12, homeAtt: 0.75, homeDef: 0.8, foeDef: 1.25, cmdR: 260, march: 1.12, run: 1.12, lineGap: 14, reliefFar: 220, reliefInfl: 3.5, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.66, groupMax: 90
 };
 export const SIXTEENTH = 60 / CFG.bpm / 4;
 export const SWEEP_STEPS = 32; // the sweep line crosses the board every two bars (4.8 s); slower sweeps made the lead swing as one side settled before the other
