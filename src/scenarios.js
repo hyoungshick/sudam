@@ -244,15 +244,16 @@ export const SCENARIOS = [
     scene1: '어제 왕을 못 잡은 돌쇠는 나무하러 갈 생각도 잊고 다시 왔다.', scene2: '이번에는 가진 군사를 모두 몰아 왕에게 달려든다.', tag: '반격', goal: '내 왕보다 먼저 상대 왕 기력 50 이하로', moves: 99, time: 60, map: 'lesson', homeR: 9999, noRegen: true, ki: [0, 0], seed: 2007,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
-      // the numbers are measured (docs): unshielded, our king is down to 50 in 17 to 29 seconds while his is still above 70;
-      // with the band brought in front of our king it keeps 85 or more, and the charge takes 29 to 40 seconds
-      const P = A.params || {}, n1 = P.n1 || 24, d1 = P.d1 || 270, g0 = P.g0 || 6, g1 = P.g1 || 8, home = P.home || 40, far = P.far || 46, hd = P.hd || 240, fd = P.fd || 440; S.to = P.to || 30;
+      // the numbers are measured (docs): with the charge alone our king is down to 50 after about 20 seconds, nearly always
+      // before his; with the band brought in front of our king it holds, and the charge takes 25 to 45 seconds
+      const P = A.params || {}, n1 = P.n1 || 24, d1 = P.d1 || 270, g0 = P.g0 || 6, g1 = P.g1 || 8, home = P.home || 40, far = P.far || 46, hd = P.hd || 235, hx = P.hx || 40, fd = P.fd || 440; S.to = P.to || 30;
       // his army is already over the river and close to our king
       const g = A.spot((K.x + S.dir * d1) / A.W, (K.y + 40) / A.H); A.group(1, g.x, g.y, n1, 'charge'); S.from = g;
       A.ring(1, E.x, E.y, 45, 0, Math.PI * 2, g1, 'guard');
       A.ring(0, K.x, K.y, 45, 0, Math.PI * 2, g0, 'guard');
       // a band of ours rests to one side of the king, out of the army's way; another stands near his king
-      const h = A.spot((K.x + S.dir * 10) / A.W, (K.y - hd) / A.H); A.group(0, h.x, h.y, home, 'hold', 'home'); S.h = h;
+      // (it stands clear of the corner of the screen where our own numbers are shown)
+      const h = A.spot((K.x + S.dir * hx) / A.W, (K.y - hd) / A.H); A.group(0, h.x, h.y, home, 'hold', 'home'); S.h = h;
       const c = A.spot((E.x - S.dir * fd) / A.W, (E.y - 30) / A.H); A.group(0, c.x, c.y, far, 'hold'); S.c = c;
       A.settle();
     },
