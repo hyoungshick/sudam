@@ -50,7 +50,23 @@ export const AU = {
   loops: {}, loopNow: null, menu: false,
   LOOP_GAIN: { calm: 0.5, climax: 0.42 }, LOOP_PHASE: { calm: 0, climax: 0.03 },
   loadLoops() {
-    for (const k of ['calm', 'climax']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.loops[k] = buf; if (k === 'calm' && this.menu) this.setMenu(true); }).catch(() => {});
+    for (const k of ['calm', 'climax']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.loops[k] = k === 'calm' ? this.fillBreaths(buf) : buf; if (k === 'calm' && this.menu) this.setMenu(true); }).catch(() => { if (k === 'calm') this.calmFailed = true; });
+  },
+  fillBreaths(buf) {
+    const sr = buf.sampleRate, lag = Math.round(1.2 * sr);
+    const spots = [[7.85, 8.75], [17.15, 18.47]]; // seconds of each breath, the second ending just before the next downbeat
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c), src = Float32Array.from(d); let lp = 0;
+      for (const [a, b] of spots) {
+        const i0 = Math.round(a * sr), i1 = Math.round(b * sr), up = 0.25 * sr, down = 0.12 * sr;
+        for (let i = i0; i < i1; i++) {
+          const w = Math.min(1, (i - i0) / up, (i1 - i) / down) * 0.42;
+          lp += 0.18 * (src[i - lag] - lp); // a gentle low-pass so the echo sits behind
+          d[i] += w * lp;
+        }
+      }
+    }
+    return buf;
   },
   playLoop(k, at) {
     const buf = this.loops[k]; if (!buf || (this.loopNow && this.loopNow.k === k)) return;
@@ -169,7 +185,7 @@ export const AU = {
   get PENTA() { return this.section().scale; },
   schedule() { while (this.nextTime < this.ctx.currentTime + 0.12) { this.playStep(this.step, this.nextTime); this.step++; this.nextTime += SIXTEENTH; } },
   playStep(s, t) {
-    if (this.menu && this.loops.calm) return; // the menus belong to the calm loop
+    if (this.menu && (this.loops.calm || !this.calmFailed)) return; // the menus belong to the calm loop (the game's own music only if it could not be loaded)
     if (this.mystic) { this.playMystic(s, t); return; }
     // the last 30 seconds: the recorded climax joins on a bar line and takes over the melody and drums
     if (this.climax && !this.loopNow && this.loops.climax && s % 16 === 0) this.playLoop('climax', t);

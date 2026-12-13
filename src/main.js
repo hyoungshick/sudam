@@ -10,7 +10,7 @@ const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
 // PC or touch: the last input decides; before any input, a coarse pointer means touch
 let lastPointer = null;
-addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; document.body.classList.toggle('pc', e.pointerType === 'mouse'); if (!AU.ctx && !Q.has('autoplay')) { AU.init(); AU.startMusic(); AU.setMenu(!G || !!G.over); } }, true); // the first touch anywhere starts the sound
+addEventListener('pointerdown', (e) => { lastPointer = e.pointerType; document.body.classList.toggle('pc', e.pointerType === 'mouse'); if (!AU.ctx && !Q.has('autoplay') && !$('ident')) { AU.init(); AU.startMusic(); AU.setMenu(!G || !!G.over); } }, true); // the first touch anywhere starts the sound
 // choosing on the menus sounds like a go stone set on the board: firm for the big menu choices and confirmations, lighter for the rest
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || b.disabled || (G && !G.over && curScreen === null)) return;
@@ -2777,7 +2777,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 // ===================================================================== HERSOFT ident (same as GlobeRun)
 function identChime() {
   const ctx = AU.ctx; if (!ctx) return;
-  const t0 = ctx.currentTime + 0.02, out = ctx.createGain(); out.gain.value = 0.9; out.connect(AU.sfx); out.connect(AU.verb);
+  const t0 = ctx.currentTime + 0.02, out = ctx.createGain(); out.gain.value = 0.9; out.connect(AU.sfx); out.connect(AU.verb); identChime.out = out;
   const bell = (f, at, dur, amp) => { const car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain(), g = ctx.createGain(); car.frequency.value = f; mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * 1.6, at); mg.gain.exponentialRampToValueAtTime(f * 0.05, at + dur * 0.6); mod.connect(mg).connect(car.frequency); g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(amp, at + 0.006); g.gain.exponentialRampToValueAtTime(0.0005, at + dur); car.connect(g).connect(out); car.start(at); mod.start(at); car.stop(at + dur + 0.05); mod.stop(at + dur + 0.05); };
   [659.25, 830.61, 987.77, 1318.51, 1661.22].forEach((f, i) => bell(f, t0 + i * 0.075, 1.6, 0.11 - i * 0.008));
   const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(500, t0 + 0.35); lp.frequency.exponentialRampToValueAtTime(3800, t0 + 1.2); lp.frequency.exponentialRampToValueAtTime(1200, t0 + 2.8);
@@ -2789,8 +2789,13 @@ function runIdent(done) {
   const el = $('ident'); $('identCopy').textContent = `© ${new Date().getFullYear()} HERSOFT`;
   if (Q.has('notitle') || AUTOPLAY) { el.remove(); done(); return; }
   let stage = 0, t1 = 0, fin = false;
-  const finish = () => { if (fin) return; fin = true; el.classList.add('out'); setTimeout(() => el.remove(), 650); done(); };
-  const go = (e) => { if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; if (stage === 0) { stage = 1; t1 = performance.now(); AU.init(); el.classList.add('play'); setTimeout(identChime, 120); setTimeout(finish, 2700); return; } if (performance.now() - t1 > 900) finish(); };
+  // the chime is let ring out (or faded, when the ident is skipped) before the title and its music come in
+  const finish = () => {
+    if (fin) return; fin = true; el.classList.add('out'); setTimeout(() => el.remove(), 650);
+    const o = identChime.out, c = AU.ctx; if (o && c) { o.gain.cancelScheduledValues(c.currentTime); o.gain.setValueAtTime(o.gain.value, c.currentTime); o.gain.linearRampToValueAtTime(0.0001, c.currentTime + 0.35); }
+    setTimeout(done, stage ? 400 : 0);
+  };
+  const go = (e) => { if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; if (stage === 0) { stage = 1; t1 = performance.now(); AU.init(); el.classList.add('play'); setTimeout(identChime, 120); setTimeout(finish, 3000); return; } if (performance.now() - t1 > 900) finish(); };
   el.addEventListener('pointerdown', go); window.addEventListener('keydown', go);
 }
 
