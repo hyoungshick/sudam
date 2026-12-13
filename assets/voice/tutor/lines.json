@@ -120,28 +120,16 @@
   "zh": "还剩三十秒。现在守住也是一步好棋。"
  },
  "tut-win": {
-  "ko": "훌륭하네. 이제 혼자서 동이와 두어 보게.",
-  "en": "Splendid. Now try playing Dongi on your own.",
-  "ja": "見事じゃ。今度は一人でトンイと打ってみなされ。",
-  "zh": "漂亮。现在自己和童伊下一盘吧。"
+  "ko": "훌륭하네. 첫날치고는 손이 좋구먼. 내일 또 오게.",
+  "en": "Well played. A good hand for a first day. Come again tomorrow.",
+  "ja": "見事じゃ。初日にしては筋がよい。明日もまた来なされ。",
+  "zh": "下得好。头一天就有这样的手法，不错。明天再来。"
  },
  "tut-lose": {
   "ko": "괜찮네. 수담은 지면서 느는 법일세. 다시 두어 보세.",
   "en": "No matter. At sudam, one grows by losing. Let us play again.",
   "ja": "かまわぬ。手談は負けて強くなるものじゃ。もう一局打とう。",
   "zh": "没关系。手谈是输着输着才长进的。再下一盘吧。"
- },
- "pz-dyke-intro": {
-  "ko": "동이 무리를 거의 다 둘러쌌네. 그런데 둑이 두 군데 터졌군. 한 수로 막아 보게.",
-  "en": "You have nearly ringed Dongi’s band, but the dyke has burst in two places. Close it in one move.",
-  "ja": "トンイの一群をほぼ囲んだが、堤が二か所切れておる。一手でふさいでみなされ。",
-  "zh": "童伊的一队快被你围住了，可堤坝破了两处。用一手把它堵上。"
- },
- "pz-dyke-hint": {
-  "ko": "두 틈을 한 획으로 이어 긋게.",
-  "en": "Join both gaps in a single stroke.",
-  "ja": "二つのすき間を一筆でつないで引きなされ。",
-  "zh": "一笔把两个缺口连起来。"
  },
  "pz-river-intro": {
   "ko": "기가 얼마 없네. 강가에 선 무리를 잡아 보게.",
@@ -168,10 +156,10 @@
   "zh": "别想着突围。贴着棋块，在开口那边画个大圆，做出一块地。"
  },
  "pz-ford-intro": {
-  "ko": "동이 군사가 몰려오네. 두 수로 왕을 지켜 보게.",
-  "en": "Dongi’s army is coming. Protect your king in two moves.",
-  "ja": "トンイの軍勢が押し寄せてくる。二手で王を守ってみなされ。",
-  "zh": "童伊的大军压过来了。用两手守住王。"
+  "ko": "돌쇠는 집은 안 보고 왕만 보네. 군사가 몰려오니 두 수로 왕을 지켜 보게.",
+  "en": "Dolsoe never looks at land, only at the king. His soldiers are coming. Guard your king in two moves.",
+  "ja": "トルセは地など見ず、王ばかり見ておる。兵が押し寄せてくるぞ。二手で王を守ってみなされ。",
+  "zh": "石头不看地，只盯着王。他的兵冲过来了。用两手守住你的王。"
  },
  "pz-ford-hint": {
   "ko": "적이 어느 다리로 오는지 보게. 그 목을 막고 남은 수로 왕 곁을 지키게.",
@@ -179,35 +167,17 @@
   "ja": "敵がどの橋から来るかを見なされ。その口をふさぎ、残る一手で王のそばを守るのじゃ。",
   "zh": "看清敌人从哪座桥过来。堵住那个口子，剩下一手守在王旁边。"
  },
- "pz-empty-intro": {
-  "ko": "가운데 빈 땅이 아직 주인이 없네. 동이도 노리고 있지. 한 수로 먼저 차지하게.",
-  "en": "The empty ground in the middle has no owner yet, and Dongi wants it too. Take it first, in one move.",
-  "ja": "真ん中の空き地はまだ持ち主がおらぬ。トンイも狙っておる。一手で先に取りなされ。",
-  "zh": "中间那块空地还没有主人，童伊也盯着。用一手抢先占下来。"
- },
- "pz-empty-hint": {
-  "ko": "빈 땅의 입구를 막으면 안쪽이 통째로 자네 집이 되네.",
-  "en": "Close the mouth of the empty ground and everything inside becomes your land.",
-  "ja": "空き地の入り口をふさげば、内側がまるごとそなたの地になる。",
-  "zh": "堵住空地的入口，里面就整块成了你的地。"
- },
- "pz-neck-intro": {
-  "ko": "동이 왕 둘레가 허술하네. 칠십 초 안에 기력을 절반으로 꺾어 보게.",
-  "en": "Dongi’s king is poorly guarded. Cut its strength in half within seventy seconds.",
-  "ja": "トンイの王のまわりが手薄じゃ。七十秒のうちに気力を半分まで削ってみなされ。",
-  "zh": "童伊的王身边防守很松。七十秒内把它的气力打掉一半。"
- },
  "pz-counter-intro": {
-  "ko": "적이 자네 왕으로 몰려가네. 그런데 동이 왕 곁이 비었군.",
-  "en": "The enemy is rushing your king. But Dongi’s own king stands unguarded.",
-  "ja": "敵がそなたの王へ押し寄せておる。だがトンイの王のそばはがら空きじゃな。",
-  "zh": "敌人正冲向你的王。可童伊的王身边却空着。"
+  "ko": "돌쇠가 군사를 다 끌고 왔네. 그러니 저쪽 왕 곁은 비었지. 한 손으로는 막고 한 손으로는 치게.",
+  "en": "Dolsoe has brought every soldier he has, so his own king is thinly kept. Block with one hand and strike with the other.",
+  "ja": "トルセは兵をみな連れてきおった。だから向こうの王のそばは手薄じゃ。片手で防ぎ、片手で攻めなされ。",
+  "zh": "石头把兵全带来了，所以他的王身边空虚。一只手挡，一只手攻。"
  },
  "pz-counter-hint": {
-  "ko": "막으러 돌아가면 늦네. 상대 왕을 먼저 치게.",
-  "en": "Turn back to defend and you will be too late. Strike their king first.",
-  "ja": "守りに戻っては間に合わぬ。相手の王を先に討つのじゃ。",
-  "zh": "回去防守就来不及了。先打对方的王。"
+  "ko": "쉬고 있는 무리 곁을 두 번 톡톡 누르고, 누른 채 왕 앞으로 끌어다 막게. 그다음 돌쇠 왕을 두 번 누르면 강 건너 병사가 돌격하네.",
+  "en": "Tap twice by the resting band and, holding the second tap, drag it in front of your king. Then tap Dolsoe’s king twice and your soldiers over the river will charge.",
+  "ja": "休んでいる一群のそばを二度トントンと押し、押したまま王の前へ引いて防ぎなされ。それからトルセの王を二度押せば、川向こうの兵が突撃する。",
+  "zh": "在休整的那队兵旁边连点两下，第二下按住拖到王的前面挡住。然后连点两下石头的王，河对岸的兵就会冲锋。"
  },
  "pz-ok": {
   "ko": "묘수로군.",
@@ -257,10 +227,10 @@
   "ja": "兵がいっぱいじゃ。川を渡らせて、トンイの王を二度押せば突撃じゃ。",
   "zh": "兵已满了。把他们调过河，再连点童伊的王两下就是冲锋。"
  },
- "pz-neck-hint2": {
-  "ko": "무리 곁을 두 번 톡톡 누르고 누른 채 강 건너로 끌어가게. 그다음 동이 왕을 두 번 누르면 모두 돌격하네.",
-  "en": "Tap twice beside your band and drag it over the river. Then tap Dongi's king twice and they all charge.",
-  "ja": "一団のそばを二度たたき、押したまま川向こうへ引いていきなされ。それからトンイの王を二度押せば、皆で突撃じゃ。",
-  "zh": "在队伍旁边连点两下，按住拖到河对岸。然后连点童伊的王两下，大家一起冲锋。"
+ "grad-1": {
+  "ko": "서당에서 가르칠 것은 여기까지일세. 다음에는 스승이 아니라 맞수로 마주 앉세.",
+  "en": "That is all this school can teach you. Next time, let us sit down not as teacher and pupil but as rivals.",
+  "ja": "この書堂で教えられるのはここまでじゃ。次は師匠としてではなく、好敵手として向かい合おう。",
+  "zh": "这书堂能教你的就到这里了。下次相见，不做师徒，做对手吧。"
  }
 }
