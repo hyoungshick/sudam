@@ -594,7 +594,7 @@ function newGame(mode, keepMap, opts) {
     $('studyNote').textContent = t(sc.puzzle ? 'study.pz' : 'study.ls'); }
   if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc) setTimeout(() => oppSays('hello'), 900); }
   if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
-  if (!sc && !AUTOPLAY) setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
+  if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
   showScreen(null);
@@ -2138,7 +2138,7 @@ function updateHud() {
   updatePcKeys();
   for (const tm of [0, 1]) {
     const sx = tm ? 'R' : 'L', sd = G.sides[tm];
-    $('name' + sx).textContent = TEAMS[tm].name + (!G.scen && G.sente === tm ? ' · ' + t('hud.sente') : ''); $('name' + sx).style.color = TEAMS[tm].css;
+    $('name' + sx).textContent = TEAMS[tm].name; // who moves first is not shown: measured, it gives no edge worth a word $('name' + sx).style.color = TEAMS[tm].css;
     $('score' + sx).innerHTML = `${G.terr[tm]}<small>${t('hud.terr')}</small>`; // the land itself; prisoners are counted on the line below and both are added up at the end
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
