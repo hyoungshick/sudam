@@ -84,6 +84,7 @@ export const AU = {
   // menus: the calm loop alone; in a game: the generated music, with the climax loop at the end
   setMenu(on) {
     this.menu = on; if (!this.ctx) return;
+    if (this.amb && !this.mystic) this.amb.wind.g.gain.setTargetAtTime(on ? 0 : 0.022, this.ctx.currentTime, 0.8);
     if (on && this.loops.calm) this.playLoop('calm', this.ctx.currentTime + 0.05);
     else if (!on && this.loopNow && this.loopNow.k === 'calm') this.stopLoop(1.0);
   },
@@ -153,9 +154,10 @@ export const AU = {
   ambience() {
     const ctx = this.ctx;
     const mk = (f, q, gain) => { const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = ctx.createGain(); g.gain.value = gain; n.connect(bp).connect(g).connect(this.music); n.start(); return { bp, g }; };
-    const wind = mk(420, 0.6, 0.022), water = mk(2600, 3, 0.006), air = mk(5200, 0.9, 0); this.amb = { wind, water, air };
+    // wind under a game only: on the menus the calm loop plays alone (a band of noise swept a few times a second, meant as water,
+    // read as a swish over the quiet menu music and was dropped)
+    const wind = mk(420, 0.6, this.menu ? 0 : 0.022), air = mk(5200, 0.9, 0); this.amb = { wind, air };
     const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.05; lg.gain.value = 240; lfo.connect(lg).connect(wind.bp.frequency); lfo.start();
-    const lfo2 = ctx.createOscillator(), lg2 = ctx.createGain(); lfo2.frequency.value = 2.7; lg2.gain.value = 800; lfo2.connect(lg2).connect(water.bp.frequency); lfo2.start();
   },
   startMusic() { if (!this.ctx || this.timer) return; this.t0 = this.ctx.currentTime + 0.1; this.step = 0; this.nextTime = this.t0; this.timer = setInterval(() => this.schedule(), 25); },
   running() { return !!(this.ctx && this.timer && this.ctx.state === 'running'); },
@@ -176,8 +178,8 @@ export const AU = {
   mystic: false,
   setMystic(on) {
     this.mystic = on; if (!this.amb) return; const t = this.ctx.currentTime;
-    this.amb.wind.g.gain.setTargetAtTime(on ? 0.05 : 0.022, t, 1.5); this.amb.wind.bp.Q.setTargetAtTime(on ? 0.9 : 0.6, t, 1.5);
-    this.amb.air.g.gain.setTargetAtTime(on ? 0.006 : 0, t, 1.5); this.amb.water.g.gain.setTargetAtTime(on ? 0.003 : 0.006, t, 1.5);
+    this.amb.wind.g.gain.setTargetAtTime(on ? 0.05 : this.menu ? 0 : 0.022, t, 1.5); this.amb.wind.bp.Q.setTargetAtTime(on ? 0.9 : 0.6, t, 1.5);
+    this.amb.air.g.gain.setTargetAtTime(on ? 0.006 : 0, t, 1.5);
   },
   section(step) { if (this.mystic) return this.MYSTIC; if (this.loopNow && this.loopNow.k === 'climax') return this.SECTIONS[0]; // under the recording everything stays in its key, D
     return this.tension > 0.5 ? this.DARK : this.SECTIONS[Math.floor((step === undefined ? this.step : step) / 128) % this.SECTIONS.length]; },

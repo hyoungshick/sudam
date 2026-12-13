@@ -27,6 +27,8 @@ const KOMI = Q.has('komi') ? +Q.get('komi') : 0; // 덤 for the side that moves 
 const PILOT = { on: false };
 const SWEEP = +Q.get('sweep') || SWEEP_STEPS; // sixteenths per golden-line pass (?sweep= for tuning) // test hook: the computer plays our side too
 const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
+// an ordered band marches and a charge runs (?march= and ?run= are for testing)
+if (+Q.get('march')) CFG.march = +Q.get('march'); if (+Q.get('run')) CFG.run = +Q.get('run');
 const $ = (id) => document.getElementById(id);
 const show = (id) => $(id).classList.remove('hidden');
 const hide = (id) => $(id).classList.add('hidden');
@@ -627,6 +629,7 @@ function clearGame() {
   for (const f of G.flags) scene.remove(f.mesh);
   for (const c of G.cmds) if (c) scene.remove(c.ring);
   atariPool.forEach((r) => { r.visible = false; });
+  clearSel();
   G = null;
 }
 // ki the side earns each second: the base, its settled land, its banners (the same sum the clock adds)
@@ -858,9 +861,15 @@ function beginCmd(team, x, y, ai, full, reach) {
   if (ai) { ring.scale.multiplyScalar(0.6); dot.scale.setScalar(2.8 / ring.scale.x); }
   AU.cmd(team, panOf(x));
 }
+// the nearest dry ground to a spot (a moved band asked to stand in the river stands on its bank)
+function nearWalk(x, y) {
+  if (walkable(x, y)) return [x, y];
+  for (let r = 10; r <= 90; r += 10) for (let a = 0; a < 16; a++) { const px = x + Math.cos(a / 16 * 6.283) * r, py = y + Math.sin(a / 16 * 6.283) * r; if (walkable(px, py)) return [px, py]; }
+  return null;
+}
 function endCmd(team) {
   const c = G.cmds[team]; if (!c) return;
-  for (const s of G.soldiers) if (s.team === team && s.mode === 'cmd') { s.mode = 'hold'; const ax = c.x + s.cox, ay = c.y + s.coy; [s.ax, s.ay] = walkable(ax, ay) ? [ax, ay] : [s.x, s.y]; }
+  for (const s of G.soldiers) if (s.team === team && s.mode === 'cmd') { s.mode = 'hold'; const ax = c.x + s.cox, ay = c.y + s.coy; [s.ax, s.ay] = nearWalk(ax, ay) || [s.x, s.y]; }
   scene.remove(c.ring); disposeGroup(c.ring); G.cmds[team] = null;
 }
 
@@ -1523,8 +1532,10 @@ function update(dt) {
         if (nearE && dist(nearE.x, nearE.y, myKing.x, myKing.y) < 240) to(nearE.x, nearE.y);
         else { const d = dist(s.x, s.y, myKing.x, myKing.y); if (d > 70) to(myKing.x, myKing.y); else if (d < 30) { mx = (s.x - myKing.x) / (d || 1) * 0.5; my = (s.y - myKing.y) / (d || 1) * 0.5; } else { mx = -(s.y - myKing.y) / d * 0.25; my = (s.x - myKing.x) / d * 0.25; } }
       } else if (s.mode === 'wall') {
+        s.march = false;
         if (dist(s.x, s.y, s.ax, s.ay) > 4) to(s.ax, s.ay, 30);
       } else if (s.mode === 'hold') {
+        if (s.march && (dist(s.x, s.y, s.ax, s.ay) < 12 || (nearE && nd2 < 30 * 30))) s.march = false;
         if (nearE && dist(nearE.x, nearE.y, s.ax, s.ay) < 65) to(nearE.x, nearE.y);
         else if (dist(s.x, s.y, s.ax, s.ay) > 5) {
           // a moved band walking to its new place goes round by a bridge or the ford when the river is in the way
@@ -1554,7 +1565,7 @@ function update(dt) {
         if (nearE && nd2 < 30 * 30) { const d = Math.sqrt(nd2), ux = (nearE.x - s.x) / d, uy = (nearE.y - s.y) / d; if (ux * mx + uy * my > 0.3) { mx = mx * 0.4 + ux * 0.6; my = my * 0.4 + uy * 0.6; } }
       }
     }
-    const sw = Math.sin(G.time * 8 + s.ph) * 0.3, base = CFG.speed * SPEED[gridT(s.x, s.y)] * spd * (s.mode === 'charge' || (s.mode === 'free' && (G.squadById.get(s.sq) || 0).force) ? 1.25 : 1); // a charge is run, not walked
+    const sw = Math.sin(G.time * 8 + s.ph) * 0.3, base = CFG.speed * SPEED[gridT(s.x, s.y)] * spd * (s.mode === 'cmd' || s.march ? CFG.march : s.mode === 'charge' || (s.mode === 'free' && (G.squadById.get(s.sq) || 0).force) ? CFG.run : 1); // an order is marched and a charge run, not walked
     const tvx = (mx - my * sw) * base + sx * 5, tvy = (my + mx * sw) * base + sy * 5;
     s.vx += (tvx - s.vx) * Math.min(1, dt * 7); s.vy += (tvy - s.vy) * Math.min(1, dt * 7);
     const h0 = groundY(s.x, s.y), nx0 = s.x + s.vx * dt, ny0 = s.y + s.vy * dt, h1 = groundY(nx0, ny0);
@@ -1979,7 +1990,7 @@ function drawFrame(dt) {
     m4.compose(p3.set(X, gy + hop, Z), q4, s3); bodies.setMatrixAt(i, m4);
     m4.compose(p3.set(X, gy + hop - 0.05 * sc, Z), q4, s3.multiplyScalar(1.1)); outlines.setMatrixAt(i, m4);
     tmpC.copy(TEAMS[s.team].col);
-    if (s.flash > 0) tmpC.lerp(WHITE, 0.6);
+    if (s.flash > 0) tmpC.lerp(WHITE, 0.6); else if (s.sel) tmpC.lerp(WHITE, 0.45 + 0.2 * Math.sin(t * 7));
     if (s.atari > 0) tmpC.lerp(INK, 0.25 + 0.25 * Math.sin(t * 12));
     bodies.setColorAt(i, tmpC);
     off.set(0, 1.42 * (1 - sq), 0).multiplyScalar(sc).applyQuaternion(q4);
@@ -2025,6 +2036,7 @@ function drawFrame(dt) {
   }
   if (!shown) lab.style.display = 'none';
   for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; if (c.grow < 1) { c.grow = Math.min(1, c.grow + dt * 4); c.ring.scale.setScalar(c.r / 10 * 2.2 * (1 - (1 - c.grow) ** 2)); c.dot.scale.setScalar(2.8 / c.ring.scale.x); } c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }
+  if (G.sel) drawSel(t);
   // atari rings close around groups with no way out
   while (atariPool.length < G.ataris.length) { const r = ensoMesh(INK, 0.05); scene.add(r); atariPool.push(r); }
   atariPool.forEach((r, j) => {
@@ -2127,7 +2139,7 @@ function updateHud() {
   for (const tm of [0, 1]) {
     const sx = tm ? 'R' : 'L', sd = G.sides[tm];
     $('name' + sx).textContent = TEAMS[tm].name + (!G.scen && G.sente === tm ? ' · ' + t('hud.sente') : ''); $('name' + sx).style.color = TEAMS[tm].css;
-    $('score' + sx).innerHTML = `${G.score[tm]}<small>${t('hud.terr')}</small>`;
+    $('score' + sx).innerHTML = `${G.terr[tm]}<small>${t('hud.terr')}</small>`; // the land itself; prisoners are counted on the line below and both are added up at the end
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
     $('meta' + sx).textContent = t('hud.meta', { n: Math.min(used(tm), CFG.cap), cap: CFG.cap }) + (used(tm) >= CFG.cap - 2 && RELIEF && G.resv && !(G.scen && G.scen.puzzle) ? ' · ' + t('hud.relief', { n: Math.max(0, capOf(tm) - used(tm)) }) : '') + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + (kiRate(sd) > CFG.kiRegen + 0.05 ? ' · ' + t('hud.kiRate', { r: kiRate(sd).toFixed(1) }) : '');
@@ -2255,7 +2267,8 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   // a newer version took over: reload once, but only on the title screen and never on the first visit
   // (the prologue, the rules and the other menus come before any game too, so it waits for the title itself)
   const had = !!navigator.serviceWorker.controller; let reloaded = false;
-  const reloadNow = () => { if (had && !reloaded && !G && curScreen === 'title') { reloaded = true; location.reload(); return true; } return false; };
+  // the reload comes back straight to the title: the HERSOFT ident is for opening the game, not for an update
+  const reloadNow = () => { if (had && !reloaded && !G && curScreen === 'title') { reloaded = true; try { sessionStorage.setItem('sudam.updated', '1'); } catch (_) { /* private mode */ } location.reload(); return true; } return false; };
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloadNow()) swWaiting = reloadNow; });
 }
 // the HUD is CSS-zoomed by --ui, so anything placed over the board inside it divides screen pixels by that zoom
@@ -2643,7 +2656,7 @@ $('pages').addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse
 $('pages').addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') swipeEnd(e.clientX, e.clientY); });
 window.addEventListener('keydown', (e) => {
   if (curScreen === 'rules') { if (e.key === 'ArrowRight') setPage(page + 1); if (e.key === 'ArrowLeft') setPage(page - 1); }
-  if (e.key === 'Escape') { if (curScreen === null && G && !G.over) go('pause'); else if (curScreen && curScreen !== 'title' && curScreen !== 'over') showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); }
+  if (e.key === 'Escape') { if (curScreen === null && G && G.sel) clearSel(); else if (curScreen === null && G && !G.over) go('pause'); else if (curScreen && curScreen !== 'title' && curScreen !== 'over') showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); }
 });
 
 // in game
@@ -2708,25 +2721,45 @@ function isFlick(e) {
   if (Q.has('debug')) window.__flick = { d, dt, n: a.length, steps: a.map((q) => Math.round(now - q.t)) };
   return d >= 10 && d / dt > 0.15;
 }
-// the hand's grammar: press and lift is a seal, a flick a pale seal, a drag a line, wherever they are allowed; two quick
-// taps move the soldiers around the second tap to it (held and dragged, they follow the finger); two taps on the rival
-// king send our soldiers near him on his side at him. A tap is a press lifted within a fifth of a second, barely moved.
-let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 200, MOVE_R = 150, CHARGE_R = 500;
-// returns 'hold' (a seal or a line), 'move', 'charge', 'deny' or ''
-let lastActAt = 0, tapSeq = 0;
+// the hand's grammar: press and lift is a seal, a flick a pale seal, a drag a line, wherever they are allowed. Soldiers
+// are moved as in other strategy games: two quick taps pick the band around the second tap (a ring shows it), and the
+// next press is its order: a tap sends it there, a drag leads it and it stands where the finger lifts, a press on the
+// rival king sends it at him, a tap on the band itself lets it go. A finger that stays down on the second tap and drags
+// leads the band at once. Two taps on the rival king send our soldiers near him on his side at him.
+// A tap is a press lifted within a fifth of a second, barely moved.
+let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 200, MOVE_R = 150, CHARGE_R = 500, SEL_MS = 6000;
+// returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
+let lastActAt = 0, tapSeq = 0, lastOrder = null;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
+const movable = (s) => s.team === 0 && s.mode !== 'wall' && !s.line && s.mode !== 'guard';
 function pressAt(id, x, y, pale, sx, sy) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = performance.now(); if (G) lastActAt = G.time;
   if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && G.scen.puzzle) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
   press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
+  const K = G.sides[1].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50;
   // the second of two taps
   if (sx !== undefined && now - lastTap.t < 380 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
     lastTap.t = 0; tapSeq++; cancelTapHold();
-    const K = G.sides[1].king;
-    if (dist(x, y, K.x, K.y) < CFG.kingR + 50) { if (chargeKing(0)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } return 'charge'; }
-    if (!startMove(id, x, y)) { sayWhy(t('deny.nomove')); AU.deny(); return 'deny'; }
-    return 'move';
+    // the first tap sent a picked band off: take that back, the two taps are a new pick
+    if (lastOrder && now - lastOrder.at < 450) { for (const s of lastOrder.list) if (s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; } G.stats.cmd--; lastOrder = null; }
+    clearSel();
+    if (onKing) { if (chargeKing(0)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } return 'charge'; }
+    const pick = G.soldiers.filter((s) => movable(s) && dist(s.x, s.y, x, y) < MOVE_R);
+    if (!pick.length) { sayWhy(t('deny.nomove')); AU.deny(); return 'deny'; }
+    // lifted at once it is a pick; dragged, the band follows the finger from here
+    leadBand(id, x, y, pick, false); press.get(id).pick = pick;
+    return 'pick';
+  }
+  // a picked band takes this press as its order
+  if (G.sel) {
+    const list = liveSel(); clearSel();
+    if (list.length) {
+      if (onKing) { const n = chargeKing(0, list); if (n) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } return 'charge'; }
+      const onBand = list.some((s) => dist(s.x, s.y, x, y) < 20);
+      leadBand(id, x, y, list, true); press.get(id).order = { list, onBand };
+      return 'move';
+    }
   }
   // a seal: on our own side a seal refused only because a rival soldier stands right there (an attack on the king, a raid
   // on a wall) is moved to the nearest free spot a step away, so a hurried defence still goes down
@@ -2742,49 +2775,84 @@ function pressAt(id, x, y, pale, sx, sy) {
 }
 // a tap that has just begun a seal (the first of two taps) gives back its soldiers
 function cancelTapHold() { for (const [hid, h] of G.holds) if (h.team === 0 && !h.line && performance.now() - h.at0 < TAP_MS + 200) { G.sides[0].ki = Math.min(CFG.kiMax, G.sides[0].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; endHold(hid, false, true); } }
-// two taps: our soldiers within reach of the spot (walls stay) come to it in the shape they stood in; the finger, if it
-// stays down, leads them, and where it lifts they stand
-function startMove(id, x, y) {
-  const pick = G.soldiers.filter((s) => s.team === 0 && s.mode !== 'wall' && !s.line && s.mode !== 'guard' && dist(s.x, s.y, x, y) < MOVE_R);
-  if (!pick.length) return false;
+// a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
+function leadBand(id, x, y, pick, away) {
   beginCmd(0, x, y, false, false, MOVE_R); const c = G.cmds[0]; c.move = true; c.grow = 1;
+  if (!away) c.ring.visible = false; // a pick shows its own ring once the finger lifts
   let cx = 0, cy = 0; for (const s of pick) { cx += s.x; cy += s.y; } cx /= pick.length; cy /= pick.length;
-  for (const s of pick) { if (s.sq) s.sq = null; s.mode = 'cmd'; s.cox = clamp(s.x - cx, -MOVE_R * 0.7, MOVE_R * 0.7); s.coy = clamp(s.y - cy, -MOVE_R * 0.7, MOVE_R * 0.7); s.flash = 0.25; }
-  cmdPointer.set(id, 0); G.stats.cmd++; learn('move'); praiseAt('cmd', x, y); hintOnce('move', t('hint.move'), 2);
-  return true;
+  for (const s of pick) { if (s.sq) s.sq = null; s.mode = 'cmd'; s.march = true; s.cox = clamp(s.x - cx, -MOVE_R * 0.7, MOVE_R * 0.7); s.coy = clamp(s.y - cy, -MOVE_R * 0.7, MOVE_R * 0.7); s.flash = away ? 0 : 0.2; }
+  // a pick standing still: the band stays where it is until the order (its soldiers aim at their own places)
+  if (!away) { c.x = cx; c.y = cy; for (const s of pick) { s.cox = s.x - cx; s.coy = s.y - cy; } }
+  cmdPointer.set(id, 0);
 }
-// two taps on the rival king: our soldiers on his side of the river within reach of him become one squad sworn to him
-function chargeKing(team) {
+// the soldiers of the pick that are still in the field
+function liveSel() { const S = G.sel; if (!S) return []; const on = new Set(G.soldiers); return S.list.filter((s) => on.has(s) && movable(s)); }
+function setSel(list) {
+  clearSel(); if (!list.length) return;
+  const ring = ensoMesh(INK, 0.11); scene.add(ring); // a bold ring of ink, as a selection circle in other strategy games
+  for (const s of list) s.sel = true;
+  G.sel = { list, ring, at: performance.now(), grow: 0 };
+  AU.cmd(0, panOf(list[0].x)); hintOnce('pick', t('hint.pick'), 2.5);
+}
+function clearSel() { const S = G && G.sel; if (!S) return; for (const s of S.list) s.sel = false; scene.remove(S.ring); disposeGroup(S.ring); G.sel = null; }
+function drawSel(t) {
+  const S = G.sel; if (performance.now() - S.at > SEL_MS) { clearSel(); return; }
+  if (S.n === undefined || (S.chk = (S.chk || 0) + 1) % 15 === 0) { S.list = liveSel(); S.n = S.list.length; if (!S.n) { clearSel(); return; } }
+  let cx = 0, cy = 0; for (const s of S.list) { cx += s.x; cy += s.y; } cx /= S.list.length; cy /= S.list.length;
+  let r = 0; for (const s of S.list) r = Math.max(r, dist(s.x, s.y, cx, cy));
+  S.grow = Math.min(1, S.grow + 0.12); r = Math.max(28, r + 16) * (0.6 + 0.4 * S.grow);
+  S.ring.position.set(toX(cx), groundY(cx, cy) + 0.35, toZ(cy)); S.ring.scale.setScalar(r / 4.4);
+  // the ring fades in the last second before the pick runs out
+  const left = 1 - (performance.now() - S.at) / SEL_MS; S.ring.material.uniforms.alpha.value = Math.min(1, left * 6) * (0.85 + 0.15 * Math.sin(t * 6));
+}
+// two taps on the rival king: our soldiers on his side of the river within reach of him (or the picked band) become one
+// squad sworn to him
+function chargeKing(team, list) {
   const K = G.sides[1 - team].king; let n = 0, sx = 0, sy = 0; const pick = [];
   // soldiers already charging the king keep their squad: a second order would only make them start over
   let going = 0;
-  for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && sideOf(s.x, s.y) !== team && dist(s.x, s.y, K.x, K.y) < CHARGE_R) {
+  for (const s of list || G.soldiers) if (s.team === team && s.mode !== 'guard' && (list || (sideOf(s.x, s.y) !== team && dist(s.x, s.y, K.x, K.y) < CHARGE_R))) {
     const sq = s.mode === 'free' && G.squadById && G.squadById.get(s.sq); if (sq && sq.force === 'king') { going++; continue; }
     pick.push(s); sx += s.x; sy += s.y; n++;
   }
   if (!n) return going;
   if (G.cmds[team]) endCmd(team);
   const sq = newSquad(team, sx / n, sy / n); sq.force = 'king';
-  for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; }
+  for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; s.march = false; s.sel = false; }
   AU.charge(team, panOf(K.x)); splash(sx / n, sy / n, TEAMS[team].col, 16, 4, 1.2); toast(t('charge', { n }));
   G.chargeFx = { team, x: sx / n, y: sy / n, t0: performance.now() };
   return n;
 }
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
-  if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c) { c.x = x; c.y = y; } }
   const p = press.get(id); if (p) { p.mx = x; p.my = y; }
+  // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
+  if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; } }
 }
 function releaseAt(id, light) {
   const h = G.holds.get(id), p = press.get(id); press.delete(id);
-  // a tap (lifted at once, barely moved) may be the first of two: remember it
-  const tap = !!p && performance.now() - p.t < TAP_MS && dist(p.x, p.y, p.mx, p.my) < 15 && !cmdPointer.has(id);
-  if (tap && p.sx !== undefined) lastTap = { t: performance.now(), x: p.sx, y: p.sy };
+  const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && performance.now() - p.t < TAP_MS;
+  // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
+  // taps right after a pick still pick)
+  if (still && quick && p.sx !== undefined && !p.pick) lastTap = { t: performance.now(), x: p.sx, y: p.sy };
   endHold(id, light || !!(h && h.pale));
-  if (cmdPointer.has(id)) { endCmd(cmdPointer.get(id)); cmdPointer.delete(id); }
+  if (cmdPointer.has(id)) {
+    const c = G.cmds[cmdPointer.get(id)], cx = c ? c.x : 0, cy = c ? c.y : 0;
+    endCmd(cmdPointer.get(id)); cmdPointer.delete(id);
+    const stay = (list) => { for (const s of list) { s.ax = s.x; s.ay = s.y; s.march = false; } };
+    if (p && p.pick && !p.led) { stay(p.pick); setSel(p.pick); }
+    else if (p && p.order && still && p.order.onBand) stay(p.order.list); // a tap on the picked band lets it go
+    else if (p && (p.pick || p.order)) {
+      const list = p.pick || p.order.list; G.stats.cmd++; learn('move'); praiseAt('cmd', cx, cy); hintOnce('move', t('hint.move'), 2);
+      AU.cmd(0, panOf(cx)); orderMark(cx, cy);
+      if (p.order && still && quick) lastOrder = { at: performance.now(), list };
+    }
+  }
   // a press where no seal may go: say why, unless it turns out to be the first of two taps
   if (p && p.why) { const seq = tapSeq, why = p.why; setTimeout(() => { if (G && tapSeq === seq) sayWhy(why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold')); }, 420); }
 }
+// where a band was sent: a small ring of ink that opens and fades
+function orderMark(x, y) { splash(x, y, TEAMS[0].dark, 8, 2.5, 0.7); }
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (!G || G.over || uiOpen()) return;
@@ -2821,7 +2889,8 @@ function identChime() {
 }
 function runIdent(done) {
   const el = $('ident'); $('identCopy').textContent = `© ${new Date().getFullYear()} HERSOFT`;
-  if (Q.has('notitle') || AUTOPLAY) { el.remove(); done(); return; }
+  let updated = false; try { updated = sessionStorage.getItem('sudam.updated') === '1'; sessionStorage.removeItem('sudam.updated'); } catch (_) { /* private mode */ }
+  if (Q.has('notitle') || AUTOPLAY || updated) { el.remove(); done(); return; } // after an update the first touch starts the sound
   let stage = 0, t1 = 0, fin = false;
   // the chime is let ring out (or faded, when the ident is skipped) before the title and its music come in
   const finish = () => {

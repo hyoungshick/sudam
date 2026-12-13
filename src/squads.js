@@ -127,7 +127,7 @@ export function updateSquads(dt) {
     // the leader point walks the path but never runs far ahead of the body of the squad
     const dTarget = dist(sq.x, sq.y, P.x, P.y), lag = dist(sq.x, sq.y, sq.cx, sq.cy);
     if (dTarget > 30 && lag < 70 && sq.field) {
-      const [ux, uy] = flowDir(sq.field, sq.x, sq.y), v = CFG.speed * (sq.force ? 1.1 : 0.82) * dt; // a squad ordered at the king runs
+      const [ux, uy] = flowDir(sq.field, sq.x, sq.y), v = CFG.speed * (sq.force ? CFG.run * 0.88 : 0.82) * dt; // a squad ordered at the king runs
       const nx = sq.x + ux * v, ny = sq.y + uy * v;
       if (ctx.walkable(nx, ny)) { sq.x = nx; sq.y = ny; sq.vx = ux; sq.vy = uy; }
     } else if (lag >= 70) { sq.x += (sq.cx - sq.x) * Math.min(1, dt * 0.8); sq.y += (sq.cy - sq.y) * Math.min(1, dt * 0.8); }
