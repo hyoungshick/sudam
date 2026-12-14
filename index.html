@@ -799,6 +799,7 @@
   <div class="idc"><div class="brand bh">HERSOFT</div><div class="presents">PRESENTS</div></div>
   <div class="copy" id="identCopy">© HERSOFT</div>
 </div>
+<script>/* the ident opens the game once per visit: a page reloaded in the same session goes straight to the title */ try { if (sessionStorage.getItem('sudam.ident') === '1') document.getElementById('ident').style.display = 'none'; } catch (_) {}</script>
 
 <script>setTimeout(() => { if (!window.__rtsBooted) document.getElementById('fail').style.display = 'flex'; }, 12000);</script>
 <script type="module" src="./src/main.js"></script>

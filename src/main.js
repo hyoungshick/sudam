@@ -2269,13 +2269,12 @@ const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue'];
 const back = {};
 let curScreen = null, lastStart = null, nextScen = null;
-let swWaiting = null; // a newer version that arrived away from the title: taken when the title shows again
 function showScreen(id) {
   for (const k of SCREENS) $(k).classList.add('hidden');
   if (id) $(id).classList.remove('hidden');
   curScreen = id;
   document.body.classList.toggle('ingame', !!G && (id === null || id === 'pause' || id === 'over' || (id === 'rules' && back.rules === 'pause')));
-  if (id === 'title') { refreshTitle(); if (swWaiting && swWaiting()) swWaiting = null; }
+  if (id === 'title') refreshTitle();
   AU.setMenu(!G || !!G.over); // menus and results: the calm loop; a game in progress: its own music
 }
 function go(id) { back[id] = curScreen; showScreen(id); }
@@ -2352,12 +2351,9 @@ const VERSION = 'v7';
 $('ver').textContent = VERSION;
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !Q.has('nosw')) {
   navigator.serviceWorker.register('./sw.js').catch(() => { /* plain page still works */ });
-  // a newer version took over: reload once, but only on the title screen and never on the first visit
-  // (the prologue, the rules and the other menus come before any game too, so it waits for the title itself)
-  const had = !!navigator.serviceWorker.controller; let reloaded = false;
-  // the reload comes back straight to the title: the HERSOFT ident is for opening the game, not for an update
-  const reloadNow = () => { if (had && !reloaded && !G && curScreen === 'title') { reloaded = true; try { sessionStorage.setItem('sudam.updated', '1'); } catch (_) { /* private mode */ } location.reload(); return true; } return false; };
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloadNow()) swWaiting = reloadNow; });
+  // a newer version is not forced on a running game: the page is never reloaded for it (a reload on the way back to the
+  // title showed the HERSOFT ident again, as the page opened anew). The code is fetched network-first, so the next time
+  // the game is opened it is the new version
 }
 // the HUD is CSS-zoomed by --ui, so anything placed over the board inside it divides screen pixels by that zoom
 let UIZ = 1;
@@ -2997,13 +2993,10 @@ function identChime() {
 }
 function runIdent(done) {
   const el = $('ident'); $('identCopy').textContent = `© ${new Date().getFullYear()} HERSOFT`;
-  // the ident opens the game once per visit: any later load in the same session (an update taken on the way back to the
-  // title, the page reloaded by the browser after a game) comes straight back to the title
-  // (the app's page can also be rebuilt by the phone itself after a game, which loses the session; so the time it was
-  // last shown is kept too, and within half an hour it is not shown again)
-  let updated = false; try { updated = sessionStorage.getItem('sudam.updated') === '1' || sessionStorage.getItem('sudam.ident') === '1'; sessionStorage.removeItem('sudam.updated'); sessionStorage.setItem('sudam.ident', '1'); } catch (_) { /* private mode */ }
-  try { const at = +localStorage.getItem('sudam.identAt') || 0, now = Date.now(); if (now - at < 30 * 60 * 1000) updated = true; localStorage.setItem('sudam.identAt', String(now)); } catch (_) { /* private mode */ }
-  if (Q.has('notitle') || AUTOPLAY || updated) { el.remove(); done(); return; } // after an update the first touch starts the sound
+  // the ident opens the game once per visit: a later load in the same session (the page reloaded by the browser or the
+  // phone after a game) comes straight back to the title; index.html hides the ident at once in that case
+  let updated = false; try { updated = sessionStorage.getItem('sudam.ident') === '1'; sessionStorage.setItem('sudam.ident', '1'); } catch (_) { /* private mode */ }
+  if (Q.has('notitle') || AUTOPLAY || updated) { el.remove(); done(); return; } // the first touch then starts the sound
   let stage = 0, t1 = 0, fin = false;
   // the chime is let ring out (or faded, when the ident is skipped) before the title and its music come in
   const finish = () => {
