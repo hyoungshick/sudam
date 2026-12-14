@@ -1,6 +1,6 @@
 export default {
   html: {
-    k000: 'Red', k170: 'Hint', k001: '0<small>land</small>', k002: 'Soldiers 0/300', k003: 'Blue', k004: '0<small>land</small>', k005: 'Soldiers 0/300',
+    k000: 'Red', k170: 'Hint', k001: '0<small>land</small>', k002: 'Soldiers 0/400', k003: 'Blue', k004: '0<small>land</small>', k005: 'Soldiers 0/400',
     k006: 'Sudam', k008: 'Real-time Go', k009: 'Solo', k010: 'Face six rivals', k011: 'Learn', k012: 'Five days at the school',
     k013: '<b>Duo</b><small>Online play coming soon</small>', k014: '<b>Rules</b><small>An illustrated rulebook</small>',
     k015: 'Match setup', k016: 'Play the computer', k017: 'You', k018: 'Rival', k019: 'Rival', k020: 'Map', k021: 'Choose map', k022: 'Back', k023: 'Start',
@@ -16,7 +16,7 @@ export default {
     k048: '02 · Seals', k049: 'Hold longer, raise more',
     k050: 'Press and hold empty ground to set a seal; soldiers appear on the beat while you hold.',
     k051: '<b>Dark seal</b>: lift your finger and they gather round the seal and hold it. Enemies that come close are met by the soldiers around it.',
-    k053: 'Each soldier costs <b>1 ki (氣)</b>, 1.5 across the river. No seals on enemy land, beside enemy soldiers or near the enemy king. Up to 300 soldiers a side; when full, soldiers resting at the back move up to new seals.',
+    k053: 'Each soldier costs <b>1 ki (氣)</b>, 1.5 across the river. No seals on enemy land, beside enemy soldiers or near the enemy king. Up to 400 soldiers a side; when full, soldiers resting at the back move up to new seals.',
     k169: 'Hold the <b>right mouse button</b> and release it for a pale seal. The left button gives a dark seal.',
     k054: 'As long as you have soldiers',
     k055: '03 · Walls', k056: 'Drag while pressing to draw a wall',

@@ -558,6 +558,9 @@ async function loadMapChoice(id) {
 }
 const objMeshes = [];
 const KERN = []; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const d = Math.hypot(dx, dy); if (d <= 3.2) KERN.push([dx, dy, 1 - d / 3.4]); }
+// the same kernel as flat arrays for the hot path, and the four neighbours of a cell (no arrays made per cell)
+const KN = KERN.length, KDX = Int8Array.from(KERN, (k) => k[0]), KDY = Int8Array.from(KERN, (k) => k[1]), KW = Float32Array.from(KERN, (k) => k[2]);
+const NB4X = [1, -1, 0, 0], NB4Y = [0, 0, 1, -1];
 
 function newGame(mode, keepMap, opts) {
   opts = opts || {};
@@ -672,18 +675,19 @@ const panOf = (x) => clamp((x / W) * 2 - 1, -0.9, 0.9);
 
 // fields[team]: how team's soldiers reach the enemy king, avoiding enemy crowds
 function refreshField(team) { const k = G.sides[1 - team].king; dijkstra(MAP, k.x, k.y, G.dens[1 - team], G.fields[team]); }
+const denseRaw = new Float32Array(N), threatQ = new Int32Array(N); // scratch grids reused every pass
 function rebuildDensity() {
   for (const tm of [0, 1]) {
-    const raw = new Float32Array(N), d = G.dens[tm]; d.fill(0);
+    const raw = denseRaw, d = G.dens[tm]; raw.fill(0); d.fill(0);
     for (const s of G.soldiers) if (s.team === tm) raw[cellIndex(s.x, s.y)] += 1;
     for (let gy = 1; gy < GH - 1; gy++) for (let gx = 1; gx < GW - 1; gx++) { let a = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) a += raw[(gy + dy) * GW + gx + dx]; d[gy * GW + gx] = Math.min(6, a * 0.6); }
   }
 }
 function rebuildThreat() {
   for (const tm of [0, 1]) {
-    const d = G.threat[tm]; d.fill(1e9); const q = new Int32Array(N); let h = 0, t = 0;
+    const d = G.threat[tm]; d.fill(1e9); const q = threatQ; let h = 0, t = 0;
     for (const s of G.soldiers) if (s.team === tm) { const c = cellIndex(s.x, s.y); if (d[c] > 0) { d[c] = 0; q[t++] = c; } }
-    while (h < t) { const c = q[h++], cx = c % GW, cy = (c / GW) | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue; const n = ny * GW + nx; if (d[n] <= d[c] + 1) continue; d[n] = d[c] + 1; q[t++] = n; } }
+    while (h < t) { const c = q[h++], cx = c % GW, cy = (c / GW) | 0; for (let k4 = 0; k4 < 4; k4++) { const dx = NB4X[k4], dy = NB4Y[k4]; const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue; const n = ny * GW + nx; if (d[n] <= d[c] + 1) continue; d[n] = d[c] + 1; q[t++] = n; } }
   }
 }
 
@@ -1203,11 +1207,11 @@ function aiLine(tm, n) {
 
 // ===================================================================== spatial hash
 const HASH = 24, HW = Math.ceil(W / HASH), HH = Math.ceil(H / HASH);
-let buckets = [];
-function rebuildHash() { buckets = new Array(HW * HH); for (const s of G.soldiers) { const k = clamp((s.y / HASH) | 0, 0, HH - 1) * HW + clamp((s.x / HASH) | 0, 0, HW - 1); (buckets[k] || (buckets[k] = [])).push(s); } }
+const buckets = Array.from({ length: HW * HH }, () => []); // kept between frames and only emptied, so rebuilding makes no garbage
+function rebuildHash() { for (let i = 0; i < buckets.length; i++) buckets[i].length = 0; for (const s of G.soldiers) { const k = clamp((s.y / HASH) | 0, 0, HH - 1) * HW + clamp((s.x / HASH) | 0, 0, HW - 1); buckets[k].push(s); } }
 function forNear(x, y, r, fn) {
   const x0 = clamp(((x - r) / HASH) | 0, 0, HW - 1), x1 = clamp(((x + r) / HASH) | 0, 0, HW - 1), y0 = clamp(((y - r) / HASH) | 0, 0, HH - 1), y1 = clamp(((y + r) / HASH) | 0, 0, HH - 1);
-  for (let by = y0; by <= y1; by++) for (let bx = x0; bx <= x1; bx++) { const b = buckets[by * HW + bx]; if (b) for (const s of b) fn(s); }
+  for (let by = y0; by <= y1; by++) for (let bx = x0; bx <= x1; bx++) { const b = buckets[by * HW + bx]; for (let i = 0; i < b.length; i++) fn(b[i]); }
 }
 // bitmask of the 8 directions around (x, y) that hold a soldier of `team` within r
 function sectorMask(x, y, r, team) { let mask = 0; forNear(x, y, r, (s) => { if (s.team !== team) return; const dx = s.x - x, dy = s.y - y; if (dx * dx + dy * dy > r * r) return; mask |= 1 << ((((Math.atan2(dy, dx) + Math.PI) / (Math.PI / 4)) | 0) % 8); }); return mask; }
@@ -1259,7 +1263,7 @@ function tick16(step) {
 }
 
 // ===================================================================== territory: influence, enclosure, sweep
-function addInfl(I, x, y, w) { const tx = (x / TC) | 0, ty = (y / TC) | 0; for (const [dx, dy, k] of KERN) { const X = tx + dx, Y = ty + dy; if (X < 0 || Y < 0 || X >= TW || Y >= TH) continue; I[Y * TW + X] += k * w; } }
+function addInfl(I, x, y, w) { const tx = (x / TC) | 0, ty = (y / TC) | 0; for (let i = 0; i < KN; i++) { const X = tx + KDX[i], Y = ty + KDY[i]; if (X < 0 || Y < 0 || X >= TW || Y >= TH) continue; I[Y * TW + X] += KW[i] * w; } }
 function computeTerritory() {
   const I0 = G.infl[0], I1 = G.infl[1]; I0.fill(0); I1.fill(0);
   for (const s of G.soldiers) addInfl(s.team ? I1 : I0, s.x, s.y, s.mode === 'charge' ? 0.7 : s.infl || 1);
@@ -1286,6 +1290,7 @@ function buildReserve() {
   }
 }
 // who each territory cell belongs to, from the two influence fields: 0 / 1 owned, 2 contested, -1 empty, -2 river or rim
+const landSeen = new Uint8Array(TN), landQ = new Int32Array(TN);
 function classifyLand(I0, I1, live) {
   const blk = MAP.tBlock;
   for (let c = 0; c < TN; c++) {
@@ -1294,13 +1299,13 @@ function classifyLand(I0, I1, live) {
     live[c] = a >= 0.9 && b < 0.3 * a ? 0 : b >= 0.9 && a < 0.3 * b ? 1 : a + b > 0.35 ? 2 : -1;
   }
   // empty ground walled in by one side only (plus river and rim) is that side's territory, as in Go
-  const seen = new Uint8Array(TN), q = new Int32Array(TN);
+  const seen = landSeen, q = landQ; seen.fill(0);
   for (let c0 = 0; c0 < TN; c0++) {
     if (live[c0] !== -1 || seen[c0]) continue;
     let h = 0, t = 0, border = 0; q[t++] = c0; seen[c0] = 1;
     while (h < t) {
       const c = q[h++], cx = c % TW, cy = (c / TW) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      for (let k4 = 0; k4 < 4; k4++) { const dx = NB4X[k4], dy = NB4Y[k4];
         const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= TW || ny >= TH) continue;
         const n = ny * TW + nx, L = live[n];
         if (L === -1) { if (!seen[n]) { seen[n] = 1; q[t++] = n; } } else if (L === 0) border |= 1; else if (L === 1) border |= 2; else if (L === 2) border |= 3;
@@ -1349,7 +1354,7 @@ function updateFlags() {
     for (let c0 = 0; c0 < TN; c0++) {
       if (S[c0] !== tm || seen[c0]) continue;
       let h = 0, t = 0, sx = 0, sy = 0; q[t++] = c0; seen[c0] = 1;
-      while (h < t) { const c = q[h++], cx = c % TW, cy = (c / TW) | 0; sx += cx; sy += cy; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= TW || ny >= TH) continue; const n = ny * TW + nx; if (S[n] === tm && !seen[n]) { seen[n] = 1; q[t++] = n; } } }
+      while (h < t) { const c = q[h++], cx = c % TW, cy = (c / TW) | 0; sx += cx; sy += cy; for (let k4 = 0; k4 < 4; k4++) { const dx = NB4X[k4], dy = NB4Y[k4]; const nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= TW || ny >= TH) continue; const n = ny * TW + nx; if (S[n] === tm && !seen[n]) { seen[n] = 1; q[t++] = n; } } }
       if (t < 24) continue;
       const mx = sx / t, my = sy / t; let best = -1, bd = 1e9;
       for (let i = 0; i < t; i++) { const c = q[i], cx = c % TW, cy = (c / TW) | 0, x = cx * TC + TC / 2, y = cy * TC + TC / 2; const d = (cx - mx) ** 2 + (cy - my) ** 2; if (d < bd && walkable(x, y) && gridT(x, y) !== T.MOUNT) { bd = d; best = c; } }
@@ -1558,8 +1563,10 @@ function update(dt) {
       else if (s.mode === 'guard' && s.autoGuard && kThreat > 320) { s.mode = 'charge'; s.autoGuard = false; }
     }
     let nearE = null, nd2 = CFG.aggro * CFG.aggro, sx = 0, sy = 0, e = 0, f = 1, touching = null;
-    forNear(s.x, s.y, CFG.fightR, (o) => {
-      if (o === s) return;
+    // the neighbour search written out in place: a callback here would box sx, sy and nd2 on every soldier, every step
+    const R = CFG.fightR, bx0 = clamp(((s.x - R) / HASH) | 0, 0, HW - 1), bx1 = clamp(((s.x + R) / HASH) | 0, 0, HW - 1), by0 = clamp(((s.y - R) / HASH) | 0, 0, HH - 1), by1 = clamp(((s.y + R) / HASH) | 0, 0, HH - 1);
+    for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) { const bk = buckets[by * HW + bx]; for (let bi = 0; bi < bk.length; bi++) {
+      const o = bk[bi]; if (o === s) continue;
       const dx = o.x - s.x, dy = o.y - s.y, d2 = dx * dx + dy * dy;
       if (o.team !== s.team) {
         if (d2 < nd2) { nd2 = d2; nearE = o; }
@@ -1570,7 +1577,7 @@ function update(dt) {
         if (d2 < CFG.fightR * CFG.fightR) f++;
         if (d2 < CFG.sepR * CFG.sepR && d2 > 1e-4) { const d = Math.sqrt(d2); sx -= dx / d * (CFG.sepR - d); sy -= dy / d * (CFG.sepR - d); }
       }
-    });
+    } }
     let mx = 0, my = 0, spd = 1;
     if (touching) {
       // clash: press a little, sidestep, maybe fall. Numbers, encirclement, high ground and terrain all count.
@@ -1590,49 +1597,50 @@ function update(dt) {
       if (Math.random() < 0.5 * dt) { s.flash = 0.12; if (G.budget.clash-- > 0) AU.clash(s.team, panOf(s.x)); emit(toX((s.x + nearE.x) / 2), groundY(s.x, s.y) + 1, toZ((s.y + nearE.y) / 2), (Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.35, INK, 0.5); }
     } else {
       s.engaged = Math.max(0, s.engaged - dt);
-      const to = (tx, ty, slowR) => { const d = dist(s.x, s.y, tx, ty); if (d < 2) return; mx = (tx - s.x) / d; my = (ty - s.y) / d; if (slowR) spd = clamp(d / slowR, 0.15, 1); };
+      MV[0] = 0; MV[1] = 0; MV[2] = 1; // the steering of this step, in a scratch array (locals written from a helper would be boxed)
       if (s.mode === 'guard') {
-        if (nearE && dist(nearE.x, nearE.y, myKing.x, myKing.y) < 240) to(nearE.x, nearE.y);
-        else { const d = dist(s.x, s.y, myKing.x, myKing.y); if (d > 70) to(myKing.x, myKing.y); else if (d < 30) { mx = (s.x - myKing.x) / (d || 1) * 0.5; my = (s.y - myKing.y) / (d || 1) * 0.5; } else { mx = -(s.y - myKing.y) / d * 0.25; my = (s.x - myKing.x) / d * 0.25; } }
+        if (nearE && dist(nearE.x, nearE.y, myKing.x, myKing.y) < 240) steerTo(s, nearE.x, nearE.y);
+        else { const d = dist(s.x, s.y, myKing.x, myKing.y); if (d > 70) steerTo(s, myKing.x, myKing.y); else if (d < 30) { MV[0] = (s.x - myKing.x) / (d || 1) * 0.5; MV[1] = (s.y - myKing.y) / (d || 1) * 0.5; } else { MV[0] = -(s.y - myKing.y) / d * 0.25; MV[1] = (s.x - myKing.x) / d * 0.25; } }
       } else if (s.mode === 'wall') {
         s.march = false;
-        if (dist(s.x, s.y, s.ax, s.ay) > 4) to(s.ax, s.ay, 30);
+        if (dist(s.x, s.y, s.ax, s.ay) > 4) steerTo(s, s.ax, s.ay, 30);
       } else if (s.mode === 'hold') {
         // an attack-move: on the way, any enemy within reach of the soldier is fought; the march goes on once it is down
         if (s.atk && dist(s.x, s.y, s.ax, s.ay) < 12) s.atk = false;
         if (s.march && !s.atk && (dist(s.x, s.y, s.ax, s.ay) < 12 || (nearE && nd2 < 30 * 30))) s.march = false;
-        if (s.atk && nearE && nd2 < ATK_R * ATK_R) to(nearE.x, nearE.y);
-        else if (nearE && dist(nearE.x, nearE.y, s.ax, s.ay) < 65) to(nearE.x, nearE.y);
+        if (s.atk && nearE && nd2 < ATK_R * ATK_R) steerTo(s, nearE.x, nearE.y);
+        else if (nearE && dist(nearE.x, nearE.y, s.ax, s.ay) < 65) steerTo(s, nearE.x, nearE.y);
         else if (dist(s.x, s.y, s.ax, s.ay) > 5) {
           // a moved band walking to its new place goes round by a bridge or the ford when the river is in the way
           const fd = marchDir(s, s.ax, s.ay, s.mf);
-          if (!fd) to(s.ax, s.ay, 30); else { mx = fd[0]; my = fd[1]; }
-        } else { s.mf = null; mx = Math.cos(G.time * 0.7 + s.ph) * 0.12; my = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
+          if (!fd) steerTo(s, s.ax, s.ay, 30); else { MV[0] = fd[0]; MV[1] = fd[1]; }
+        } else { s.mf = null; MV[0] = Math.cos(G.time * 0.7 + s.ph) * 0.12; MV[1] = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
       } else if (s.mode === 'free') {
         // a squad soldier: fight what is close, otherwise keep its place in the squad
         const sq = G.squadById.get(s.sq);
         if (!sq) s.mode = 'charge';
-        else if (nearE && nd2 < (sq.plan && (sq.plan.kind === 'rally' || sq.plan.kind === 'join') ? 30 : 48) ** 2) to(nearE.x, nearE.y);
+        else if (nearE && nd2 < (sq.plan && (sq.plan.kind === 'rally' || sq.plan.kind === 'join') ? 30 : 48) ** 2) steerTo(s, nearE.x, nearE.y);
         else {
           const [tx, ty, far] = squadSlot(s, sq);
-          if (far && sq.field) { const fd = flowDir(sq.field, s.x, s.y); mx = fd[0]; my = fd[1]; }
-          else { const d = dist(s.x, s.y, tx, ty); if (d > 3) { if (walkable(s.x + (tx - s.x) / d * 18, s.y + (ty - s.y) / d * 18)) to(tx, ty, 20); else { const fd = flowDirTo(s, tx, ty); mx = fd[0]; my = fd[1]; } } }
+          if (far && sq.field) { const fd = flowDir(sq.field, s.x, s.y); MV[0] = fd[0]; MV[1] = fd[1]; }
+          else { const d = dist(s.x, s.y, tx, ty); if (d > 3) { if (walkable(s.x + (tx - s.x) / d * 18, s.y + (ty - s.y) / d * 18)) steerTo(s, tx, ty, 20); else { const fd = flowDirTo(s, tx, ty); MV[0] = fd[0]; MV[1] = fd[1]; } } }
         }
       } else if (s.mode === 'cmd') {
         const c = G.cmds[s.team];
         if (!c) s.mode = 'hold';
-        else if (nearE && nd2 < 26 * 26) to(nearE.x, nearE.y);
+        else if (nearE && nd2 < 26 * 26) steerTo(s, nearE.x, nearE.y);
         // a band being moved waits while the finger is still down (the ring shows where it will go) and sets off when it
         // lifts, as an order in other strategy games; other gatherings walk to the spot at once
-        else if (c.move) { mx = Math.cos(G.time * 0.7 + s.ph) * 0.12; my = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
-        else { const tx = c.x + s.cox, ty = c.y + s.coy, fd = marchDir(s, tx, ty, null); if (!fd) to(tx, ty, 30); else { mx = fd[0]; my = fd[1]; } }
+        else if (c.move) { MV[0] = Math.cos(G.time * 0.7 + s.ph) * 0.12; MV[1] = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
+        else { const tx = c.x + s.cox, ty = c.y + s.coy, fd = marchDir(s, tx, ty, null); if (!fd) steerTo(s, tx, ty, 30); else { MV[0] = fd[0]; MV[1] = fd[1]; } }
       } else {
         // charge: surround the enemy king, each soldier taking its own side of him
         const od = dist(s.x, s.y, foeKing.x, foeKing.y);
-        if (od < 110) to(foeKing.x + Math.cos(s.ph) * 21, foeKing.y + Math.sin(s.ph) * 21);
-        else { const fd = flowDir(G.fields[s.team], s.x, s.y); mx = fd[0]; my = fd[1]; }
-        if (nearE && nd2 < 30 * 30) { const d = Math.sqrt(nd2), ux = (nearE.x - s.x) / d, uy = (nearE.y - s.y) / d; if (ux * mx + uy * my > 0.3) { mx = mx * 0.4 + ux * 0.6; my = my * 0.4 + uy * 0.6; } }
+        if (od < 110) steerTo(s, foeKing.x + Math.cos(s.ph) * 21, foeKing.y + Math.sin(s.ph) * 21);
+        else { const fd = flowDir(G.fields[s.team], s.x, s.y); MV[0] = fd[0]; MV[1] = fd[1]; }
+        if (nearE && nd2 < 30 * 30) { const d = Math.sqrt(nd2), ux = (nearE.x - s.x) / d, uy = (nearE.y - s.y) / d; if (ux * MV[0] + uy * MV[1] > 0.3) { MV[0] = MV[0] * 0.4 + ux * 0.6; MV[1] = MV[1] * 0.4 + uy * 0.6; } }
       }
+      mx = MV[0]; my = MV[1]; spd = MV[2];
     }
     const sw = Math.sin(G.time * 8 + s.ph) * 0.3, base = CFG.speed * SPEED[gridT(s.x, s.y)] * spd * (s.mode === 'cmd' || s.march ? CFG.march : s.mode === 'charge' || (s.mode === 'free' && (G.squadById.get(s.sq) || 0).force) ? CFG.run : 1); // an order is marched and a charge run, not walked
     const tvx = (mx - my * sw) * base + sx * 5, tvy = (my + mx * sw) * base + sy * 5;
@@ -1701,6 +1709,9 @@ function update(dt) {
   updateHud();
 }
 // commanded soldiers far from the finger walk the cheapest way there using a quick local steer
+// steer soldier s toward (tx, ty), writing the direction (and a slow-down near the end, if slowR) into MV
+const MV = new Float64Array(3);
+function steerTo(s, tx, ty, slowR) { const dx = tx - s.x, dy = ty - s.y, d = Math.sqrt(dx * dx + dy * dy); if (d < 2) return; MV[0] = dx / d; MV[1] = dy / d; if (slowR) MV[2] = clamp(d / slowR, 0.15, 1); }
 function flowDirTo(s, tx, ty) {
   const d = dist(s.x, s.y, tx, ty), ux = (tx - s.x) / d, uy = (ty - s.y) / d;
   for (const off of [0, 0.5, -0.5, 1, -1, 1.5, -1.5]) { const c = Math.cos(off), sn = Math.sin(off), vx = ux * c - uy * sn, vy = ux * sn + uy * c; if (walkable(s.x + vx * 24, s.y + vy * 24)) return [vx, vy]; }

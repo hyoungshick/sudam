@@ -12,7 +12,7 @@ export const TERRAIN_NAME = ['들', '산', '강', '다리', '돌밭', '숲', '�
 
 export const CFG = {
   // 300 soldiers a side: about the number of stones a full Go game puts on the board
-  cap: 300, maxBatch: 48, cooldown: 1.0, kiMax: 120, kiStart: 40, kiCost: 1, kiRegen: 1.2, kiTerr: 330, kiFlag: 0.25,
+  cap: 400, maxBatch: 48, cooldown: 1.0, kiMax: 120, kiStart: 40, kiCost: 1, kiRegen: 1.2, kiTerr: 330, kiFlag: 0.25,
   speed: 30, kingSpeed: 40, sepR: 9.5, contactR: 13, fightR: 40, aggro: 75, koBase: 0.2, encircleMul: 1.9,
   kingR: 70, kingHP: 100, eyeCells: 6, kingNoSeal: 280, kingDpsMax: 12, homeAtt: 0.75, homeDef: 0.8, foeDef: 1.25, cmdR: 260, march: 1, run: 1, lineGap: 14, reliefFar: 220, reliefInfl: 3.5, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.66, groupMax: 90
 };
@@ -21,7 +21,7 @@ export const SWEEP_STEPS = 32; // the sweep line crosses the board every two bar
 
 export const mulberry32 = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-export const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+export const dist = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return Math.sqrt(dx * dx + dy * dy); };
 export const smooth = (e0, e1, x) => { const t = clamp((x - e0) / (e1 - e0), 0, 1); return t * t * (3 - 2 * t); };
 export const toX = (x) => x / 10 - W / 20, toZ = (y) => y / 10 - H / 20;
 
@@ -227,7 +227,7 @@ export function heightAt(m, x, y) {
   return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
 }
 export function bridgeDeck(m, x, y) {
-  for (const by of m.bridges) {
+  for (let i = 0; i < m.bridges.length; i++) { const by = m.bridges[i];
     if (Math.abs(y - by) < 22) { const dx = (x - riverX(m, y)) / (CFG.riverHalf + 14); if (Math.abs(dx) < 1) return 0.35 + 0.55 * (1 - dx * dx); }
   }
   return null;
@@ -240,13 +240,12 @@ export function dijkstra(m, tx, ty, dens, out) {
   d.fill(1e9);
   let hs = 0;
   const push = (v, k) => { let i = hs++; HEAP_K[i] = k; HEAP_V[i] = v; while (i > 0) { const p = (i - 1) >> 1; if (HEAP_K[p] <= HEAP_K[i]) break; const tk = HEAP_K[p], tv = HEAP_V[p]; HEAP_K[p] = HEAP_K[i]; HEAP_V[p] = HEAP_V[i]; HEAP_K[i] = tk; HEAP_V[i] = tv; i = p; } };
-  let popV = 0, popK = 0;
-  const pop = () => { popV = HEAP_V[0]; popK = HEAP_K[0]; hs--; HEAP_K[0] = HEAP_K[hs]; HEAP_V[0] = HEAP_V[hs]; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let s = i; if (l < hs && HEAP_K[l] < HEAP_K[s]) s = l; if (r < hs && HEAP_K[r] < HEAP_K[s]) s = r; if (s === i) break; const tk = HEAP_K[s], tv = HEAP_V[s]; HEAP_K[s] = HEAP_K[i]; HEAP_V[s] = HEAP_V[i]; HEAP_K[i] = tk; HEAP_V[i] = tv; i = s; } };
+  const pop = () => { hs--; HEAP_K[0] = HEAP_K[hs]; HEAP_V[0] = HEAP_V[hs]; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let s = i; if (l < hs && HEAP_K[l] < HEAP_K[s]) s = l; if (r < hs && HEAP_K[r] < HEAP_K[s]) s = r; if (s === i) break; const tk = HEAP_K[s], tv = HEAP_V[s]; HEAP_K[s] = HEAP_K[i]; HEAP_V[s] = HEAP_V[i]; HEAP_K[i] = tk; HEAP_V[i] = tv; i = s; } };
   const s = cellIndex(tx, ty);
   d[s] = 0; push(s, 0);
   while (hs > 0) {
     if (hs >= N * 8 - 8) break;
-    pop(); const c = popV, dc = popK;
+    const c = HEAP_V[0], dc = HEAP_K[0]; pop();
     if (dc > d[c]) continue;
     const cx = c % GW, cy = (c / GW) | 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
