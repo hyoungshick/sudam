@@ -1,0 +1,47 @@
+# Deletes branches whose work is already all in main, each time main moves (and on demand from the Actions tab).
+# Kept: main, the branches listed in KEEP, any branch with an open pull request, and any branch that has a commit
+# main does not have. Uses the repository's own token, so it needs no personal access.
+name: Clean up merged branches
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: cleanup-branches
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Delete branches already merged into main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP: "main release-latest android-signing"
+        run: |
+          set -euo pipefail
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
+          open=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[].head.ref')
+          deleted=0
+          for ref in $(git for-each-ref --format='%(refname:strip=3)' refs/remotes/origin); do
+            [ "$ref" = "HEAD" ] && continue
+            case " $KEEP " in *" $ref "*) echo "keep (listed): $ref"; continue;; esac
+            if printf '%s\n' "$open" | grep -qxF "$ref"; then echo "keep (open pull request): $ref"; continue; fi
+            if git merge-base --is-ancestor "refs/remotes/origin/$ref" refs/remotes/origin/main; then
+              echo "delete (merged): $ref"
+              git push origin --delete "$ref" && deleted=$((deleted + 1)) || echo "could not delete: $ref"
+            else
+              echo "keep (not in main): $ref"
+            fi
+          done
+          echo "deleted $deleted branch(es)"
