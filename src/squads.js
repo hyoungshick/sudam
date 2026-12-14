@@ -50,7 +50,10 @@ function decide(sq, members) {
   // 2. storm the king when the odds are good: count everyone of ours already near him
   const def = near(EK.x, EK.y, 170, foe), att = near(EK.x, EK.y, 260, tm) + (dist(sq.cx, sq.cy, EK.x, EK.y) < 260 ? 0 : n);
   const behind = G.score[tm] < G.score[foe] - 30 && G.timeLeft < 70;
-  if (att > def * 1.4 + 4 || (behind && att > def)) cand.push({ kind: 'king', x: EK.x, y: EK.y, score: 60 + (att - def * 1.4) * 2.2 + (behind ? 25 : 0) + (EK.hp < 50 ? 15 : 0) - travel(EK.x, EK.y) * 0.03 });
+  // a siege that has gone on for 15 s without hurting the king is given up for 25 s: the squad goes raiding, hunting or back to
+  // the river instead of standing at the edge of his guard (입문 keeps hanging about)
+  const lvT = G.ai && G.ai[tm] && G.ai[tm].lv, banned = lvT && lvT.stale && G.time < (sq.kingBan || 0);
+  if (!banned && (att > def * 1.4 + 4 || (behind && att > def))) cand.push({ kind: 'king', x: EK.x, y: EK.y, score: 60 + (att - def * 1.4) * 2.2 + (behind ? 25 : 0) + (EK.hp < 50 ? 15 : 0) - travel(EK.x, EK.y) * 0.03 });
 
   // 3. close the net on a half-surrounded enemy group we can take
   for (const g of G.groups || []) {
@@ -92,6 +95,14 @@ function decide(sq, members) {
   // keep the current plan unless the new one is clearly better
   const cur = sq.plan && cand.find((c) => c.kind === sq.plan.kind && dist(c.x, c.y, sq.plan.x, sq.plan.y) < 120);
   if (cur && best !== cur && best.score < cur.score * 1.2 + 6) best = cur;
+  if (best.kind === 'king') {
+    if (!sq.kingSince) { sq.kingSince = G.time; sq.kingHp = EK.hp; }
+    // ...unless the siege is paying for itself: the rival keeps more soldiers by his king than the squad has, so they are tied up
+    else if (lvT && lvT.stale && G.time - sq.kingSince > 15 && EK.hp > sq.kingHp - 5 && near(EK.x, EK.y, 250, foe) < n * 1.3) {
+      sq.kingBan = G.time + 25; sq.kingSince = 0;
+      best = null; for (const c of cand) if (c.kind !== 'king' && (!best || c.score > best.score)) best = c;
+    }
+  } else sq.kingSince = 0;
   if (!sq.plan || best.kind !== sq.plan.kind || dist(best.x, best.y, sq.plan.x, sq.plan.y) > 60) sq.planT = ctx.G.time;
   sq.plan = best;
 }
