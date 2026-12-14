@@ -250,5 +250,17 @@
   "en": "You missed this one. The game isn't over, though. Play it to the end.",
   "ja": "この務めは逃したのう。じゃが盤はまだ続いておる。最後まで打ちなされ。",
   "zh": "这次的任务没做成。不过棋局还没完，下到最后吧。"
+ },
+ "tut-atk": {
+  "ko": "병사가 넉넉하군. 우리 무리를 두 번 톡톡 눌러 고르고, 강 건너 갈 곳을 두 번 톡톡 누르게. 가는 길에 만나는 적과 싸우며 건너가네.",
+  "en": "You have soldiers to spare. Tap a band of ours twice to pick it, then tap twice where it should go over the river. It fights whatever it meets on the way.",
+  "ja": "兵に余裕があるの。味方の一団を二度たたいて選び、川向こうの行き先を二度たたきなされ。途中で出会う敵と戦いながら渡っていくぞ。",
+  "zh": "士兵很充足。连点我方队伍两下选中它，再在河对岸的目的地连点两下。队伍会一路与遇到的敌人交战着过河。"
+ },
+ "tut-atk-pc": {
+  "ko": "병사가 넉넉하군. 우리 무리를 더블클릭해 고르고, 강 건너 갈 곳을 더블클릭하게. 가는 길에 만나는 적과 싸우며 건너가네.",
+  "en": "You have soldiers to spare. Double-click a band of ours to pick it, then double-click where it should go over the river. It fights whatever it meets on the way.",
+  "ja": "兵に余裕があるの。味方の一団をダブルクリックして選び、川向こうの行き先をダブルクリックしなされ。途中で出会う敵と戦いながら渡っていくぞ。",
+  "zh": "士兵很充足。双击我方队伍选中它，再双击河对岸的目的地。队伍会一路与遇到的敌人交战着过河。"
  }
 }
