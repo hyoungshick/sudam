@@ -2790,7 +2790,7 @@ function isFlick(e) {
 // rival king sends it at him, a tap on the band itself lets it go. A finger that stays down on the second tap and drags
 // leads the band at once. Two taps on the rival king send our soldiers near him on his side at him.
 // A tap is a press lifted within a fifth of a second, barely moved.
-let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 200, MOVE_R = 105, CHARGE_R = 500, SEL_MS = 6000;
+let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 200, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
 let lastActAt = 0, tapSeq = 0, lastOrder = null;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
