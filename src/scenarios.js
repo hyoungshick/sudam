@@ -3,7 +3,7 @@ import { t } from './i18n.js';
 // player's side, where every gesture is taught as the game calls for it. The four days after it are one problem each
 // (take a band, save a band, hold the king, strike back), and each opens with a short scene (day, scene) so the days
 // read as one story: 동이 comes back for more, 돌쇠 the woodcutter sits down in his place, and the school lets the player go.
-// Each step sets up the board, shows ink guide marks (where to press, which line to draw, when to flick or tap twice),
+// Each step sets up the board, shows ink guide marks (where to press, which line to draw, where to tap twice),
 // and is judged by check() every frame and timeout() when time runs out. guide(A) returns the current mark:
 //   { kind: 'press' | 'flick' | 'path' | 'tap2' | 'note', at: {x, y}, pts: [[x, y], ...], text: 'g1' }
 // text is a key; the Korean lives here (g1, g2, ...) and translations in src/lang as sc.<id>.g1 and so on.
@@ -49,18 +49,22 @@ export const SCENARIOS = [
       // the best open ground for a seal near our king, on the river side, away from the spots already used
       const sealSpot = (avoid, far) => { const x0 = K.x + S.dir * (far ? 170 : 50), x1 = K.x + S.dir * (far ? 420 : 280), b = A.bestSeal({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: K.y - 170, y1: K.y + 170 }, 16, avoid); return b || A.near(K.x + S.dir * (far ? 260 : 120), K.y); };
       // where a moved band should go: over the river and close enough to 동이's king for a charge to reach it
-      const moveTo = () => { const E = G.sides[1].king; return A.spot((E.x - S.dir * 440) / A.W, (E.y + (S.mf.y - E.y) * 0.4) / A.H); };
+      const moveTo = (from) => { const E = G.sides[1].king, f = from || S.mf; return A.spot((E.x - S.dir * 440) / A.W, (E.y + (f.y - E.y) * 0.4) / A.H); };
       const aim = () => {
         if (S.cur === 'seal') { if (!S.p1 || !A.can(S.p1)) S.p1 = sealSpot([]); S.g = { kind: 'press', at: S.p1, area: 70 }; }
         else if (S.cur === 'seal2') { if (!S.p2s || !A.can(S.p2s)) S.p2s = sealSpot([S.p1], true); S.g = { kind: 'press', at: S.p2s, area: 70 }; }
         else if (S.cur === 'line') { if ((!A.drawable(S.wall)) && t - (S.wt || -9) > 0.4) { S.wt = t; S.wall = A.bestWall(A.riverArcs(0.15, 0.85)) || A.bestWall(A.riverArcs(0.15, 0.85).concat(A.edgeArcs())); } S.g = S.wall ? { kind: 'path', pts: S.wall } : null; }
-        else if (S.cur === 'pale') { if (!S.p2 || !A.can(S.p2)) S.p2 = sealSpot([S.p1, S.p2s], true); S.g = { kind: 'flick', at: S.p2 }; }
         else if (S.cur === 'guard') { const f = foesNear(); if (f.n) { const d = Math.hypot(f.x - K.x, f.y - K.y) || 1; S.gp = A.near(K.x + (f.x - K.x) / d * 70, K.y + (f.y - K.y) / d * 70); } S.g = S.gp ? { kind: 'press', at: S.gp } : null; }
         else if (S.cur === 'move') {
           // a band of ours near the river, and a spot over the river to lead it to (looked for again while no move is under way)
           if (!G.cmds[0] && t - (S.ct || -9) > 1.5) { S.ct = t; S.mf = A.moveSpot(K.x + S.dir * 320, K.y, 8) || S.mf; if (S.mf) S.mt = moveTo(); }
           S.g = S.mf && !G.cmds[0] && !S.moved ? { kind: 'move', at: S.mf, to: S.mt } : null;
         } else if (S.cur === 'charge') { const E = G.sides[1].king; S.g = { kind: 'tap2', at: { x: E.x, y: E.y } }; }
+        else if (S.cur === 'atk') {
+          // two taps on a band of ours to pick it, then two taps over the river: the band fights its way there
+          if (!G.sel && t - (S.at || -9) > 1.5) { S.at = t; S.af = A.moveSpot(K.x + S.dir * 200, K.y, 6) || S.af; if (S.af) S.atTo = moveTo(S.af); }
+          S.g = G.sel ? { kind: 'tap2', at: S.atTo } : S.af ? { kind: 'tap2', at: S.af } : null;
+        }
       };
       // 동이's soldiers close to our king: how many, and where they stand on average
       const foesNear = () => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.team === 1 && Math.hypot(s.x - K.x, s.y - K.y) < 260) { x += s.x; y += s.y; n++; } return { n, x: n ? x / n : K.x, y: n ? y / n : K.y }; };
@@ -73,7 +77,6 @@ export const SCENARIOS = [
         if (S.cur === 'seal') { if (st.dark > 0 || gave) { finish(st.dark > 0 ? 'tut.seal_ok' : null); S.cool = t + (st.dark > 0 ? 5 : 0.5); } }
         else if (S.cur === 'seal2') { if (st.dark > 1 || gave) finish(); }
         else if (S.cur === 'line') { if (st.line > 0 || gave) finish(st.line > 0 ? 'tut.line_ok' : null); }
-        else if (S.cur === 'pale') { if (st.pale > 0 || gave) finish(); }
         else if (S.cur === 'guard') { if (st.dark > S.dark0 || gave) { finish(st.dark > S.dark0 ? 'tut.guard_ok' : null); S.cool = t + 15; } } // no reminder of the same thing right after
         else if (S.cur === 'move') {
           // moved, and a band now stands over the river: on to the charge
@@ -84,6 +87,7 @@ export const SCENARIOS = [
           else if (S.moved && performance.now() - S.moved > 25000) { S.moved = 0; S.cmd0 = st.cmd; S.real = performance.now(); A.slow(true); }
           else if (!S.moved && gave) finish();
         } else if (S.cur === 'charge') { if (st.dtap > 0 || gave) finish(st.dtap > 0 ? 'tut.dtap_ok' : null); }
+        else if (S.cur === 'atk') { if ((st.atk || 0) > S.atk0 || gave) finish(); }
         return;
       }
       if (S.g && S.gUntil && t > S.gUntil) S.g = null;
@@ -130,8 +134,12 @@ export const SCENARIOS = [
       // the first time 동이's band comes at our king: why a dark seal is the answer (it stays and holds its ground), shown
       // between the king and the band; the gesture is already known, so only the reason and the spot are new
       if (S.ready && !S.done.guard && F.n >= 4 && room >= 10 && sd.ki >= 20) { S.dark0 = st.dark; S.gp = null; return begin('guard', 'tut.guard', false); }
-      // a pale seal when there are soldiers and room to spare: a squad that goes off on its own, so the player's hand is free
-      if (!S.done.pale && t >= 60 && (mine >= 35 || t >= 80) && room >= 12 && sd.ki >= 25) return begin('pale', 'tut.pale', st.pale > 0);
+      // with soldiers to spare: the attack-move, the way to send a band over the river through 동이's soldiers (picking a band
+      // with two taps is learnt here, before the drag of the move lesson)
+      if (S.ready && !S.done.atk && t >= 60 && (mine >= 35 || t >= 80) && t >= S.cool && t - (S.atkTry || -9) > 2) {
+        S.atkTry = t; if (st.atk > 0) { S.done.atk = 1; return; }
+        S.af = A.moveSpot(K.x + S.dir * 200, K.y, 6); if (S.af) { S.atk0 = st.atk || 0; S.atTo = moveTo(S.af); return begin('atk', 'tut.atk', false); }
+      }
       // moving and the charge come when the army is (nearly) full, the moment where pressing makes no more soldiers and the
       // ones already on the board have to be used; failing that, at 110 seconds
       if (!S.done.move && t >= 70 && (room <= 30 || t >= 110) && t - (S.cmdTry || -9) > 2) {

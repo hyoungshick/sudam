@@ -579,7 +579,7 @@ function newGame(mode, keepMap, opts) {
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
     infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1, passNew: [0, 0],
-    flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
+    flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0, atk: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
     ai: [0, 1].map(() => ({ t: 0, next: 1.0 + Math.random() * 0.5, cmdT: 10 + Math.random() * 2 }))
   };
   // nigiri: the golden line starts on the 선수 side and settles that side first; 후수 receives 덤
@@ -780,8 +780,11 @@ function endHold(id, light, quiet) {
   // a flick (pale seal): the finger shot off a short way at once. Fast enough, short enough, soon enough; a long fast
   // swipe is a line, a slow drift is not a flick, and with a mouse the right button decides (h.pale)
   const flick = h.line && far <= FLICK_MAX_PX && moveMs <= FLICK_MAX_MS && (light || far / Math.max(1, moveMs) >= 0.2);
-  if (lastPointer === 'touch') light = h.line ? flick : !!h.pale; // a finger slipping as it lifts is not a flick
-  const flickLine = light && h.line && far <= FLICK_MAX_PX;
+  // the pale seal is no longer a player's: a flick (or the right button) makes the same seal as a still lift, so a finger
+  // slipping as it lifts never turns a seal into a squad. Its place in the hand is taken by the attack-move of a picked
+  // band (two taps on the spot it should go to). Rivals still send squads of their own (placePoint with 'free')
+  const flickLine = (lastPointer === 'touch' ? flick : !!h.pale) && h.line && far <= FLICK_MAX_PX;
+  light = false;
   // a stroke too short to be a line (the finger only slid a little) is the seal the hand was making
   if (h.line && !flickLine && far < LINE_MIN_PX) h.line = false;
   // the brush trails the finger a little while drawing; on lifting, the line is carried on to where the finger was
@@ -1595,8 +1598,11 @@ function update(dt) {
         s.march = false;
         if (dist(s.x, s.y, s.ax, s.ay) > 4) to(s.ax, s.ay, 30);
       } else if (s.mode === 'hold') {
-        if (s.march && (dist(s.x, s.y, s.ax, s.ay) < 12 || (nearE && nd2 < 30 * 30))) s.march = false;
-        if (nearE && dist(nearE.x, nearE.y, s.ax, s.ay) < 65) to(nearE.x, nearE.y);
+        // an attack-move: on the way, any enemy within reach of the soldier is fought; the march goes on once it is down
+        if (s.atk && dist(s.x, s.y, s.ax, s.ay) < 12) s.atk = false;
+        if (s.march && !s.atk && (dist(s.x, s.y, s.ax, s.ay) < 12 || (nearE && nd2 < 30 * 30))) s.march = false;
+        if (s.atk && nearE && nd2 < ATK_R * ATK_R) to(nearE.x, nearE.y);
+        else if (nearE && dist(nearE.x, nearE.y, s.ax, s.ay) < 65) to(nearE.x, nearE.y);
         else if (dist(s.x, s.y, s.ax, s.ay) > 5) {
           // a moved band walking to its new place goes round by a bridge or the ford when the river is in the way
           const fd = marchDir(s, s.ax, s.ay, s.mf);
@@ -1947,6 +1953,7 @@ function drawCues(now) {
   if (!G || G.over) return;
   const word = (x, y, w, a) => { gx.save(); gx.globalAlpha = a; gx.font = '600 14px "Noto Serif KR", serif'; gx.textAlign = 'center'; gx.textBaseline = 'middle'; gx.lineWidth = 3; gx.strokeStyle = 'rgba(247,241,228,0.95)'; gx.strokeText(w, x, y); gx.fillStyle = 'rgba(32,31,35,0.95)'; gx.fillText(w, x, y); gx.restore(); };
   const c = G.cmds[0]; if (c && c.move) { const [x, y] = scr(c.x, c.y); word(x, y - 36, tr('cue.move'), 1); }
+  if (G.atkCue) { const age = performance.now() - G.atkCue.at; if (age > 1200) G.atkCue = null; else { const [x, y] = scr(G.atkCue.x, G.atkCue.y); word(x, y - 30, tr('cue.atk'), 1 - age / 1200); } }
   const f = G.chargeFx; if (f) {
     const a = 1 - (performance.now() - f.t0) / 1800; if (a <= 0) { G.chargeFx = null; return; }
     const k = G.sides[1 - f.team].king, [x0, y0] = scr(f.x, f.y), [x1, y1] = scr(k.x, k.y), d = Math.hypot(x1 - x0, y1 - y0) || 1, ux = (x1 - x0) / d, uy = (y1 - y0) / d;
@@ -2217,7 +2224,7 @@ function updatePcKeys() {
   if (pcKeysLang !== getLang()) {
     pcKeysLang = getLang();
     const row = (k, m) => `<tr><td>${m ? MOUSE_SVG(m) + ' ' : ''}${t('pc.' + k)}</td><td>${t('pc.' + k + 'D')}</td></tr>`;
-    el.innerHTML = `<div class="hd">${MOUSE_SVG('')}${t('pc.title')}</div><table>${row('l', 'l')}${row('r', 'r')}${row('drag', 'l')}${row('hold', 'l')}${row('dbl', 'l')}</table>`;
+    el.innerHTML = `<div class="hd">${MOUSE_SVG('')}${t('pc.title')}</div><table>${row('l', 'l')}${row('r', 'l')}${row('drag', 'l')}${row('hold', 'l')}${row('dbl', 'l')}</table>`;
   }
 }
 $('pcKeys').onclick = () => { $('pcKeys').classList.toggle('small'); try { localStorage.setItem('sudam.pckeys', $('pcKeys').classList.contains('small') ? '0' : '1'); } catch (_) { /* ignore */ } };
@@ -2829,8 +2836,18 @@ function pressAt(id, x, y, pale, sx, sy) {
   // the second of two taps
   if (sx !== undefined && now - lastTap.t < 380 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
     lastTap.t = 0; tapSeq++; cancelTapHold();
-    // the first tap sent a picked band off: take that back, the two taps are a new pick
-    if (lastOrder && now - lastOrder.at < 450) { for (const s of lastOrder.list) if (s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; } G.stats.cmd--; lastOrder = null; }
+    // the first tap sent a picked band off. Two taps where no other band of ours stands make it an attack-move: the band
+    // goes on to that spot fighting whatever it meets on the way. Two taps on another band take the first back and pick
+    if (lastOrder && now - lastOrder.at < 450) {
+      const sent = new Set(lastOrder.list), other = G.soldiers.some((s) => movable(s) && !sent.has(s) && dist(s.x, s.y, x, y) < MOVE_R);
+      if (!other && !onKing) {
+        const list = lastOrder.list.filter((s) => s.mode === 'hold'); lastOrder = null;
+        for (const s of list) { s.atk = true; s.march = true; }
+        G.stats.atk = (G.stats.atk || 0) + 1; learn('atk'); atkMark(x, y); AU.cmd(0, panOf(x)); hintOnce('atk', t('hint.atk'), 2);
+        return 'atk';
+      }
+      for (const s of lastOrder.list) if (s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } G.stats.cmd--; lastOrder = null;
+    }
     clearSel();
     if (onKing) { if (chargeKing(0)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } return 'charge'; }
     const pick = G.soldiers.filter((s) => movable(s) && dist(s.x, s.y, x, y) < MOVE_R);
@@ -2956,6 +2973,9 @@ function releaseAt(id, light) {
 }
 // where a band was sent: a small ring of ink that opens and fades
 function orderMark(x, y) { splash(x, y, TEAMS[0].dark, 8, 2.5, 0.7); }
+// an attack-move: how far from a marching soldier an enemy is taken on, and its mark (a heavier splash and a word)
+const ATK_R = CFG.fightR; // (the neighbour search reaches this far)
+function atkMark(x, y) { splash(x, y, TEAMS[0].col, 14, 3.5, 0.9); splash(x, y, INK, 6, 2.5, 0.7); G.atkCue = { x, y, at: performance.now() }; }
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (!G || G.over || uiOpen()) return;
