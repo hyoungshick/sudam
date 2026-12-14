@@ -890,14 +890,37 @@ function beginCmd(team, x, y, ai, full, reach) {
   AU.cmd(team, panOf(x));
 }
 // the nearest dry ground to a spot (a moved band asked to stand in the river stands on its bank)
-function nearWalk(x, y) {
-  if (walkable(x, y)) return [x, y];
-  for (let r = 10; r <= 90; r += 10) for (let a = 0; a < 16; a++) { const px = x + Math.cos(a / 16 * 6.283) * r, py = y + Math.sin(a / 16 * 6.283) * r; if (walkable(px, py)) return [px, py]; }
-  return null;
+// the nearest ground a soldier can stand on; given a reference point (the band's centre), only ground on the same side
+// of the river as it, so a place that fell in the water is not moved to the far bank
+function nearWalk(x, y, rx, ry) {
+  const side = rx === undefined || !walkable(rx, ry) ? -1 : sideOf(rx, ry), ok = (px, py) => walkable(px, py) && (side < 0 || sideOf(px, py) === side);
+  if (ok(x, y)) return [x, y];
+  for (let r = 10; r <= 90; r += 10) for (let a = 0; a < 16; a++) { const px = x + Math.cos(a / 16 * 6.283) * r, py = y + Math.sin(a / 16 * 6.283) * r; if (ok(px, py)) return [px, py]; }
+  return side >= 0 ? nearWalk(x, y) : null;
+}
+// a path field to where a band was sent (round by a bridge or the ford, round mountains), shared by its soldiers; the last
+// few are kept so bands sent to the same place do not build it again
+function moveField(x, y) {
+  const C = G.moveFields || (G.moveFields = []);
+  for (const f of C) if (dist(f.x, f.y, x, y) < 30) return f;
+  if (C.length >= 4) C.shift();
+  const f = { x, y, field: dijkstra(MAP, x, y, null, new Float32Array(N)) };
+  C.push(f); return f;
+}
+// a soldier walking to (tx, ty) as part of a band sent to the field's spot: straight when the way is open and on the same
+// side of the river, otherwise along the field (and the old feel-the-way step when there is no field)
+function marchDir(s, tx, ty, mf) {
+  const d = dist(s.x, s.y, tx, ty);
+  if (d < 1e-3) return [0, 0];
+  const same = sideOf(s.x, s.y) === sideOf(tx, ty);
+  if (same && (d < 40 || walkable(s.x + (tx - s.x) / d * 18, s.y + (ty - s.y) / d * 18))) return null; // straight: the caller walks there
+  if (mf && dist(s.x, s.y, mf.x, mf.y) > 24) return flowDir(mf.field, s.x, s.y);
+  return flowDirTo(s, tx, ty);
 }
 function endCmd(team) {
   const c = G.cmds[team]; if (!c) return;
-  for (const s of G.soldiers) if (s.team === team && s.mode === 'cmd') { s.mode = 'hold'; const ax = c.x + s.cox, ay = c.y + s.coy; [s.ax, s.ay] = nearWalk(ax, ay) || [s.x, s.y]; }
+  const mf = c.move ? moveField(c.x, c.y) : null;
+  for (const s of G.soldiers) if (s.team === team && s.mode === 'cmd') { s.mode = 'hold'; const ax = c.x + s.cox, ay = c.y + s.coy; [s.ax, s.ay] = nearWalk(ax, ay, c.x, c.y) || [s.x, s.y]; s.mf = mf; }
   scene.remove(c.ring); disposeGroup(c.ring); G.cmds[team] = null;
 }
 
@@ -1576,9 +1599,9 @@ function update(dt) {
         if (nearE && dist(nearE.x, nearE.y, s.ax, s.ay) < 65) to(nearE.x, nearE.y);
         else if (dist(s.x, s.y, s.ax, s.ay) > 5) {
           // a moved band walking to its new place goes round by a bridge or the ford when the river is in the way
-          const d = dist(s.x, s.y, s.ax, s.ay);
-          if (d < 40 || walkable(s.x + (s.ax - s.x) / d * 18, s.y + (s.ay - s.y) / d * 18)) to(s.ax, s.ay, 30); else { const fd = flowDirTo(s, s.ax, s.ay); mx = fd[0]; my = fd[1]; }
-        } else { mx = Math.cos(G.time * 0.7 + s.ph) * 0.12; my = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
+          const fd = marchDir(s, s.ax, s.ay, s.mf);
+          if (!fd) to(s.ax, s.ay, 30); else { mx = fd[0]; my = fd[1]; }
+        } else { s.mf = null; mx = Math.cos(G.time * 0.7 + s.ph) * 0.12; my = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
       } else if (s.mode === 'free') {
         // a squad soldier: fight what is close, otherwise keep its place in the squad
         const sq = G.squadById.get(s.sq);
@@ -1593,7 +1616,10 @@ function update(dt) {
         const c = G.cmds[s.team];
         if (!c) s.mode = 'hold';
         else if (nearE && nd2 < 26 * 26) to(nearE.x, nearE.y);
-        else { const tx = c.x + s.cox, ty = c.y + s.coy; if (dist(s.x, s.y, tx, ty) < 80) to(tx, ty, 30); else { const fd = flowDirTo(s, tx, ty); mx = fd[0]; my = fd[1]; } }
+        // a band being moved waits while the finger is still down (the ring shows where it will go) and sets off when it
+        // lifts, as an order in other strategy games; other gatherings walk to the spot at once
+        else if (c.move) { mx = Math.cos(G.time * 0.7 + s.ph) * 0.12; my = Math.sin(G.time * 0.9 + s.ph) * 0.12; }
+        else { const tx = c.x + s.cox, ty = c.y + s.coy, fd = marchDir(s, tx, ty, null); if (!fd) to(tx, ty, 30); else { mx = fd[0]; my = fd[1]; } }
       } else {
         // charge: surround the enemy king, each soldier taking its own side of him
         const od = dist(s.x, s.y, foeKing.x, foeKing.y);
@@ -1872,7 +1898,7 @@ function scenarioAPI() {
 
 // ===================================================================== drawing
 const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s3 = new THREE.Vector3(), p3 = new THREE.Vector3(), e3 = new THREE.Euler(), off = new THREE.Vector3(), tmpC = new THREE.Color();
-const WHITE = new THREE.Color(0xffffff);
+const WHITE = new THREE.Color(0xffffff), FIXED = new THREE.Color(0x8a857c); // FIXED: soldiers a pick cannot move, greyed for a moment
 // small ink rings where the player's squads are heading
 const markPool = [];
 function drawSquadMarks() {
@@ -1894,7 +1920,9 @@ let guideShown = '';
 function showDeny(team, x, y, kind) {
   const fx = { x, y, kind, t0: performance.now(), pts: [], near: [] };
   if (kind === 'place') {
-    for (let dy = -168; dy <= 168; dy += 14) for (let dx = -168; dx <= 168; dx += 14) { const d = Math.hypot(dx, dy); if (d <= 168 && (G.holds.size ? !lineOK(team, x + dx, y + dy) : placeWhy(team, x + dx, y + dy))) fx.pts.push([x + dx, y + dy, d]); }
+    // only ground closed by the play is washed red (the enemy's land, his soldiers near): water, bridges, fords, mountains
+    // and stony ground are closed by their look already, and a red wash along the river read as a stray bar by a bridge
+    for (let dy = -168; dy <= 168; dy += 14) for (let dx = -168; dx <= 168; dx += 14) { const d = Math.hypot(dx, dy); if (d <= 168 && lineGround(x + dx, y + dy) && (G.holds.size ? !lineOK(team, x + dx, y + dy) : placeWhy(team, x + dx, y + dy))) fx.pts.push([x + dx, y + dy, d]); }
   }
   if (kind === 'ki' || kind === 'cap') { const sx = team ? 'R' : 'L', el = kind === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   G.denyFx = fx;
@@ -2050,6 +2078,7 @@ function drawFrame(dt) {
     m4.compose(p3.set(X, gy + hop - 0.05 * sc, Z), q4, s3.multiplyScalar(1.1)); outlines.setMatrixAt(i, m4);
     tmpC.copy(TEAMS[s.team].col);
     if (s.flash > 0) tmpC.lerp(WHITE, 0.6); else if (s.sel) tmpC.lerp(WHITE, 0.45 + 0.2 * Math.sin(t * 7));
+    else if (s.fixAt !== undefined && G.time - s.fixAt < PICK_FX) tmpC.lerp(FIXED, 0.7 * (1 - (G.time - s.fixAt) / PICK_FX));
     if (s.atari > 0) tmpC.lerp(INK, 0.25 + 0.25 * Math.sin(t * 12));
     bodies.setColorAt(i, tmpC);
     off.set(0, 1.42 * (1 - sq), 0).multiplyScalar(sc).applyQuaternion(q4);
@@ -2095,7 +2124,7 @@ function drawFrame(dt) {
   }
   if (!shown) lab.style.display = 'none';
   for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; if (c.grow < 1) { c.grow = Math.min(1, c.grow + dt * 4); c.ring.scale.setScalar(c.r / 10 * 2.2 * (1 - (1 - c.grow) ** 2)); c.dot.scale.setScalar(2.8 / c.ring.scale.x); } c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }
-  if (G.sel) drawSel(t);
+  if (G.pickFx) drawPickFx(); if (G.sel) drawSel(t);
   // atari rings close around groups with no way out
   while (atariPool.length < G.ataris.length) { const r = ensoMesh(INK, 0.05); scene.add(r); atariPool.push(r); }
   atariPool.forEach((r, j) => {
@@ -2809,6 +2838,7 @@ function pressAt(id, x, y, pale, sx, sy) {
     clearSel();
     if (onKing) { if (chargeKing(0)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } return 'charge'; }
     const pick = G.soldiers.filter((s) => movable(s) && dist(s.x, s.y, x, y) < MOVE_R);
+    showPickRange(x, y);
     if (!pick.length) { sayWhy(t('deny.nomove')); AU.deny(); return 'deny'; }
     // lifted at once it is a pick; dragged, the band follows the finger from here
     leadBand(id, x, y, pick, false); press.get(id).pick = pick;
@@ -2858,6 +2888,20 @@ function setSel(list) {
   AU.cmd(0, panOf(list[0].x)); hintOnce('pick', t('hint.pick'), 2.5);
 }
 function clearSel() { const S = G && G.sel; if (!S) return; for (const s of S.list) s.sel = false; scene.remove(S.ring); disposeGroup(S.ring); G.sel = null; }
+// the reach of a pick, shown for a moment as it is made: a faint ink circle of MOVE_R round the taps, and our soldiers
+// inside it that a pick cannot move (on lines and walls, guarding the king) greyed so it is plain why they stay
+const PICK_FX = 1.2;
+function showPickRange(x, y) {
+  if (G.pickFx) { scene.remove(G.pickFx.ring); disposeGroup(G.pickFx.ring); }
+  const ring = ensoMesh(INK, 0.05); ring.position.set(toX(x), groundY(x, y) + 0.3, toZ(y)); ring.scale.setScalar(MOVE_R / 4.4); scene.add(ring);
+  G.pickFx = { ring, at: G.time };
+  for (const s of G.soldiers) if (s.team === 0 && !movable(s) && dist(s.x, s.y, x, y) < MOVE_R) s.fixAt = G.time;
+}
+function drawPickFx() {
+  const F = G.pickFx, k = (G.time - F.at) / PICK_FX;
+  if (k >= 1) { scene.remove(F.ring); disposeGroup(F.ring); G.pickFx = null; return; }
+  F.ring.material.uniforms.alpha.value = 0.5 * (1 - k * k);
+}
 function drawSel(t) {
   const S = G.sel; if (performance.now() - S.at > SEL_MS) { clearSel(); return; }
   if (S.n === undefined || (S.chk = (S.chk || 0) + 1) % 15 === 0) { S.list = liveSel(); S.n = S.list.length; if (!S.n) { clearSel(); return; } }
@@ -2955,7 +2999,10 @@ function runIdent(done) {
   const el = $('ident'); $('identCopy').textContent = `© ${new Date().getFullYear()} HERSOFT`;
   // the ident opens the game once per visit: any later load in the same session (an update taken on the way back to the
   // title, the page reloaded by the browser after a game) comes straight back to the title
+  // (the app's page can also be rebuilt by the phone itself after a game, which loses the session; so the time it was
+  // last shown is kept too, and within half an hour it is not shown again)
   let updated = false; try { updated = sessionStorage.getItem('sudam.updated') === '1' || sessionStorage.getItem('sudam.ident') === '1'; sessionStorage.removeItem('sudam.updated'); sessionStorage.setItem('sudam.ident', '1'); } catch (_) { /* private mode */ }
+  try { const at = +localStorage.getItem('sudam.identAt') || 0, now = Date.now(); if (now - at < 30 * 60 * 1000) updated = true; localStorage.setItem('sudam.identAt', String(now)); } catch (_) { /* private mode */ }
   if (Q.has('notitle') || AUTOPLAY || updated) { el.remove(); done(); return; } // after an update the first touch starts the sound
   let stage = 0, t1 = 0, fin = false;
   // the chime is let ring out (or faded, when the ident is skipped) before the title and its music come in
