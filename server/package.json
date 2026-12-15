@@ -1,0 +1,7 @@
+{
+  "name": "sudam-server",
+  "private": true,
+  "type": "module",
+  "scripts": { "relay": "node relay.mjs", "selftest": "node selftest.mjs" },
+  "dependencies": { "ws": "^8.18.0" }
+}
