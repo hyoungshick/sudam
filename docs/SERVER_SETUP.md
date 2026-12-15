@@ -18,7 +18,7 @@
 
 ### 가. Fly.io
 
-명령줄 없이 하는 길: Fly.io에 가입해 결제 수단을 등록하고, 대시보드의 Tokens에서 조직 토큰을 만들어 GitHub 저장소 Settings > Secrets and variables > Actions 에 시크릿 `FLY_API_TOKEN`으로 넣는다. 같은 화면의 Variables에 `GOOGLE_CLIENT_IDS`(다. 참고)와 `CONTACT`를 넣는다. 그다음 Actions 탭에서 "Server setup (run once)"를 실행하면 앱, 저장 장치, 서버 비밀키를 만들고 배포까지 한다. 서버 비밀키는 그 안에서 만들어져 어디에도 찍히지 않으므로, 배포 뒤 `fly ssh console -C "printenv SUDAM_SECRET"`으로 꺼내 따로 보관한다. 이 작업은 실제 Fly 계정으로 돌려 보지 못했다.
+명령줄 없이 하는 길: Fly.io에 가입해 결제 수단을 등록하고, 대시보드의 Tokens에서 조직 토큰을 만들어 GitHub 저장소 Settings > Secrets and variables > Actions 에 시크릿 `FLY_API_TOKEN`으로 넣는다. Google 클라이언트 ID와 문의 주소는 `fly.toml`에 이미 들어 있다. 그다음 Actions 탭에서 "Server setup (run once)"를 실행하면 앱, 저장 장치, 서버 비밀키를 만들고 배포까지 한다. 서버 비밀키는 그 안에서 만들어져 어디에도 찍히지 않으므로, 배포 뒤 `fly ssh console -C "printenv SUDAM_SECRET"`으로 꺼내 따로 보관한다. 이 작업은 실제 Fly 계정으로 돌려 보지 못했다.
 
 명령줄로 하는 길:
 
@@ -46,6 +46,9 @@ fly tokens create deploy              # 나온 값을 GitHub 저장소 Settings 
 등록하면 main에 `server/`가 바뀔 때마다 `.github/workflows/server.yml`이 시험을 돌린 뒤 배포한다. 등록 전에는 시험만 돌고 배포는 건너뛴다.
 
 ### 다. Google 로그인
+
+만든 것(2026-12-16): Google Cloud 프로젝트 `hersoft-sudam`(이름 SUDAM, 소유 hersoftproduct@gmail.com), OAuth 동의 화면(앱 이름 수담 SUDAM, 외부, 테스트 중, 지원과 연락처 hersoftproduct@gmail.com), 웹 클라이언트 SUDAM web(원본 `https://hyoungshick.github.io`, `http://localhost`, `http://localhost:8000`), 테스트 사용자 두 명(hyoungshick@gmail.com, hersoftproduct@gmail.com). 테스트 중인 동안은 테스트 사용자만 로그인할 수 있다. 공개 전에 대상 화면에서 앱을 게시한다. 웹 클라이언트에는 보안 비밀번호도 만들어졌지만 수담은 ID 토큰만 쓰므로 쓰지 않는다.
+
 
 Google Cloud 콘솔에서 프로젝트를 만들고 OAuth 동의 화면을 채운 뒤 클라이언트 ID를 만든다.
 

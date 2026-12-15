@@ -13,7 +13,12 @@ kill_timeout = "5m"         # on a new deploy the server lets running games (thr
   PORT = "8080"
   SUDAM_DB = "/data/sudam.db"
   BACKUP_DIR = "/data/backup"
-  # secrets (fly secrets set ...): SUDAM_SECRET, GOOGLE_CLIENT_IDS, PUBLIC_URL, ORIGINS, CONTACT, RESEND_API_KEY, MAIL_FROM
+  # not secret: the OAuth client ids are public (they appear in the page). Google Cloud project hersoft-sudam,
+  # owned by hersoftproduct@gmail.com. Add the Android and iOS ids after the web one, comma separated.
+  GOOGLE_CLIENT_IDS = "246337430561-agcd709rp3lsu3dlkjooppidlgp3ndqa.apps.googleusercontent.com"
+  CONTACT = "hersoftproduct@gmail.com"
+  PUBLIC_URL = "https://sudam.fly.dev"
+  # secrets (fly secrets set ...): SUDAM_SECRET; later ORIGINS once there is a domain
 
 [mounts]
   source = "sudam_data"
