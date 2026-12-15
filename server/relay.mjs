@@ -140,6 +140,17 @@ export function startRelay(opts = PORT) {
         // a device reports how its game ended: { s: 'over', w: 0 | 1 | -1, how }
         // the drawing device found something the rules do not allow in the boards it was sent: { s: 'flag', why }
         if (m && m.s === 'flag') { if (room.started && seat.role === 'guest' && room.flags.size < 8) room.flags.add(String(m.why || '').slice(0, 12)); return; }
+        // one more game at the same table (a friend's or an open one, never a rated one): { s: 'again' }. The other device
+        // is told; once both have asked, the table starts over with a new board and a new draw for the 판주
+        if (m && m.s === 'again') {
+          if (!room.over || room.kind === 'quick' || draining) return;
+          const other = room.seats.find((s) => s !== seat); if (!other || !other.ws) { tell(ws, { s: 'gone' }); return; }
+          room.again = room.again || new Set(); room.again.add(seat.key);
+          if (room.again.size < 2) { tell(other.ws, { s: 'again' }); return; }
+          if (!room.recorded) record(room);
+          Object.assign(room, { over: false, recorded: false, loser: null, why: null, result: undefined, reports: {}, flags: new Set(), again: null, gameId: null, overAt: 0 });
+          begin(room); return;
+        }
         if (m && m.s === 'over') {
           if (room.started && seat.role && !room.reports[seat.role]) room.reports[seat.role] = { w: m.w, how: String(m.how || '').slice(0, 12) };
           if (!room.over) { room.over = true; room.overAt = Date.now(); }

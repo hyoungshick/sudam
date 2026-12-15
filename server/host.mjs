@@ -64,7 +64,13 @@ export function installHost(query = '') {
   };
   // 'three' is an import-map name in the page
   const three = pathToFileURL(path.join(ROOT, 'vendor/three.module.js')).href;
-  register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, n) { if (s === 'three') return { url: ${JSON.stringify(three)}, shortCircuit: true }; return n(s, c); }`));
+  // 'three' is an import-map name in the page; and the game's own modules (mind.js and the rest) are loaded again for each
+  // world too, so two games in one process share nothing (src/main.js?world=N passes its mark on to what it imports)
+  register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s, c, n) {
+    if (s === 'three') return { url: ${JSON.stringify(three)}, shortCircuit: true };
+    const r = await n(s, c), m = c.parentURL && /[?]world=[0-9]+/.exec(c.parentURL);
+    return m && s.startsWith('.') && r.url.startsWith('file:') && !r.url.includes('?') ? { ...r, url: r.url + m[0] } : r;
+  }`));
 }
 
 // one game world per call: the module is loaded again under a new address, so each has its own state

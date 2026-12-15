@@ -758,6 +758,9 @@ function moveHold(id, x, y) {
   if (!grew) return;
   fillLine(h); restroke(h);
   AU.swish(panOf(x));
+  // on the other device of a net game the stroke goes to the 판주 as it is drawn, so the line there takes soldiers at the same
+  // pace as one drawn on the 판주's own device (and as the count shown here)
+  if (NET.role === 'guest' && h.team === ME) { const sent = h.sent || 1; if (h.path.length - sent >= 3 || performance.now() - (h.sentAt || 0) > 90) { netSend({ t: 'hp', id, p: h.path.slice(sent).map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) }); h.sent = h.path.length; h.sentAt = performance.now(); } }
 }
 // a line being drawn takes soldiers as fast as the brush moves, so the ink stays solid under the finger: what limits a
 // line is ki, the army cap and the short pause after a seal, not how quickly the hand moves
@@ -1538,9 +1541,10 @@ function checkGroups() {
     G.soldiers = G.soldiers.filter((s) => !set.has(s)); G.kos += gp.length; G.captured += gp.length;
     // captured soldiers are prisoners: a point each for the captor, as in Go, plus ki
     if (1 - tm === 1 && gp.length >= 6) oppSays('capture');
+    const d0 = leadDiff();
     G.prisoners[1 - tm] += gp.length; G.sides[1 - tm].ki = Math.min(CFG.kiMax, G.sides[1 - tm].ki + gp.length * 1.2);
     AU.capture(gp.length, panOf(cx / gp.length), AU.isFoe(1 - tm));
-    toast(t('captured', { team: TEAMS[1 - tm].name, n: gp.length }));
+    captureFx(1 - tm, gp.length, cx / gp.length, cy / gp.length, d0, leadDiff());
   }
 }
 
@@ -1913,7 +1917,7 @@ function netJoin(code, seat, ticket, how) {
     text: (m) => {
       if (NET.link !== link) return;
       if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; if (m.code) NET.code = m.code; toast(t('net.wait')); onlineShow(); }
-      else if (m.s === 'ready') { NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')), 1600); }
+      else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')), 1600); }
       else if (m.s === 'moved') NET.code = m.code;
       else if (m.s === 'rating') netRating(m);
       else if (m.s === 'rejoined') { NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else netSend({ t: 'full' }); }
@@ -1921,6 +1925,8 @@ function netJoin(code, seat, ticket, how) {
       else if (m.s === 'back') { if (G && !G.over) toast(t('net.peerBack')); if (NET.role === 'host') NET.full = true; }
       else if (m.s === 'left' || m.s === 'lost') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(m.s === 'left' ? ME : 1 - ME, m.s === 'left' ? 'left' : 'lost'); } }
       else if (m.s === 'old') toast(t('n.err.version'));
+      else if (m.s === 'again') { if (NET.again !== 'me') { NET.again = 'peer'; toast(t('res.peerAgain')); } if (G && G.over && curScreen === 'over') resultOnline(); }
+      else if (m.s === 'gone') { NET.peerGone = true; if (G && G.over && curScreen === 'over') resultOnline(); }
       else if (m.s === 'over') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(-1, 'cut'); } } // came back after the game had ended without this device
       else if (m.s === 'error') {
         NET.state = 'error';
@@ -1990,7 +1996,7 @@ function netHostTick(dt) {
   let land = null;
   if (NET.n % 5 === 0 || G.over || full) { const L = packLand(G.settled); let same = NET.land && NET.land.length === L.length; if (same) for (let i = 0; i < L.length; i++) if (L[i] !== NET.land[i]) { same = false; break; } if (!same) { land = L; NET.land = L; } }
   const S = G.sides, head = { n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
-    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
+    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, kp: [r1(S[0].king.x), r1(S[0].king.y), r1(S[1].king.x), r1(S[1].king.y)], sw: r1(G.sweepX || 0), sh: G.sweepHold > 0 ? 1 : 0, st: G.sente, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
   const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
   if (G.over) { NET.overSent = true; NET.link.send({ s: 'over', w: G.over.winner, how: G.over.how }); }
 }
@@ -2011,6 +2017,18 @@ function netHostInput(m) {
   const h = G.holds.get(id); if (!h || h.team !== tm) return;
   const back = () => { G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; };
   if (m.t === 'hc') { back(); endHold(id, false, true); return; }
+  // the stroke as it is drawn: the line grows here and takes soldiers as it grows (as moveHold does for a line drawn here)
+  if (m.t === 'hp') {
+    if (!Array.isArray(m.p) || h.cut || h.len >= LINE_MAX) return;
+    if (!h.line) { h.line = true; h.lineAt = performance.now(); }
+    let last = h.path[h.path.length - 1];
+    for (const q of m.p.slice(0, 60)) {
+      const x = +(q && q[0]), y = +(q && q[1]); if (!Number.isFinite(x) || !Number.isFinite(y)) break;
+      const d = dist(x, y, last[0], last[1]); if (d > BRUSH_STEP * 3 || !lineOK(tm, x, y)) break; // a step no brush makes, or ground a line cannot stand on
+      h.path.push([x, y]); h.len += d; last = [x, y]; if (h.len >= LINE_MAX) break;
+    }
+    fillLine(h); return;
+  }
   if (m.t !== 'he') return;
   if (m.line && Array.isArray(m.path) && m.path.length >= 3) {
     const p = []; let len = 0;
@@ -2019,7 +2037,9 @@ function netHostInput(m) {
       if (!p.length) { if (dist(x, y, h.x, h.y) > 60) break; } else { len += dist(x, y, p[p.length - 1][0], p[p.length - 1][1]); if (len > LINE_MAX + 60) break; }
       if (!lineOK(tm, x, y)) break; p.push([x, y]);
     }
-    if (p.length >= 3) { h.line = true; h.path = p; h.far = 999; h.len = 0; h.fx = null; h.lineAt = 0; h.moveAt = 0; h.cut = true; }
+    // the line takes soldiers for its length exactly as one drawn on this device does (fillLine), so both players get the same
+    // army for the same stroke: before, it kept only what the press had gathered over time, a few soldiers for a quick stroke
+    if (p.length >= 3) { h.line = true; h.path = p; h.far = 999; h.len = Math.min(len, LINE_MAX); h.fx = null; h.lineAt = 0; h.moveAt = 0; h.cut = true; fillLine(h); }
   } else if (!(m.ms >= 200) && h.count <= 2) back(); // a tap, not a seal
   endHold(id, false);
 }
@@ -2036,7 +2056,12 @@ function netApply(buf) {
   if (S.gone.length) { const out = new Set(S.gone); G.soldiers = G.soldiers.filter((s) => !out.has(s.id) || (NET.byId.delete(s.id), false)); }
   NET.n = h.n; G.timeLeft = h.tl; G.score = h.score; G.terr = h.terr; G.prisoners = h.pri; G.captured = h.cap;
   for (const tm of [0, 1]) { const sd = G.sides[tm]; sd.ki = h.ki[tm]; sd.king.hp = h.hp[tm]; sd.pending = h.pend[tm]; sd.cool = h.cool[tm]; }
-  if (S.land) G.settled.set(S.land);
+  // land newly settled is drawn wet, as on the 판주's device (G.fresh dries in netGuestTick)
+  if (S.land) { for (let c = 0; c < S.land.length; c++) if (S.land[c] !== G.settled[c]) { if (S.land[c] >= 0) { G.fresh[c] = h.full ? 0 : 1; G.str[c] = 4; } else G.str[c] = 0; } G.settled.set(S.land); }
+  // the kings where they really are (they walk and are pushed about), the golden line and who moved first
+  if (h.kp) for (const tm of [0, 1]) { const k = G.sides[tm].king; k.npx = k.x; k.npy = k.y; k.nkx = h.kp[tm * 2]; k.nky = h.kp[tm * 2 + 1]; k.nlt = 0; if (h.full) { k.x = k.npx = k.nkx; k.y = k.npy = k.nky; } }
+  if (h.sw !== undefined) { G.sweepX = h.sw; G.sweepHold = h.sh ? 0.6 : 0; }
+  if (h.st === 0 || h.st === 1) G.sente = h.st;
   for (const b of h.bAdd) {
     if (NET.bm.has(b.id)) continue; const o = {};
     if (b.p) { if (b.p.length >= 2) { o.stroke = strokeMesh(b.tm, b.p, 1.6); scene.add(o.stroke); } }
@@ -2063,6 +2088,7 @@ function netApply(buf) {
   for (const e of h.ev || []) {
     if (e[0] === 'splash') splash(e[1], e[2], new THREE.Color(e[3]), e[4], e[5], e[6]);
     else if (e[0] === 'toast') toast(t(e[1], e[2]));
+    else if (e[0] === 'cap') captureFx(e[1], e[2], e[3], e[4], e[5], e[6]);
     else if (e[0] === 'alarm') { AU.alarm(); if (e[1]) AU.say('king-danger', 9); }
     else if (e[0] === 'au' && NET_SOUNDS.includes(e[1])) AU[e[1]](...e[2]);
   }
@@ -2091,6 +2117,10 @@ function netGuestTick(dt) {
     if (a < 1) { s.vx = (s.nx - s.px) / SNAP_DT; s.vy = (s.ny - s.py) / SNAP_DT; } else { s.vx = 0; s.vy = 0; s.px = s.nx; s.py = s.ny; }
     if (s.born < 1) s.born = Math.min(1, s.born + dt);
   }
+  for (const sd of G.sides) { const k = sd.king; if (k.nkx === undefined) continue; k.nlt += dt; const a = Math.min(1, k.nlt / SNAP_DT); k.x = k.npx + (k.nkx - k.npx) * a; k.y = k.npy + (k.nky - k.npy) * a; }
+  // the shading of whose ground it is becoming is worked out here from the soldiers drawn, as the 판주 does
+  G.terrT = (G.terrT || 0) - dt; if (G.terrT <= 0) { G.terrT = 0.25; computeTerritory(); }
+  for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 0.5);
   if (NET.gotAt && NET.state === 'playing' && performance.now() - NET.gotAt > 4000 && performance.now() - (NET.stallAt || 0) > 6000) { NET.stallAt = performance.now(); toast(t('net.stall')); }
   // nothing at all for ten seconds: the link may be dead without the network having said so (a phone that changed from Wi-Fi to mobile data). Open a new one; the seat is kept
   if (NET.gotAt && NET.state === 'playing' && NET.link && performance.now() - NET.gotAt > 10000) { NET.gotAt = performance.now(); NET.link.drop(); }
@@ -2308,13 +2338,13 @@ function endGame(winner, how) {
     const nx = OPPONENTS[OPPONENTS.indexOf(opp) + 1];
     if (firstWin && nx && nx.hidden && !OPP._revealed) next = { label: t('rv.call'), go: () => { clearGame(); showReveal(); } };
     else if (firstWin && opp.hidden) next = { label: t('end.watch'), go: () => { clearGame(); showEnding(); } }; // 기신 has fallen: the ending
-    else if (firstWin && nx) { note += '  ·  ' + t('opp.next', { name: on(nx, 'name'), role: on(nx, 'role') }); next = { label: t('opp.play', { name: on(nx, 'name') }), go: () => openSetup('ai', nx) }; }
+    else if (winner === 0 && nx && !(nx.hidden && !OPP._revealed)) { if (firstWin) note += '  ·  ' + t('opp.next', { name: on(nx, 'name'), role: on(nx, 'role') }); next = { label: t('opp.play', { name: on(nx, 'name') }), go: () => openSetup('ai', nx) }; } // a win: the next rival is the big button
   }
   fillResult({
     big: how === 'void' ? '無' : how === 'cut' ? '斷' : won0 === null ? '和' : won0 ? '勝' : '敗', small: how === 'void' || how === 'cut' ? '' : won0 === null ? t('res.draw') : G.mode === '2p' ? t('res.win2p', { who }) : won0 ? t('res.win') : t('res.lose'),
     reason: how === 'king' ? t('res.king', { who, loser }) : how === 'resign' ? t('res.resign', { loser }) : how === 'left' ? t('res.left', { loser }) : how === 'lost' ? t('res.lost') : how === 'void' ? t('res.void') : how === 'cut' ? t('res.cut') : t('res.time'), table: true, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
     stars: G.opp && !AUTOPLAY && !G.replay && winner === 0 ? G.oppStars : null, starRule: starNote, review: G.opp && !AUTOPLAY ? mindReview(1) : [],
-    rival: !!(opp && !AUTOPLAY), turn: TURN && !AUTOPLAY ? turnText(TURN) : ''
+    rival: !!(opp && !AUTOPLAY), turn: TURN && !AUTOPLAY ? turnText(TURN) : '', why: winner >= 0 && winner !== ME && G.mode === 'ai' && !AUTOPLAY ? lossWhy() : ''
   });
   setTimeout(() => showScreen('over'), 1600);
 }
@@ -2827,6 +2857,72 @@ function updateHud() {
   const gl = $('goal');
   // 익히기 shows no goal: every day is won as a game is, and the land each side holds is at the top
   if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
+  updateLead();
+}
+// ===================================================================== captures, shown by their size
+// a few stones: the clatter and a line at the bottom; four or more: the count stamped where they stood; ten or more: 대포획
+// in a big brush with the drum; twenty or more: 대포위 across the board with what it did to the game (and in a game against
+// the computer, a moment of slow motion); a capture of the player's that beats their best is kept as a record
+const leadDiff = () => { const { sc } = leadNow(); return Math.round(sc[0] - sc[1]); };
+function captureFx(cap, n, x, y, d0, d1) {
+  if (NET.role === 'host') NET.ev.push(['cap', cap, n, Math.round(x), Math.round(y), d0, d1]);
+  if (!G) return;
+  const two = G.mode === '2p' && !NET.role, mine = two || cap === ME;
+  if (n < 20) toast(t('captured', { team: TEAMS[cap].name, n }));
+  if (n >= 4) for (let i = 0; i < Math.min(14, n); i++) splash(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60, INK, 3, 3, 1.2);
+  if (n >= 4 && n < 20) { // (twenty and more: the banner says it)
+    const [sx, sy] = scr(x, y), el = document.createElement('div');
+    el.className = 'capfx brush' + (n >= 10 ? ' big' : ''); el.style.left = sx + 'px'; el.style.top = sy + 'px'; el.style.color = TEAMS[cap].css;
+    el.textContent = t(n >= 10 ? 'cap.big' : 'cap.n', { n }); document.body.appendChild(el); setTimeout(() => el.remove(), 1600);
+  }
+  if (n >= 10) AU.bigCapture(n);
+  if (!two && cap !== ME) (G.lostLog || (G.lostLog = [])).push({ left: G.timeLeft, n, x, y }); // for the reasons after a loss (lossWhy)
+  if (n >= 20) {
+    const me = two ? cap : ME, sign = me === 0 ? 1 : -1, a = d0 * sign, b = d1 * sign, word = (v) => v > 0 ? t('lead.ahead', { n: v }) : v < 0 ? t('lead.behind', { n: -v }) : t('lead.even');
+    let best = false;
+    if (mine && !two && !G.replay) { const B = loadJSON('sudam.best') || {}; if (n > (B.cap || 0)) { best = (B.cap || 0) > 0; B.cap = n; saveJSON('sudam.best', B); } }
+    $('bcTitle').textContent = mine && !two ? t('cap.huge') : t('cap.hugeOf', { team: TEAMS[cap].name });
+    $('bcLine').textContent = t(mine ? 'cap.took' : 'cap.lost', { n });
+    $('bcSwing').textContent = OPTS.lead && !NET.role && a !== b ? word(a) + ' → ' + word(b) : ''; // the count only where it is shown (updateLead)
+    $('bcBest').textContent = best ? t('cap.best') : '';
+    const el = $('bigCap'); el.style.setProperty('--c', TEAMS[cap].css); el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+    // against the computer, the moment is held for a breath (never online, where the clock is shared)
+    if (mine && !NET.role && G.mode === 'ai' && !(G.slow < 1)) { setSlow(true); setTimeout(() => { if (G && G.slow < 1) setSlow(false); }, 650); }
+  }
+}
+// after a loss, in plain words, what cost the game: the biggest band of ours taken (when and on which side), and ki left
+// full for a long time; shown under the turning point, whose moment can be played again
+function lossWhy() {
+  const out = [], L = (G.lostLog || []).slice().sort((a, b) => b.n - a.n)[0];
+  if (L && L.n >= 6) { const side = L.y < H / 3 ? 'top' : L.y > H * 2 / 3 ? 'bot' : 'mid'; out.push(t('why.lost', { t: fmtTime(Math.max(0, Math.ceil(L.left))), n: L.n, side: t('why.' + side) })); }
+  if ((G.kiIdle || 0) >= 20) out.push(t('why.ki', { s: Math.round(G.kiIdle) }));
+  return out.join('\n');
+}
+// 형세 under the clock: the score as it would stand if the game ended now (land, prisoners and komi, with the soldiers left
+// in the other side's land taken as dead stones, as the end of the game does), said from the player's side. In the last
+// thirty seconds it says the result outright and how many of ours would be lost that way. Counting the board is part of
+// the game, so this is shown only when asked for in the settings, and only against the computer (never online); a king in
+// danger is always said.
+function leadNow() {
+  const sc = [0, 1].map((tm) => G.terr[tm] + G.prisoners[tm] + (G.komi ? G.komi[tm] : 0)), trap = [0, 0];
+  for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { trap[s.team]++; sc[1 - s.team]++; }
+  return { sc, trap };
+}
+function updateLead() {
+  const el = $('lead');
+  if (!G || G.over || G.scen || (G.mode !== 'ai' && G.mode !== '2p')) { el.style.display = 'none'; return; }
+  if (performance.now() - (G.leadAt || 0) < 250) return; G.leadAt = performance.now();
+  if (G.mode === 'ai' && G.sides[ME].ki >= CFG.kiMax - 0.5) G.kiIdle = (G.kiIdle || 0) + 0.25; // ki left full and unused (lossWhy)
+  const { sc, trap } = leadNow(), two = G.mode === '2p' && !NET.role, me = two ? (sc[0] >= sc[1] ? 0 : 1) : ME, d = Math.round(sc[me] - sc[1 - me]);
+  const end = G.timeLeft <= 30, king = two ? -1 : G.sides[me].king.hp < 35 ? me : -1;
+  let txt, cls = d > 0 ? 'up' : d < 0 ? 'down' : '';
+  if (king >= 0) { txt = t('lead.king'); cls = 'warn'; }
+  else if (!OPTS.lead || NET.role) { el.style.display = 'none'; return; }
+  else if (two) txt = d === 0 ? t('lead.even') : t('lead.side', { team: TEAMS[me].name, n: d });
+  else if (end) txt = t(d > 0 ? 'lead.endWin' : d < 0 ? 'lead.endLoss' : 'lead.endDraw', { n: Math.abs(d) }) + (trap[me] ? ' · ' + t('lead.trap', { n: trap[me] }) : '');
+  else txt = d === 0 ? t('lead.even') : t(d > 0 ? 'lead.ahead' : 'lead.behind', { n: Math.abs(d) });
+  el.style.display = 'block'; el.className = cls + (end ? ' end' : ''); if (two && cls !== 'warn') el.style.color = d ? TEAMS[me].css : ''; else el.style.color = '';
+  el.textContent = txt;
 }
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -2884,7 +2980,8 @@ $('mRules').onclick = () => openRules(0);
 $('mOpt').onclick = () => openOpts();
 
 // settings: sound, the two volumes and vibration, kept on this device; erasing progress asks twice
-const OPTS = Object.assign({ sound: true, music: 100, sfx: 100, vib: true }, loadJSON('sudam.opts') || {});
+// lead: the count shown under the clock (off by default: counting the board yourself is part of the game; never online)
+const OPTS = Object.assign({ sound: true, music: 100, sfx: 100, vib: true, lead: false }, loadJSON('sudam.opts') || {});
 function saveOpts() { saveJSON('sudam.opts', OPTS); }
 function applyOpts() {
   AU.on = OPTS.sound; if (AU.ctx) AU.setOn(OPTS.sound); AU.setVolumes(OPTS.music / 100, OPTS.sfx / 100);
@@ -2893,11 +2990,12 @@ function applyOpts() {
 applyOpts();
 let resetArmed = 0;
 function openOpts() {
-  $('oTitle').textContent = t('opt.title'); $('oSoundL').textContent = t('opt.sound'); $('oMusicL').textContent = t('opt.music'); $('oSfxL').textContent = t('opt.sfx'); $('oVibL').textContent = t('opt.vib');
-  const tg = () => { $('oSound').textContent = t(OPTS.sound ? 'opt.on' : 'opt.off'); $('oVib').textContent = t(OPTS.vib ? 'opt.on' : 'opt.off'); $('oMusic').disabled = $('oSfx').disabled = !OPTS.sound; };
+  $('oTitle').textContent = t('opt.title'); $('oSoundL').textContent = t('opt.sound'); $('oMusicL').textContent = t('opt.music'); $('oSfxL').textContent = t('opt.sfx'); $('oVibL').textContent = t('opt.vib'); $('oLeadL').textContent = t('opt.lead');
+  const tg = () => { $('oSound').textContent = t(OPTS.sound ? 'opt.on' : 'opt.off'); $('oVib').textContent = t(OPTS.vib ? 'opt.on' : 'opt.off'); $('oLead').textContent = t(OPTS.lead ? 'opt.on' : 'opt.off'); $('oMusic').disabled = $('oSfx').disabled = !OPTS.sound; };
   tg(); $('oMusic').value = OPTS.music; $('oSfx').value = OPTS.sfx;
   $('oSound').onclick = () => { AU.init(); OPTS.sound = !OPTS.sound; saveOpts(); applyOpts(); tg(); };
   $('oVib').onclick = () => { OPTS.vib = !OPTS.vib; saveOpts(); tg(); if (OPTS.vib && navigator.vibrate) try { navigator.vibrate(20); } catch (_) { /* no vibration */ } };
+  $('oLead').onclick = () => { OPTS.lead = !OPTS.lead; saveOpts(); tg(); };
   $('oMusic').oninput = () => { OPTS.music = +$('oMusic').value; saveOpts(); applyOpts(); };
   $('oSfx').oninput = () => { OPTS.sfx = +$('oSfx').value; saveOpts(); applyOpts(); AU.init(); if (AU.ctx && AU.on) AU.stone(false); };
   resetArmed = 0; $('oReset').textContent = t('opt.reset'); $('oResetNote').textContent = '';
@@ -3358,7 +3456,7 @@ function fillResult(o) {
   $('rSmall').textContent = o.small; $('rReason').textContent = o.reason;
   $('rStars').textContent = o.stars == null ? '' : '★'.repeat(o.stars) + '☆'.repeat(3 - o.stars);
   $('rStarRule').textContent = o.starRule || '';
-  $('rTurn').textContent = o.turn || '';
+  $('rTurn').textContent = [o.turn, o.why].filter(Boolean).join('\n');
   const tb = $('rTable');
   if (o.table) {
     const d = (tm) => G.dead && G.dead[tm] ? ` <small>(${t('tbl.dead', { n: G.dead[tm] })})</small>` : '';
@@ -3376,13 +3474,27 @@ function fillResult(o) {
   // against a rival: the same terrain again or a new one, and (after a loss) the turning point to play again
   $('rAgain').textContent = o.rival ? t('res.same') : t('res.again'); $('rNew').textContent = t('res.newMap'); $('rNew').style.display = o.rival ? '' : 'none';
   $('rReplay').textContent = t('res.replay'); $('rReplay').style.display = o.turn ? '' : 'none';
-  $('rAgain').className = o.next || o.turn ? 'btn ghost' : 'btn'; $('rAgain').style.display = NET.role ? 'none' : '';
+  $('rAgain').className = o.next || o.turn ? 'btn ghost' : 'btn'; $('rAgain').disabled = false; $('rQuit').textContent = t('res.title');
+  if (NET.role) resultOnline();
 }
-$('rAgain').onclick = () => restart(lastStart && !lastStart.opts.scenario ? 'same' : undefined);
+// after an online game the next one is one press away: a rated game looks for the next opponent at once; at a friend's or an
+// open table both can ask for one more, and when both have, the table starts again (the relay's 'again')
+function resultOnline() {
+  $('rNew').style.display = 'none'; $('rReplay').style.display = 'none'; $('rNext').style.display = 'none';
+  $('rQuit').textContent = t('res.lobby'); const b = $('rAgain'); b.style.display = ''; b.className = 'btn'; b.disabled = false;
+  if (NET.kind === 'quick') { b.textContent = t('res.nextOpp'); return; }
+  if (NET.peerGone) { b.textContent = t('res.peerGone'); b.disabled = true; b.className = 'btn ghost'; return; }
+  b.textContent = NET.again === 'me' ? t('res.waitAgain') : NET.again === 'peer' ? t('res.acceptAgain') : t('res.oneMore'); b.disabled = NET.again === 'me';
+}
+$('rAgain').onclick = () => {
+  if (NET.role && NET.kind === 'quick') { AU.hush(); clearGame(); netLeave(); openOnline().then(() => onlineJoin('QUICK', 'quick')); return; }
+  if (NET.role) { if (NET.peerGone || NET.again === 'me') return; netSend({ s: 'again' }); NET.again = NET.again === 'peer' ? 'both' : 'me'; resultOnline(); return; }
+  restart(lastStart && !lastStart.opts.scenario ? 'same' : undefined);
+};
 $('rNew').onclick = () => restart();
 $('rReplay').onclick = () => { if (TURN) playTurn(TURN); };
 $('rNext').onclick = () => { if (nextScen) nextScen.go(); };
-$('rQuit').onclick = () => { AU.hush(); clearGame(); if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; } if (NET.role) netLeave(); showScreen('title'); };
+$('rQuit').onclick = () => { AU.hush(); clearGame(); if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; } if (NET.role) { netLeave(); openOnline(); return; } showScreen('title'); };
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(e) {
   if (!world) return null;
@@ -3663,4 +3775,4 @@ async function boot() {
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { NET, get ACC() { return ACC; }, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { NET, get ACC() { return ACC; }, netStart, netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };

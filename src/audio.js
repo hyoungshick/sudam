@@ -512,6 +512,8 @@ export const AU = {
   clash(team, pan) { if (!this.ok() || !this.fxRoom(2, 0.08)) return; const t = this.now(); this.drum(t, 520 + Math.random() * 200, 420, 0.05, 0.05, 0.03, 1800); },
   fade(team, pan) { if (!this.ok() || !this.fxRoom(2, 1)) return; const t = this.now(), n = this.PENTA[(Math.random() * 4) | 0] - (team ? 0 : 12); this.voiceAt(team, n, t, 0.04, pan); },
   // a captured group: go stones dropped into the bowl
+  // a big capture is marked by the drum (ten or more) and the gong (twenty or more), on top of the stones' clatter
+  bigCapture(count) { if (!this.ok()) return; const t = this.now(); this.buk(t, 0.8); this.buk(t + 0.18, 0.55); if (count >= 20) this.gong(t + 0.3, 0.32, 98); },
   capture(count, pan, captorIsFoe) {
     if (!this.ok()) return;
     const ctx = this.ctx, t0 = this.now(), k = Math.min(7, 2 + Math.floor(count / 3));
