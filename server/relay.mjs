@@ -17,11 +17,16 @@ function finish(code, room, loserSeat, why) {
   for (const s of room.seats) tell(s.ws, s === loserSeat ? { s: 'lost', why } : { s: 'left', why });
 }
 
-export function startRelay(port = PORT) {
-  const wss = new WebSocketServer({ port, maxPayload: MAX_MSG });
+// opts: a port number, or { server, path } to share an HTTP server, and { ticket } to let in only signed-in players:
+// ticket(t) gives the player's id for a ticket from the lobby, or null
+export function startRelay(opts = PORT) {
+  const o = typeof opts === 'number' ? { port: opts } : opts;
+  const wss = new WebSocketServer(o.server ? { server: o.server, path: o.path || '/play', maxPayload: MAX_MSG } : { port: o.port, maxPayload: MAX_MSG });
   wss.on('connection', (ws, req) => {
     const q = new URL(req.url, 'http://x').searchParams, code = (q.get('room') || '').slice(0, 16).toUpperCase(), key = q.get('seat') || '';
     if (!/^[A-Z0-9]{3,16}$/.test(code)) { tell(ws, { s: 'error', why: 'room' }); ws.close(); return; }
+    let player = 0;
+    if (o.ticket && !key) { player = o.ticket(q.get('ticket') || ''); if (!player) { tell(ws, { s: 'error', why: 'login' }); ws.close(); return; } }
     let room = rooms.get(code), seat = null;
     if (key) {
       // coming back to a seat
@@ -33,11 +38,12 @@ export function startRelay(port = PORT) {
     } else {
       if (!room) { room = { seats: [], at: Date.now(), started: false, over: false, hostAt: 0 }; rooms.set(code, room); }
       if (room.seats.length >= 2 || room.started) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
-      seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0 }; room.seats.push(seat);
+      if (player && room.seats.some((s) => s.player === player)) { tell(ws, { s: 'error', why: 'self' }); ws.close(); return; } // not against oneself
+      seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0, player }; room.seats.push(seat);
       tell(ws, { s: 'joined', n: room.seats.length, seat: seat.key });
       if (room.seats.length === 2) {
         const host = randomInt(2), seed = randomInt(1, 60000); room.started = true; room.hostAt = Date.now();
-        room.seats.forEach((s, i) => { s.role = i === host ? 'host' : 'guest'; tell(s.ws, { s: 'ready', role: s.role, seed }); });
+        room.seats.forEach((s, i) => { s.role = i === host ? 'host' : 'guest'; const other = room.seats[1 - i]; tell(s.ws, { s: 'ready', role: s.role, seed, peer: o.nameOf && other.player ? o.nameOf(other.player) : null }); });
       }
     }
     ws.on('message', (data, isBinary) => {
@@ -65,7 +71,7 @@ export function startRelay(port = PORT) {
       if (now - r.at > ROOM_IDLE_MS || !r.seats.some((s) => s.ws) && (r.over || !r.started || now - r.at > AWAY_MS * 2)) { for (const s of r.seats) if (s.ws) s.ws.close(); rooms.delete(code); }
     }
   }, 1000);
-  sweep.unref();
+  sweep.unref(); wss.on('close', () => clearInterval(sweep));
   return wss;
 }
 if (import.meta.url === `file://${process.argv[1]}`) { startRelay(); console.log('relay on ' + PORT); }
