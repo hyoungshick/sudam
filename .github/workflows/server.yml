@@ -1,0 +1,26 @@
+name: Server
+# checks the server and, when the repository holds a Fly token (secret FLY_API_TOKEN), puts it on Fly.io
+on:
+  push:
+    branches: [main]
+    paths: ['server/**', 'fly.toml', '.github/workflows/server.yml']
+  workflow_dispatch:
+concurrency: server-deploy
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cd server && npm ci && node nettest.mjs && node --no-warnings apptest.mjs
+      - if: env.FLY_API_TOKEN == ''
+        run: echo "No FLY_API_TOKEN secret, so nothing is deployed."
+      - if: env.FLY_API_TOKEN != ''
+        uses: superfly/flyctl-actions/setup-flyctl@master
+      - if: env.FLY_API_TOKEN != ''
+        run: flyctl deploy --remote-only

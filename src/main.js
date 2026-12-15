@@ -6,7 +6,7 @@ import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
 import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
-import { makeAccount, googleButton } from './account.js';
+import { makeAccount, googleButton, PLATFORM } from './account.js';
 import { openLink, encodeSnap, decodeSnap, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
@@ -1902,9 +1902,11 @@ function playTurn(T) {
 // rival and sends the board 15 times a second; the other device shows what it is sent and sends back what its hand made
 // (a seal begun, a seal or a line finished). Moving bands and the charge on the king are not carried yet.
 const SNAP_DT = 1 / 15;
+// a device that says it is weak is not asked to run the game for both (the relay then names the other one 판주)
+const NET_WEAK = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 4) <= 2;
 function netJoin(code, seat, ticket) {
   // through the account server when signed in (NET.base), else an open relay for trying things out
-  const url = (NET.base || (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/') + '?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION + (seat ? '&seat=' + seat : '') + (ticket ? '&ticket=' + encodeURIComponent(ticket) : '');
+  const url = (NET.base || (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/') + '?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION + (NET_WEAK ? '&pw=0' : '') + (seat ? '&seat=' + seat : '') + (ticket ? '&ticket=' + encodeURIComponent(ticket) : '');
   NET.code = code; if (!seat) NET.state = 'joining';
   const link = openLink(url, {
     text: (m) => {
@@ -1915,7 +1917,8 @@ function netJoin(code, seat, ticket) {
       else if (m.s === 'away') { if (G && !G.over) toast(t('net.away')); }
       else if (m.s === 'back') { if (G && !G.over) toast(t('net.peerBack')); if (NET.role === 'host') NET.full = true; }
       else if (m.s === 'left' || m.s === 'lost') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(m.s === 'left' ? ME : 1 - ME, m.s === 'left' ? 'left' : 'lost'); } }
-      else if (m.s === 'error') { NET.state = 'error'; toast(t(m.why === 'full' ? 'net.full' : m.why === 'login' ? 'n.err.login' : m.why === 'self' ? 'n.err.self' : 'net.fail')); onlineShow(); if (G && !G.over && NET.role) { showScreen(null); endGame(1 - ME, 'lost'); } }
+      else if (m.s === 'old') toast(t('n.err.version'));
+      else if (m.s === 'error') { NET.state = 'error'; toast(t(m.why === 'full' ? 'net.full' : m.why === 'login' ? 'n.err.login' : m.why === 'self' ? 'n.err.self' : m.why === 'version' ? 'n.err.version' : 'net.fail')); onlineShow(); if (G && !G.over && NET.role) { showScreen(null); endGame(1 - ME, 'lost'); } }
       else if (NET.role === 'host') { if (m.t === 'full') { NET.full = true; return; } NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
     },
     bin: (b) => { if (NET.link === link && NET.role === 'guest') netApply(b); },
@@ -2067,45 +2070,82 @@ function netGuestTick(dt) {
 // ---- the online screen: sign in, choose a name, make or join a room
 const ONLINE_API = (Q.get('api') || '').replace(/\/$/, '');
 let ACC = null, delArmed = 0, nickEdit = false;
+const N_BOXES = ['nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
+const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' });
+// what the server said no to, in the player's words
+const nErr = (r) => (r.error === 'wait' ? t('n.err.wait', { date: nDate(r.until) }) : r.error === 'banned' && r.status === 403 ? t('n.err.barred') : r.status === 429 ? t('n.err.slow') : r.error === 'guardian_off' ? t('n.guardOff') : r.error ? t('n.err.' + r.error) : '');
 function onlineShow(msg) {
   if (curScreen !== 'online') return;
-  const p = ACC && ACC.player, box = !ACC || !ACC.config || ACC.config.status ? '' : !p ? 'nSign' : !p.nick || nickEdit ? 'nNick' : 'nLobby';
-  for (const id of ['nSign', 'nNick', 'nLobby']) $(id).classList.toggle('on', id === box);
-  $('nTitle').textContent = t('n.title'); $('nSignL').textContent = t('n.signL'); $('nDev').textContent = t('n.dev'); $('nNickL').textContent = t('n.nickL'); $('nNickOk').textContent = t('n.ok');
-  $('nMake').textContent = t('n.make'); $('nJoin').textContent = t('n.join'); $('nCode').placeholder = t('n.code'); $('nRename').textContent = t('n.rename'); $('nOut').textContent = t('n.out'); $('nDelete').textContent = t('n.delete');
-  $('nMsg').textContent = msg !== undefined ? msg : !ACC || !ACC.config ? t('n.loading') : ACC.config.status ? t('n.noServer') : '';
+  const p = ACC && ACC.player, cfg = ACC && ACC.config, down = !cfg || cfg.status, old = !down && cfg.net && cfg.net.min > NET_VERSION;
+  const box = down || old ? '' : !p ? 'nSign' : p.state === 'consent' ? 'nConsent' : p.state === 'guardian' ? 'nGuard' : p.state === 'leaving' ? 'nLeaving' : p.state === 'suspended' ? 'nSusp' : p.state === 'nick' || nickEdit ? 'nNick' : 'nLobby';
+  for (const id of N_BOXES) $(id).classList.toggle('on', id === box);
+  const T = { nTitle: 'n.title', nSignL: 'n.signL', nDev: 'n.dev', nNickL: 'n.nickL', nNickOk: 'n.ok', nMake: 'n.make', nJoin: 'n.join', nRename: 'n.rename', nOut: 'n.out', nOut2: 'n.out', nOut3: 'n.out', nDelete: 'n.delete', nOthers: 'n.others', nExport: 'n.export',
+    nConL: 'n.conL', nTermsL: 'n.termsL', nPrivL: 'n.privL', nTermsA: 'n.see', nPrivA: 'n.see', nAgeOL: 'n.ageO', nAgeUL: 'n.ageU', nGMailL: 'n.gmailL', nConOk: 'n.conOk', nConNo: 'n.conNo', nGCheck: 'n.gCheck', nGAgain: 'n.gAgain', nGCancel: 'n.conNo', nRestore: 'n.restore' };
+  for (const id in T) $(id).textContent = t(T[id]);
+  $('nCode').placeholder = t('n.code');
+  $('nMsg').textContent = msg !== undefined ? msg : !cfg ? t('n.loading') : cfg.status ? t('n.noServer') : old ? t('n.err.version') : box === 'nNick' && p.renamed ? t('n.renamed') : '';
   if (p) { $('nWho').textContent = t('n.who', { nick: p.nick || '' }); $('nRename').style.display = p.nickFree ? '' : 'none'; }
   if (box === 'nSign') {
-    $('nDev').style.display = ACC.config.dev ? '' : 'none';
-    const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-    if (native) $('nGoogle').textContent = t('n.appSoon');
-    else if (ACC.config.googleClientId && !$('nGoogle').dataset.on) { $('nGoogle').dataset.on = '1'; googleButton($('nGoogle'), ACC.config.googleClientId, async (tok) => { const r = await ACC.google(tok); onlineShow(r.token ? '' : t('n.err.token')); }); }
+    $('nDev').style.display = cfg.dev ? '' : 'none';
+    if (PLATFORM !== 'web') $('nGoogle').textContent = t('n.appSoon');
+    else if (cfg.googleClientId && !$('nGoogle').dataset.on) drawGoogle();
   }
+  if (box === 'nConsent') {
+    $('nTermsA').href = cfg.legal.termsUrl; $('nPrivA').href = cfg.legal.privacyUrl;
+    $('nAgeU').disabled = !cfg.guardian; if (!cfg.guardian) { $('nAgeUL').textContent = t('n.ageU') + ' · ' + t('n.guardOff'); $('nAgeU').checked = false; }
+    $('nGuardIn').classList.toggle('on', $('nAgeU').checked);
+  }
+  if (box === 'nGuard' && p.guardian) { $('nGuardL').textContent = t('n.guardL', { email: p.guardian.email, date: nDate(p.guardian.until) }); $('nGAgain').style.display = p.guardian.again ? '' : 'none'; }
+  if (box === 'nLeaving') $('nLeaveL').textContent = t('n.leaveL', { date: nDate(p.deleteAt) });
+  if (box === 'nSusp') $('nSuspL').textContent = t('n.suspL', { date: nDate(p.until), why: p.why || '' });
   if (NET.state !== 'waiting') $('nRoom').textContent = '';
+}
+// Google's button carries a nonce from our server; a nonce works once, so the button is drawn anew after each try
+async function drawGoogle() {
+  $('nGoogle').dataset.on = '1';
+  let nonce = ''; try { nonce = await ACC.nonce(); } catch (_) { /* shown as a failed sign-in below */ }
+  googleButton($('nGoogle'), ACC.config.googleClientId, nonce, async (tok) => { const r = await ACC.google(tok, nonce); delete $('nGoogle').dataset.on; onlineShow(r.access ? undefined : nErr(r) || t('n.err.token')); });
 }
 async function openOnline() {
   go('online'); onlineShow();
   if (!ACC) ACC = makeAccount(ONLINE_API);
   try { await ACC.load(); } catch (_) { ACC.config = { status: 0 }; }
   if (ACC.config && ACC.config.status === 200) delete ACC.config.status;
-  onlineShow();
+  delete $('nGoogle').dataset.on; onlineShow();
 }
 async function onlineJoin(code) {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length < 3) { onlineShow(t('n.code')); return; }
-  const ticket = await ACC.ticket(); if (!ticket) { onlineShow(t('n.err.login')); return; }
+  const ticket = await ACC.ticket(); if (!ticket) { onlineShow(ACC.player ? undefined : t('n.err.login')); return; }
   NET.base = ACC.ws(); netJoin(code, null, ticket);
   $('nRoom').innerHTML = t('n.room', { code });
 }
-$('nDev').onclick = async () => { let id = null; try { id = localStorage.getItem('sudam.devid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); localStorage.setItem('sudam.devid', id); } } catch (_) { id = 'dev-' + Math.random().toString(36).slice(2, 10); } const r = await ACC.dev(id); onlineShow(r.token ? '' : t('n.err.token')); };
-$('nNickOk').onclick = async () => { const r = await ACC.setNick($('nNickIn').value); if (r.player) nickEdit = false; onlineShow(r.error ? t('n.err.' + r.error) : ''); };
+// a call to the server from a button: failures of the network are said plainly instead of leaving the screen stuck
+const nDo = (f) => async () => { try { await f(); } catch (_) { onlineShow(t('n.noServer')); } };
+$('nDev').onclick = nDo(async () => { let id = null; try { id = localStorage.getItem('sudam.devid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); localStorage.setItem('sudam.devid', id); } } catch (_) { id = 'dev-' + Math.random().toString(36).slice(2, 10); } const r = await ACC.dev(id); onlineShow(r.access ? undefined : nErr(r) || t('n.err.token')); });
+$('nAgeO').onchange = $('nAgeU').onchange = () => onlineShow();
+$('nConOk').onclick = nDo(async () => {
+  if (!$('nTerms').checked || !$('nPriv').checked) { onlineShow(t('n.err.agree')); return; }
+  const age = $('nAgeO').checked ? 'over14' : $('nAgeU').checked ? 'under14' : ''; if (!age) { onlineShow(t('n.err.age')); return; }
+  const r = await ACC.consent({ terms: ACC.config.legal.terms, privacy: ACC.config.legal.privacy, age, guardianEmail: age === 'under14' ? $('nGMail').value : undefined });
+  if (!r.error) { $('nTerms').checked = $('nPriv').checked = $('nAgeO').checked = $('nAgeU').checked = false; $('nGMail').value = ''; }
+  onlineShow(r.error ? nErr(r) : r.mail === false ? t('n.mailFail') : undefined);
+});
+$('nConNo').onclick = $('nGCancel').onclick = nDo(async () => { await ACC.remove(); onlineShow(); });
+$('nGCheck').onclick = nDo(async () => { await ACC.me(); onlineShow(ACC.player && ACC.player.state === 'guardian' ? t('n.gWait') : undefined); });
+$('nGAgain').onclick = nDo(async () => { const r = await ACC.resend(); onlineShow(r.error ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent')); });
+$('nRestore').onclick = nDo(async () => { await ACC.restore(); onlineShow(); });
+$('nNickOk').onclick = nDo(async () => { const r = await ACC.setNick($('nNickIn').value); if (r.player) nickEdit = false; onlineShow(r.error ? nErr(r) : undefined); });
 $('nNickIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nNickOk').click(); e.stopPropagation(); });
+$('nGMail').addEventListener('keydown', (e) => { e.stopPropagation(); });
 $('nCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nJoin').click(); e.stopPropagation(); });
-$('nMake').onclick = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += A[(Math.random() * A.length) | 0]; onlineJoin(c); };
-$('nJoin').onclick = () => onlineJoin($('nCode').value);
+$('nMake').onclick = nDo(() => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += A[(Math.random() * A.length) | 0]; return onlineJoin(c); });
+$('nJoin').onclick = nDo(() => onlineJoin($('nCode').value));
 $('nRename').onclick = () => { nickEdit = true; $('nNickIn').value = ACC.player.nick || ''; onlineShow(); };
-$('nOut').onclick = async () => { await ACC.signOut(); onlineShow(); };
+$('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async () => { await ACC.signOut(); nickEdit = false; onlineShow(); });
+$('nOthers').onclick = nDo(async () => { const r = await ACC.signOutOthers(); onlineShow(r.ok ? t('n.othersDone') : nErr(r)); });
+$('nExport').onclick = nDo(async () => { const r = await ACC.export(); if (!r.player) { onlineShow(nErr(r)); return; } delete r.status; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' })); a.download = 'sudam-my-data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
 $('online').querySelector('[data-back]').addEventListener('click', () => { if (NET.state === 'waiting' || NET.state === 'joining') netLeave(); });
-$('nDelete').onclick = async () => { if (performance.now() - delArmed > 5000 || !delArmed) { delArmed = performance.now(); onlineShow(t('n.deleteAsk')); return; } delArmed = 0; await ACC.remove(); onlineShow(t('n.deleted')); };
+$('nDelete').onclick = nDo(async () => { if (performance.now() - delArmed > 5000 || !delArmed) { delArmed = performance.now(); onlineShow(t('n.deleteAsk')); return; } delArmed = 0; if (NET.state === 'waiting' || NET.state === 'joining') netLeave(); await ACC.remove(); onlineShow(); });
 function endGame(winner, how) {
   if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
   G.over = { winner, how };

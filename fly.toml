@@ -1,0 +1,40 @@
+# The server of 둘이서 on Fly.io: one small machine in Tokyo with a 1 GB disk for the database.
+# One machine only: rooms live in memory and the database is a file, so do not scale the count up.
+app = "sudam"                 # must be a name free at Fly; change it here if "sudam" is taken
+primary_region = "nrt"
+
+[build]
+  dockerfile = "server/Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "8080"
+  SUDAM_DB = "/data/sudam.db"
+  BACKUP_DIR = "/data/backup"
+  # secrets (fly secrets set ...): SUDAM_SECRET, GOOGLE_CLIENT_IDS, PUBLIC_URL, ORIGINS, CONTACT, RESEND_API_KEY, MAIL_FROM
+
+[mounts]
+  source = "sudam_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"  # games are long-lived links; the machine stays up
+  auto_start_machines = true
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 800
+    hard_limit = 1000
+
+[[http_service.checks]]
+  method = "GET"
+  path = "/health"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "10s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

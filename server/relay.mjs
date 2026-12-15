@@ -17,7 +17,7 @@ function finish(code, room, loserSeat, why) {
   for (const s of room.seats) tell(s.ws, s === loserSeat ? { s: 'lost', why } : { s: 'left', why });
 }
 
-// opts: a port number, or { server, path } to share an HTTP server, and { ticket } to let in only signed-in players:
+// opts: a port number, or { server, path } to share an HTTP server, { minV } the oldest link version let in, and { ticket } to let in only signed-in players:
 // ticket(t) gives the player's id for a ticket from the lobby, or null
 export function startRelay(opts = PORT) {
   const o = typeof opts === 'number' ? { port: opts } : opts;
@@ -25,6 +25,10 @@ export function startRelay(opts = PORT) {
   wss.on('connection', (ws, req) => {
     const q = new URL(req.url, 'http://x').searchParams, code = (q.get('room') || '').slice(0, 16).toUpperCase(), key = q.get('seat') || '';
     if (!/^[A-Z0-9]{3,16}$/.test(code)) { tell(ws, { s: 'error', why: 'room' }); ws.close(); return; }
+    // every kind of device (web, Android, iOS) speaks the same link; what must match is its version. An app too old for
+    // this server, or two apps of different versions, are told so and asked to update
+    const v = +q.get('v') || 0, weak = q.get('pw') === '0';
+    if (o.minV && v < o.minV) { tell(ws, { s: 'error', why: 'version', need: o.minV }); ws.close(); return; }
     let player = 0;
     if (o.ticket && !key) { player = o.ticket(q.get('ticket') || ''); if (!player) { tell(ws, { s: 'error', why: 'login' }); ws.close(); return; } }
     let room = rooms.get(code), seat = null;
@@ -38,11 +42,13 @@ export function startRelay(opts = PORT) {
     } else {
       if (!room) { room = { seats: [], at: Date.now(), started: false, over: false, hostAt: 0 }; rooms.set(code, room); }
       if (room.seats.length >= 2 || room.started) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
+      if (room.seats.length && room.seats[0].v !== v) { tell(ws, { s: 'error', why: 'version', need: Math.max(v, room.seats[0].v) }); if (room.seats[0].v < v) tell(room.seats[0].ws, { s: 'old', need: v }); ws.close(); return; }
       if (player && room.seats.some((s) => s.player === player)) { tell(ws, { s: 'error', why: 'self' }); ws.close(); return; } // not against oneself
-      seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0, player }; room.seats.push(seat);
+      seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0, player, v, weak }; room.seats.push(seat);
       tell(ws, { s: 'joined', n: room.seats.length, seat: seat.key });
       if (room.seats.length === 2) {
-        const host = randomInt(2), seed = randomInt(1, 60000); room.started = true; room.hostAt = Date.now();
+        // the 판주 is drawn by lot, unless just one of the two says it is a weak device: then the other runs the game
+        const [a, b] = room.seats, host = a.weak !== b.weak ? (a.weak ? 1 : 0) : randomInt(2), seed = randomInt(1, 60000); room.started = true; room.hostAt = Date.now();
         room.seats.forEach((s, i) => { s.role = i === host ? 'host' : 'guest'; const other = room.seats[1 - i]; tell(s.ws, { s: 'ready', role: s.role, seed, peer: o.nameOf && other.player ? o.nameOf(other.player) : null }); });
       }
     }
@@ -59,6 +65,7 @@ export function startRelay(opts = PORT) {
       for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'away', ms: AWAY_MS });
     });
     ws.on('error', () => {});
+    ws.on('pong', () => { ws.alive = true; });
   });
   const sweep = setInterval(() => {
     const now = Date.now();
@@ -71,7 +78,9 @@ export function startRelay(opts = PORT) {
       if (now - r.at > ROOM_IDLE_MS || !r.seats.some((s) => s.ws) && (r.over || !r.started || now - r.at > AWAY_MS * 2)) { for (const s of r.seats) if (s.ws) s.ws.close(); rooms.delete(code); }
     }
   }, 1000);
-  sweep.unref(); wss.on('close', () => clearInterval(sweep));
+  // a ping every 25 s keeps phone networks and proxies from dropping a quiet link, and finds links that died without a word
+  const beat = setInterval(() => { for (const ws of wss.clients) { if (ws.alive === false) { ws.terminate(); continue; } ws.alive = false; try { ws.ping(); } catch (_) { /* closing */ } } }, 25000);
+  sweep.unref(); beat.unref(); wss.on('close', () => { clearInterval(sweep); clearInterval(beat); });
   return wss;
 }
 if (import.meta.url === `file://${process.argv[1]}`) { startRelay(); console.log('relay on ' + PORT); }

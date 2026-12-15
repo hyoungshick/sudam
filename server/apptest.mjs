@@ -1,65 +1,171 @@
-// Checks sign-in, names, account removal and the signed-in relay without a browser or Google: tokens are signed here
-// with a key made for the test, and the server is told to take that key for Google's. Run by CI.
+// Checks accounts end to end without a browser, Google or a mail service: sign-in tokens are signed here with a key
+// made for the test (the server is told to take it for Google's), time is a number the test moves, and letters land in
+// a list. Covers sign-in and its refusals, session keys, consent, the guardian's consent, leaving, sanctions, the
+// change of secrets, and the signed-in relay. Run by CI.
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, createSign } from 'node:crypto';
 import { startApp } from './app.mjs';
-import { nickProblem } from './auth.mjs';
+import { nickProblem, T } from './auth.mjs';
+import { openDb } from './db.mjs';
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
 const b = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const idToken = (claims, key = privateKey, head = { alg: 'RS256', kid: 'k1' }) => { const d = b(head) + '.' + b(claims); return d + '.' + createSign('RSA-SHA256').update(d).sign(key).toString('base64url'); };
-let clock = 1_800_000_000_000; const now = () => clock;
-const app = startApp({ GOOGLE_CLIENT_IDS: 'web-client,android-client', SUDAM_SECRET: 'test-secret', ORIGINS: 'https://site.example' }, { test: true, now, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
+let clock = 1_800_000_000_000; const now = () => clock, MIN = 60000, DAY = 86400000;
+const outbox = [], mail = { ready: true, async send(m) { outbox.push(m); return true; } };
+const db = openDb(':memory:'), ENV = { GOOGLE_CLIENT_IDS: 'web-client,android-client,ios-client', SUDAM_SECRET: 'test-secret', ORIGINS: 'https://site.example' };
+const app = startApp(ENV, { test: true, now, db, mail, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
 const port = await app.listen(0), base = 'http://localhost:' + port;
-const call = async (method, path, body, token, origin = 'https://site.example') => { const r = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), origin }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, cors: r.headers.get('access-control-allow-origin'), ...(await r.json()) }; };
-const good = (sub, more = {}) => idToken({ iss: 'https://accounts.google.com', aud: 'web-client', sub, exp: Math.floor(clock / 1000) + 600, ...more });
+// every call moves the clock four seconds on, so the rate limits (per minute) do not trip by accident
+const call = async (method, path, body, token, origin = 'https://site.example') => { clock += 4000; const r = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), origin }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, cors: r.headers.get('access-control-allow-origin'), ...(await r.json()) }; };
+const page = async (method, path, form) => { clock += 4000; const r = await fetch(base + path, { method, headers: form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}, body: form ? new URLSearchParams(form).toString() : undefined }); return { status: r.status, csp: r.headers.get('content-security-policy'), text: await r.text() }; };
+const claims = (sub, more = {}) => ({ iss: 'https://accounts.google.com', aud: 'web-client', sub, exp: Math.floor(clock / 1000) + 600, ...more });
+const nonce = async () => (await call('POST', '/auth/nonce', {})).nonce;
+const signIn = async (sub, more = {}, extra = {}) => { const n = await nonce(); return call('POST', '/auth/google', { idToken: idToken(claims(sub, { nonce: n, ...more })), nonce: n, platform: 'web', device: 'test', ...extra }); };
+const agree = (tok, more = {}) => call('POST', '/me/consent', { terms: '2026-12-15', privacy: '2026-12-15', age: 'over14', ...more }, tok);
+const join = async (sub, nick) => { const s = await signIn(sub); assert.equal(s.status, 200, sub); if (s.player.state === 'consent') await agree(s.access); if (nick) assert.equal((await call('POST', '/me/nick', { nick }, s.access)).player.nick, nick); return s; };
+const me = async (tok) => (await call('GET', '/me', null, tok)).player;
 
-// names
+// ---- names
 assert.equal(nickProblem('가'), 'length'); assert.equal(nickProblem('수담admin'), 'banned'); assert.equal(nickProblem('a b'), 'chars'); assert.equal(nickProblem('바둑왕_7'), '');
-// tokens that must be refused
+
+// ---- tokens that must be refused
 const other = generateKeyPairSync('rsa', { modulusLength: 2048 });
-for (const [why, tok] of [['signature', idToken({ iss: 'accounts.google.com', aud: 'web-client', sub: 'u1', exp: clock / 1000 + 600 }, other.privateKey)],
-  ['audience', good('u1', { aud: 'someone-else' })], ['issuer', good('u1', { iss: 'https://evil.example' })], ['expired', good('u1', { exp: Math.floor(clock / 1000) - 3600 })],
-  ['alg', b({ alg: 'none', kid: 'k1' }) + '.' + b({ iss: 'accounts.google.com', aud: 'web-client', sub: 'u1', exp: clock / 1000 + 600 }) + '.'], ['form', 'not-a-token']]) {
-  const r = await call('POST', '/auth/google', { idToken: tok }); assert.equal(r.status, 401, why); assert.equal(r.why, why);
+for (const [why, make] of [['signature', (n) => idToken(claims('u1', { nonce: n }), other.privateKey)], ['audience', (n) => idToken(claims('u1', { nonce: n, aud: 'someone-else' }))],
+  ['issuer', (n) => idToken(claims('u1', { nonce: n, iss: 'https://evil.example' }))], ['expired', (n) => idToken(claims('u1', { nonce: n, exp: Math.floor(clock / 1000) - 3600 }))],
+  ['alg', (n) => b({ alg: 'none', kid: 'k1' }) + '.' + b(claims('u1', { nonce: n })) + '.'], ['form', () => 'not-a-token'],
+  ['nonce', () => idToken(claims('u1', { nonce: 'made-up' }))], ['nonce', () => idToken(claims('u1'))]]) {
+  const n = await nonce(), r = await call('POST', '/auth/google', { idToken: make(n), nonce: n }); assert.equal(r.status, 401, why); assert.equal(r.why, why);
+}
+{ // a nonce works once, and not after half an hour
+  const n = await nonce(), tok = idToken(claims('u1', { nonce: n }));
+  assert.equal((await call('POST', '/auth/google', { idToken: tok, nonce: n })).status, 200); assert.equal((await call('POST', '/auth/google', { idToken: tok, nonce: n })).why, 'nonce');
+  const n2 = await nonce(); clock += 31 * MIN; assert.equal((await call('POST', '/auth/google', { idToken: idToken(claims('u1', { nonce: n2 })), nonce: n2 })).why, 'nonce');
 }
 assert.equal((await call('POST', '/auth/dev', { id: 'abc' })).status, 404); // no made-up sign-in unless switched on
-// sign in, the same account twice, names
-const a = await call('POST', '/auth/google', { idToken: good('user-a'), device: 'web' }); assert.equal(a.status, 200); assert.equal(a.cors, 'https://site.example'); assert.equal(a.player.nick, null);
-const a2 = await call('POST', '/auth/google', { idToken: good('user-a', { aud: 'android-client' }) }); assert.equal(a2.player.id, a.player.id); assert.notEqual(a2.token, a.token);
+assert.equal((await call('POST', '/auth/apple', { idToken: 'x' })).status, 404); // nor Apple until its ids are set
+
+// ---- a new player: consent first, then a name
+const a = await signIn('user-a'); assert.equal(a.status, 200); assert.equal(a.cors, 'https://site.example'); assert.equal(a.player.state, 'consent'); assert.ok(a.access && a.refresh && a.accessFor === 900);
+assert.equal((await call('POST', '/ticket', {}, a.access)).error, 'consent'); assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, a.access)).error, 'consent');
+assert.equal((await agree(a.access, { terms: 'old' })).error, 'version'); assert.equal((await agree(a.access, { age: '' })).error, 'age');
+assert.equal((await agree(a.access)).player.state, 'nick');
+assert.deepEqual(db.prepare('SELECT kind, version FROM consents WHERE player = ? ORDER BY id').all(a.player.id).map((c) => c.kind + '=' + c.version), ['terms=2026-12-15', 'privacy=2026-12-15', 'age=over14']);
 assert.equal((await call('GET', '/me')).status, 401); assert.equal((await call('GET', '/me', null, 'wrong')).status, 401);
-assert.equal((await call('POST', '/ticket', {}, a.token)).error, 'nick'); // a name first
-assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, a.token)).player.nick, '초단기사');
-const bb = await call('POST', '/auth/google', { idToken: good('user-b') });
-assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, bb.token)).error, 'taken'); assert.equal((await call('POST', '/me/nick', { nick: 'x' }, bb.token)).error, 'length');
-assert.equal((await call('POST', '/me/nick', { nick: 'Stone9' }, bb.token)).player.nick, 'Stone9'); assert.equal((await call('POST', '/me/nick', { nick: 'stone9' }, a.token)).error, 'taken');
-assert.equal((await call('POST', '/me/nick', { nick: '이단기사' }, a.token)).player.nick, '이단기사'); // one change at once
-assert.equal((await call('POST', '/me/nick', { nick: '삼단기사' }, a.token)).error, 'soon'); clock += 31 * 86400000 - 86400000 * 2; // 29 days on: sessions still good
-assert.equal((await call('POST', '/me/nick', { nick: '삼단기사' }, a.token)).error, 'soon'); clock += 2 * 86400000;
-assert.equal((await call('GET', '/me', null, a.token)).status, 401); // 31 days: the session has run out
-const a3 = await call('POST', '/auth/google', { idToken: good('user-a') }); assert.equal((await call('POST', '/me/nick', { nick: '삼단기사' }, a3.token)).player.nick, '삼단기사');
-const b3 = await call('POST', '/auth/google', { idToken: good('user-b') });
-// what is stored: no Google id in the clear
-const rows = app.db.prepare('SELECT * FROM players').all(); assert.ok(rows.every((r) => !String(r.gsub).includes('user-')) && rows[0].gsub.length === 64);
-assert.ok(app.db.prepare('SELECT * FROM sessions').all().every((s) => s.token.length === 64 && s.token !== a3.token));
-// another site may not call
+assert.equal((await call('POST', '/ticket', {}, a.access)).error, 'nick');
+assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, a.access)).player.state, 'ok');
+const bb = await join('user-b');
+assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, bb.access)).error, 'taken'); assert.equal((await call('POST', '/me/nick', { nick: 'x' }, bb.access)).error, 'length');
+assert.equal((await call('POST', '/me/nick', { nick: 'Stone9' }, bb.access)).player.nick, 'Stone9'); assert.equal((await call('POST', '/me/nick', { nick: 'stone9' }, a.access)).error, 'taken');
+assert.equal((await call('POST', '/me/nick', { nick: '이단기사' }, a.access)).player.nick, '이단기사'); // one change at once
+assert.equal((await call('POST', '/me/nick', { nick: '삼단기사' }, a.access)).error, 'soon');
+
+// ---- session keys: the short one runs out, the long one buys a new pair and is itself replaced
+clock += 16 * MIN; assert.equal((await call('GET', '/me', null, a.access)).status, 401);
+const r1 = await call('POST', '/auth/refresh', { refresh: a.refresh }); assert.equal(r1.status, 200); assert.notEqual(r1.refresh, a.refresh); assert.equal((await me(r1.access)).nick, '이단기사');
+const r1b = await call('POST', '/auth/refresh', { refresh: a.refresh }); assert.equal(r1b.status, 200); // the reply was lost and the device asks again at once: fine
+assert.equal((await call('GET', '/me', null, r1.access)).status, 401); assert.equal((await me(r1b.access)).id, a.player.id);
+clock += 2 * MIN; // the old long key turns up again later: it was copied, and that device is signed out
+assert.equal((await call('POST', '/auth/refresh', { refresh: a.refresh })).status, 401); assert.equal((await call('POST', '/auth/refresh', { refresh: r1b.refresh })).status, 401);
+assert.equal((await call('GET', '/me', null, r1b.access)).status, 401); assert.ok(app.acc.log(a.player.id).some((l) => l.what === 'session.reuse'));
+assert.equal((await call('POST', '/auth/refresh', { refresh: 'nonsense' })).status, 401);
+// devices: the same account on a phone and on the web, the others signed out from one of them
+const a2 = await signIn('user-a', { aud: 'android-client' }, { platform: 'android', device: 'Pixel' }), a3 = await signIn('user-a', { aud: 'ios-client' }, { platform: 'ios', device: 'iPhone' });
+assert.equal(a2.player.id, a.player.id); assert.equal(a2.player.state, 'ok');
+const ss = (await call('GET', '/me/sessions', null, a3.access)).sessions; assert.deepEqual(ss.map((s) => s.platform).sort(), ['android', 'ios']); assert.equal(ss.find((s) => s.here).platform, 'ios');
+assert.equal((await call('POST', '/auth/logout-others', {}, a3.access)).sessions.length, 1); assert.equal((await call('GET', '/me', null, a2.access)).status, 401);
+clock += 29 * DAY; const r3 = await call('POST', '/auth/refresh', { refresh: a3.refresh }); assert.equal(r3.status, 200); // used within 30 days: lives on
+clock += 31 * DAY; assert.equal((await call('POST', '/auth/refresh', { refresh: r3.refresh })).status, 401); // left alone for 31: gone
+const a4 = await signIn('user-a'); assert.equal((await call('POST', '/me/nick', { nick: '삼단기사' }, a4.access)).player.nick, '삼단기사'); // and 30 days since the last name change
+
+// ---- under 14: a guardian is asked by e-mail, and nothing works until the answer
+const c = await signIn('child-c');
+assert.equal((await agree(c.access, { age: 'under14' })).error, 'email'); assert.equal((await agree(c.access, { age: 'under14', guardianEmail: 'not an address' })).error, 'email');
+const c1 = await agree(c.access, { age: 'under14', guardianEmail: 'parent@example.com' }); assert.equal(c1.player.state, 'guardian'); assert.equal(c1.player.guardian.email, 'p***@e***.com'); assert.ok(c1.player.minor);
+assert.equal(outbox.length, 1); assert.equal(outbox[0].to, 'parent@example.com'); const link = /\/guardian\?t=([\w-]+)/.exec(outbox[0].text)[1];
+assert.equal((await call('POST', '/ticket', {}, c.access)).error, 'guardian'); assert.equal((await call('POST', '/me/nick', { nick: '꼬마기사' }, c.access)).error, 'guardian');
+assert.equal((await call('POST', '/me/guardian/resend', {}, c.access)).error, 'soon'); clock += 11 * MIN;
+assert.equal((await call('POST', '/me/guardian/resend', {}, c.access)).status, 200); assert.equal(outbox.length, 2); const link2 = /\/guardian\?t=([\w-]+)/.exec(outbox[1].text)[1];
+assert.equal((await page('GET', '/guardian?t=' + link)).status, 404); // the first link died with the second letter
+const gp = await page('GET', '/guardian?t=' + link2); assert.equal(gp.status, 200); assert.ok(gp.text.includes('법정대리인 동의')); assert.ok(gp.csp.includes("default-src 'none'"));
+assert.equal((await page('POST', '/guardian', { t: link2, do: 'agree', name: '김보호', me: '1' })).status, 400); // both boxes
+assert.equal((await page('POST', '/guardian', { t: link2, do: 'agree', name: '', me: '1', ok: '1' })).status, 400); // and a name
+assert.equal((await me(c.access)).state, 'guardian');
+assert.equal((await page('POST', '/guardian', { t: link2, do: 'agree', name: '김보호', me: '1', ok: '1' })).status, 200);
+assert.equal((await me(c.access)).state, 'nick'); assert.equal((await page('GET', '/guardian?t=' + link2)).status, 404);
+assert.equal((await call('POST', '/me/nick', { nick: '꼬마기사' }, c.access)).player.state, 'ok');
+const grow = db.prepare('SELECT * FROM guardians WHERE player = ?').get(c.player.id); assert.ok(!grow.email.includes('parent') && !grow.name.includes('김보호') && grow.consented_at && !grow.token);
+assert.ok(db.prepare("SELECT 1 FROM consents WHERE player = ? AND kind = 'guardian'").get(c.player.id));
+const ex = await call('GET', '/me/export', null, c.access); assert.equal(ex.guardian.email, 'parent@example.com'); assert.equal(ex.guardian.name, '김보호'); assert.equal(ex.consents.length, 4); assert.ok(!JSON.stringify(ex).includes('child-c'));
+// the guardian takes the consent back: everything goes at once
+assert.equal(outbox.length, 3); const wlink = /\/guardian\/withdraw\?t=([\w-]+)/.exec(outbox[2].text)[1];
+assert.equal((await page('GET', '/guardian/withdraw?t=' + wlink)).status, 200); assert.equal((await page('POST', '/guardian/withdraw', { t: wlink })).status, 200);
+assert.equal((await call('GET', '/me', null, c.access)).status, 401); assert.equal(db.prepare('SELECT COUNT(*) n FROM guardians').get().n, 0); assert.equal(db.prepare('SELECT COUNT(*) n FROM consents WHERE player = ?').get(c.player.id).n, 0);
+assert.equal((await page('POST', '/guardian/withdraw', { t: wlink })).status, 404);
+// the guardian refuses: the request and the address go, and the child may ask again
+const d = await signIn('child-d'); await agree(d.access, { age: 'under14', guardianEmail: 'mum@example.org' }); const dl = /\/guardian\?t=([\w-]+)/.exec(outbox.at(-1).text)[1];
+assert.equal((await page('POST', '/guardian', { t: dl, do: 'refuse' })).status, 200); assert.equal((await call('GET', '/me', null, d.access)).status, 401);
+assert.equal((await signIn('child-d')).player.state, 'consent');
+// no answer in five days: the same
+const e = await signIn('child-e'); await agree(e.access, { age: 'under14', guardianEmail: 'dad@example.org' }); clock += T.guardian + MIN; app.tick();
+assert.equal((await call('POST', '/auth/refresh', { refresh: e.refresh })).status, 401); assert.equal(db.prepare('SELECT COUNT(*) n FROM guardians').get().n, 0);
+{ // with no mail service the server takes no one under 14
+  const app2 = startApp(ENV, { test: true, now, db, mail: { ready: false }, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
+  assert.equal((await app2.acc.consent((await signIn('child-f')).player.id, { terms: '2026-12-15', privacy: '2026-12-15', age: 'under14', guardianEmail: 'x@example.org' })).error, 'guardian_off'); await app2.close();
+}
+
+// ---- leaving: a week to think again, then gone, then a month before the same sign-in may join anew
+const a5 = await signIn('user-a'); const left = await call('DELETE', '/me', null, a5.access); assert.equal(left.player.state, 'leaving'); assert.ok(left.player.deleteAt > clock + 6 * DAY);
+assert.equal((await call('POST', '/ticket', {}, a5.access)).error, 'leaving'); assert.equal((await call('POST', '/me/restore', {}, a5.access)).player.state, 'ok');
+await call('DELETE', '/me', null, a5.access); clock += 6 * DAY; app.tick(); assert.equal((await signIn('user-a')).player.state, 'leaving');
+clock += DAY + MIN; app.tick();
+const gone = db.prepare('SELECT * FROM players WHERE id = ?').get(a.player.id); assert.equal(gone.nick, null); assert.equal(gone.status, 'gone'); assert.ok(gone.deleted_at);
+assert.equal(db.prepare('SELECT COUNT(*) n FROM identities WHERE player = ?').get(a.player.id).n, 0); assert.equal(db.prepare('SELECT COUNT(*) n FROM sessions WHERE player = ?').get(a.player.id).n, 0);
+const wait = await signIn('user-a'); assert.equal(wait.status, 403); assert.equal(wait.error, 'wait'); assert.ok(wait.until > clock + 29 * DAY);
+clock += 30 * DAY + MIN; app.tick(); const anew = await join('user-a', '삼단기사'); assert.notEqual(anew.player.id, a.player.id); // a new account, and the name was free again
+// one that never finished signing up goes at once, with no wait
+const g = await signIn('user-g'); assert.equal((await call('DELETE', '/me', null, g.access)).gone, true); assert.equal((await signIn('user-g')).status, 200);
+
+// ---- sanctions
+const b2 = await signIn('user-b'); app.acc.suspend(bb.player.id, 3, 'testing'); let pb = await me(b2.access); assert.equal(pb.state, 'suspended'); assert.equal(pb.why, 'testing');
+assert.equal((await call('POST', '/ticket', {}, b2.access)).error, 'suspended'); clock += 3 * DAY + MIN; const b3 = await signIn('user-b'); assert.equal(b3.player.state, 'ok');
+app.acc.forceRename(bb.player.id, 'rude'); pb = await me(b3.access); assert.equal(pb.state, 'nick'); assert.ok(pb.renamed); assert.equal((await call('POST', '/me/nick', { nick: 'Stone10' }, b3.access)).player.state, 'ok');
+const h = await join('user-h', '나쁜손'); app.acc.ban(h.player.id, 'cheating'); assert.equal((await call('GET', '/me', null, h.access)).status, 401); clock += 400 * DAY; assert.equal((await signIn('user-h')).error, 'banned');
+
+// ---- what is stored: no outside id in the clear, no session key in the clear
+assert.ok(db.prepare('SELECT * FROM identities').all().every((r) => !/user-|child-/.test(r.hash) && /^k1\$[0-9a-f]{64}$/.test(r.hash)));
+assert.ok(db.prepare('SELECT * FROM sessions').all().every((s) => s.refresh.length === 64 && s.access.length === 64));
+assert.ok(db.prepare('SELECT * FROM audit').all().every((l) => !l.ip || /^[0-9a-f]{24}$/.test(l.ip)));
+// ---- the secret is changed: old records still open, and move to the new secret when next used
+{
+  const j = await signIn('child-j'); await agree(j.access, { age: 'under14', guardianEmail: 'kin@example.org' });
+  const app3 = startApp({ ...ENV, SUDAM_SECRET: 'k2:another-long-secret,k1:test-secret' }, { test: true, now, db, mail, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
+  const k = await join('user-k', '열쇠지기'), r = app3.acc.signIn('google', 'user-k', {}); assert.equal(r.player.id, k.player.id); assert.ok(db.prepare('SELECT hash FROM identities WHERE player = ?').get(k.player.id).hash.startsWith('k2$'));
+  assert.equal(app3.acc.view(j.player.id).guardian.email, 'k***@e***.org'); await app3.close();
+}
+// ---- in production: no made-up sign-in, no short secret, no missing client ids
+assert.throws(() => startApp({ FLY_APP_NAME: 'x', DEV_LOGIN: '1' }), /DEV_LOGIN/); assert.throws(() => startApp({ FLY_APP_NAME: 'x', SUDAM_SECRET: 'short', GOOGLE_CLIENT_IDS: 'a' }), /short/); assert.throws(() => startApp({ FLY_APP_NAME: 'x', SUDAM_SECRET: 'x'.repeat(40) }), /GOOGLE/);
+// ---- too many calls are slowed, and another site may not call
+{ let last; for (let i = 0; i < 31; i++) { clock -= 4000; last = await call('POST', '/auth/nonce', {}); } assert.equal(last.status, 429); clock += 2 * MIN; }
 assert.equal((await call('GET', '/config', null, null, 'https://evil.example')).status, 403);
-// the relay lets in only ticket holders, once each, and not a player against himself
-const ws = (q) => new Promise((res) => { const w = new WebSocket(`ws://localhost:${port}/play?room=${q}`); w.got = []; w.wait = []; w.onmessage = (e) => { const m = JSON.parse(e.data); const f = w.wait.shift(); if (f) f(m); else w.got.push(m); }; w.onopen = () => res(w); });
+const cfg = await call('GET', '/config'); assert.equal(cfg.guardian, true); assert.equal(cfg.net.min, 2); assert.equal(cfg.legal.terms, '2026-12-15');
+assert.ok((await page('GET', '/delete')).text.includes('계정 삭제'));
+
+// ---- the relay lets in only ticket holders who may play, once each, not a player against himself, and not an old app
+const ws = (q, v = 2) => new Promise((res) => { const w = new WebSocket(`ws://localhost:${port}/play?v=${v}&room=${q}`); w.got = []; w.wait = []; w.onmessage = (ev) => { const m = JSON.parse(ev.data); const f = w.wait.shift(); if (f) f(m); else w.got.push(m); }; w.onopen = () => res(w); });
 const next = (w) => new Promise((res) => { if (w.got.length) res(w.got.shift()); else w.wait.push(res); });
+const sa = await signIn('user-a'), sb = await signIn('user-b'), tk = async (s) => (await call('POST', '/ticket', {}, s.access)).ticket;
 assert.equal((await next(await ws('ROOM9'))).why, 'login');
-const ta = (await call('POST', '/ticket', {}, a3.token)).ticket, tb = (await call('POST', '/ticket', {}, b3.token)).ticket;
+const ta = await tk(sa), tb = await tk(sb);
 const wa = await ws('ROOM9&ticket=' + ta); assert.equal((await next(wa)).s, 'joined');
 assert.equal((await next(await ws('ROOM9&ticket=' + ta))).why, 'login'); // a ticket works once
-assert.equal((await next(await ws('ROOM9&ticket=' + (await call('POST', '/ticket', {}, a3.token)).ticket))).why, 'self');
-const wb = await ws('ROOM9&ticket=' + tb); assert.equal((await next(wb)).s, 'joined');
-const ra = await next(wa), rb = await next(wb); assert.equal(ra.peer, 'Stone9'); assert.equal(rb.peer, '삼단기사');
+assert.equal((await next(await ws('ROOM9&ticket=' + await tk(sa)))).why, 'self');
+assert.equal((await next(await ws('ROOM9&ticket=' + await tk(sb), 1))).why, 'version'); // an app too old for this server
+{ const t3 = await tk(sb); app.acc.suspend(bb.player.id, 1, 'x'); assert.equal((await next(await ws('ROOM9&ticket=' + t3))).why, 'login'); app.acc.unsuspend(bb.player.id); } // suspended after the ticket was given
+const wb = await ws('ROOM9&pw=0&ticket=' + tb); assert.equal((await next(wb)).s, 'joined');
+const ra = await next(wa), rb = await next(wb); assert.equal(ra.peer, 'Stone10'); assert.equal(rb.peer, '삼단기사'); assert.equal(ra.role, 'host'); assert.equal(rb.role, 'guest'); // the weak device does not run the game
 wa.close(); wb.close();
-// sign out, and the account removed
-assert.equal((await call('POST', '/auth/logout', {}, b3.token)).ok, true); assert.equal((await call('GET', '/me', null, b3.token)).status, 401);
-assert.equal((await call('DELETE', '/me', null, a3.token)).ok, true); assert.equal((await call('GET', '/me', null, a3.token)).status, 401);
-const gone = app.db.prepare('SELECT * FROM players WHERE id = ?').get(a.player.id); assert.equal(gone.gsub, null); assert.equal(gone.nick, null); assert.ok(gone.deleted_at);
-const again = await call('POST', '/auth/google', { idToken: good('user-a') }); assert.notEqual(again.player.id, a.player.id); // a new account afterwards
-assert.equal((await call('POST', '/me/nick', { nick: '삼단기사' }, again.token)).player.nick, '삼단기사'); // the name is free again
+// sign out
+assert.equal((await call('POST', '/auth/logout', {}, sb.access)).ok, true); assert.equal((await call('GET', '/me', null, sb.access)).status, 401); assert.equal((await call('POST', '/auth/refresh', { refresh: sb.refresh })).status, 401);
 await app.close(); console.log('accounts ok'); process.exit(0);

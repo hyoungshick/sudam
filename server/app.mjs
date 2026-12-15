@@ -1,62 +1,139 @@
-// The server of 둘이서: sign-in, names, and the relay, in one process.
-//   SUDAM_SECRET       a long random string (required outside tests): keys the hashes of Google ids
-//   GOOGLE_CLIENT_IDS  the OAuth client ids of the web page and the Android app, comma separated
-//   SUDAM_DB           the SQLite file (default: in memory)
-//   ORIGINS            pages allowed to call the API, comma separated (default: the public site and local pages)
-//   DEV_LOGIN=1        lets a device sign in with a made-up id, for development only
+// The server of 둘이서: sign-in, consent, names, and the relay, in one process.
+//   SUDAM_SECRET       "k1:<long random string>"; to change it, put the new one first: "k2:<new>,k1:<old>" (required outside tests)
+//   GOOGLE_CLIENT_IDS  the OAuth client ids of the web page, the Android app and the iOS app, comma separated (the first is the web's)
+//   APPLE_CLIENT_IDS   the same for Sign in with Apple (optional)
+//   SUDAM_DB           the SQLite file (default: in memory);  BACKUP_DIR  a folder for a daily copy of it (seven are kept)
+//   ORIGINS            pages allowed to call the API, comma separated (default: the public site and the apps' own pages)
+//   PUBLIC_URL         where this server is reached from outside, for the links in e-mails
+//   RESEND_API_KEY, MAIL_FROM   e-mail to guardians; without them nobody under 14 can sign up
+//   CONTACT            the operator's e-mail address, shown on the page about deleting an account
+//   TERMS_VERSION, PRIVACY_VERSION, TERMS_URL, PRIVACY_URL   what a new player agrees to
+//   NET_MIN            the oldest game-link version still let in (older apps are told to update)
+//   DEV_LOGIN=1        lets a device sign in with a made-up id; refused when the server runs in production
 //   PORT               default 8787
 import http from 'node:http';
-import { randomBytes } from 'node:crypto';
-import { openDb } from './db.mjs';
-import { accounts, googleVerifier } from './auth.mjs';
+import { randomBytes, createHash } from 'node:crypto';
+import { mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs';
+import { openDb, backupTo, DB_VERSION } from './db.mjs';
+import { accounts, googleVerifier, appleVerifier, keyring } from './auth.mjs';
+import { makeMailer } from './mail.mjs';
 import { startRelay } from './relay.mjs';
+import { PAGE_HEADERS, guardianPage, withdrawPage, notePage, deletePage } from './pages.mjs';
+
+const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
+const REPO = 'https://github.com/hyoungshick/sudam/blob/main/docs/legal/';
 
 export function startApp(env = process.env, deps = {}) {
-  const dev = env.DEV_LOGIN === '1', secret = env.SUDAM_SECRET || (dev || deps.test ? 'dev-only-secret' : null);
+  const prod = !!env.FLY_APP_NAME || env.NODE_ENV === 'production', dev = env.DEV_LOGIN === '1';
+  if (prod && dev) throw new Error('DEV_LOGIN must not be set in production');
+  const secret = env.SUDAM_SECRET || (dev || deps.test ? 'dev-only-secret' : null);
   if (!secret) throw new Error('SUDAM_SECRET is not set');
-  const clientIds = (env.GOOGLE_CLIENT_IDS || '').split(',').map((s) => s.trim()).filter(Boolean);
-  const origins = (env.ORIGINS || 'https://hyoungshick.github.io,https://localhost,http://localhost,capacitor://localhost').split(',').map((s) => s.trim());
-  const db = deps.db || openDb(env.SUDAM_DB), acc = accounts(db, { secret, now: deps.now }), verify = deps.verify || googleVerifier({ clientIds, fetchKeys: deps.fetchKeys, now: deps.now });
+  const keys = keyring(secret);
+  if (prod && keys.cur.key.length < 32) throw new Error('SUDAM_SECRET is too short (32 characters or more)');
+  const googleIds = list(env.GOOGLE_CLIENT_IDS), appleIds = list(env.APPLE_CLIENT_IDS);
+  if (prod && !googleIds.length) throw new Error('GOOGLE_CLIENT_IDS is not set');
+  const origins = list(env.ORIGINS || 'https://hyoungshick.github.io,https://localhost,capacitor://localhost' + (prod ? '' : ',http://localhost'));
   const now = deps.now || (() => Date.now());
-  // a ticket lets a signed-in device open its game link once, within a minute (so the session key never rides in an address)
-  const tickets = new Map();
-  const ticketFor = (id) => { const t = randomBytes(18).toString('base64url'); tickets.set(t, { id, until: now() + 60000 }); if (tickets.size > 5000) for (const [k, v] of tickets) if (v.until < now()) tickets.delete(k); return t; };
-  const useTicket = (t) => { const v = tickets.get(t); if (!v) return 0; tickets.delete(t); return v.until >= now() ? v.id : 0; };
-  // a little rate limit on sign-in, per address
-  const hits = new Map();
-  const tooMany = (ip) => { const t = now(), h = hits.get(ip) || { n: 0, at: t }; if (t - h.at > 60000) { h.n = 0; h.at = t; } h.n++; hits.set(ip, h); if (hits.size > 20000) hits.clear(); return h.n > 30; };
+  const legal = { terms: env.TERMS_VERSION || '2026-12-15', privacy: env.PRIVACY_VERSION || '2026-12-15', termsUrl: env.TERMS_URL || REPO + 'TERMS.ko.md', privacyUrl: env.PRIVACY_URL || REPO + 'PRIVACY.ko.md' };
+  const mail = deps.mail || makeMailer(env, { dev: dev || !!deps.test });
+  const db = deps.db || openDb(env.SUDAM_DB);
+  const acc = accounts(db, { keys, now, mail, legal, publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, '') });
+  const verifiers = { google: deps.verify || googleVerifier({ clientIds: googleIds, fetchKeys: deps.fetchKeys, now }), ...(appleIds.length ? { apple: appleVerifier({ clientIds: appleIds, fetchKeys: deps.fetchAppleKeys, now }) } : {}) };
+  const netMin = +env.NET_MIN || 2;
 
-  const okOrigin = (o) => !!o && (origins.includes(o) || /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(o) && dev);
+  // short-lived things kept in memory: tickets for the game link, nonces for sign-in, and counters for the rate limits
+  const tickets = new Map(), nonces = new Map(), hits = new Map();
+  const trim = (m, max) => { if (m.size > max) { const t = now(); for (const [k, v] of m) if ((v.until || v.at + v.ms) < t) m.delete(k); if (m.size > max) m.clear(); } };
+  // a ticket lets a signed-in device open its game link once, within a minute (so no session key ever rides in an address)
+  const ticketFor = (id) => { const t = randomBytes(18).toString('base64url'); tickets.set(t, { id, until: now() + 60000 }); trim(tickets, 5000); return t; };
+  const useTicket = (t) => { const v = tickets.get(t); if (!v) return 0; tickets.delete(t); return v.until >= now() && !acc.canPlay(v.id) ? v.id : 0; };
+  // a nonce ties a sign-in token to one request made here, so a token caught elsewhere cannot be replayed
+  const newNonce = () => { const n = randomBytes(18).toString('base64url'); nonces.set(n, { until: now() + 30 * 60000 }); trim(nonces, 50000); return n; };
+  const useNonce = (n) => { const v = n && nonces.get(n); if (!v) return false; nonces.delete(n); return v.until >= now(); };
+  // at most max calls of one kind from one source within ms
+  const over = (kind, who, max, ms = 60000) => { const k = kind + '|' + who, t = now(), h = hits.get(k) || { n: 0, at: t, ms }; if (t - h.at > ms) { h.n = 0; h.at = t; } h.n++; hits.set(k, h); trim(hits, 50000); return h.n > max; };
+
+  const okOrigin = (o) => !!o && (origins.includes(o) || dev && /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(o));
+  const SAFE = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...(prod ? { 'strict-transport-security': 'max-age=31536000' } : {}) };
   const server = http.createServer(async (req, res) => {
-    const origin = req.headers.origin || '', url = new URL(req.url, 'http://x');
-    const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...(okOrigin(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) }); res.end(JSON.stringify(body)); };
-    if (req.method === 'OPTIONS') { res.writeHead(okOrigin(origin) ? 204 : 403, okOrigin(origin) ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET,POST,DELETE', 'access-control-allow-headers': 'authorization,content-type', 'access-control-max-age': '600', vary: 'Origin' } : {}); res.end(); return; }
-    if (origin && !okOrigin(origin)) return send(403, { error: 'origin' });
-    let body = {};
-    if (req.method === 'POST') {
-      try { let raw = ''; for await (const c of req) { raw += c; if (raw.length > 8192) throw new Error('big'); } body = raw ? JSON.parse(raw) : {}; } catch (_) { return send(400, { error: 'form' }); }
-    }
-    const key = (/^Bearer (.+)$/.exec(req.headers.authorization || '') || [])[1], me = key ? acc.who(key) : null, ip = req.socket.remoteAddress || '';
-    const route = req.method + ' ' + url.pathname;
+    const origin = req.headers.origin || '', url = new URL(req.url, 'http://x'), path = url.pathname;
+    // behind Fly's proxy the caller's address comes in a header only the proxy can set
+    const ip = (env.FLY_APP_NAME || env.TRUST_PROXY === 'fly') && req.headers['fly-client-ip'] || req.socket.remoteAddress || '';
+    const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...SAFE, ...(okOrigin(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) }); res.end(JSON.stringify(body)); };
+    const html = (code, body) => { res.writeHead(code, { ...PAGE_HEADERS, ...(prod ? { 'strict-transport-security': 'max-age=31536000' } : {}) }); res.end(body); };
+    const readBody = async () => { let raw = ''; for await (const c of req) { raw += c; if (raw.length > 8192) throw new Error('big'); } return raw; };
     try {
-      if (route === 'GET /config') return send(200, { googleClientId: clientIds[0] || null, dev, v: 1 });
-      if (route === 'GET /health') return send(200, { ok: true });
-      if (route === 'POST /auth/google') {
-        if (tooMany(ip)) return send(429, { error: 'slow' });
-        let sub; try { sub = await verify(body.idToken); } catch (e) { return send(401, { error: 'token', why: e.message }); }
-        return send(200, acc.signIn(sub, body.device));
+      if (over('all', ip, 300)) return send(429, { error: 'slow' });
+      // ---- pages a guardian (or anyone) opens in a browser
+      if (path === '/guardian' || path === '/guardian/withdraw' || path === '/delete') {
+        if (path === '/delete') return html(200, deletePage({ contact: env.CONTACT || '' }));
+        const withdraw = path === '/guardian/withdraw', gone = () => html(404, notePage('쓸 수 없는 주소입니다', '이미 처리되었거나 기한이 지난 주소입니다.', 'This link was already used or has run out.'));
+        if (req.method === 'GET') {
+          const t = url.searchParams.get('t') || '';
+          if (withdraw) return acc.guardianWithdrawAsk(t) ? html(200, withdrawPage({ token: t })) : gone();
+          const ask = acc.guardianAsk(t); return ask ? html(200, guardianPage({ token: t, until: ask.until, legal })) : gone();
+        }
+        if (req.method !== 'POST' || over('guardian', ip, 20, 3600000)) return html(429, notePage('잠시 뒤에 다시 해 주세요', '요청이 너무 많습니다.', 'Too many requests.'));
+        let f; try { f = new URLSearchParams(await readBody()); } catch (_) { return gone(); }
+        if (withdraw) { const r = acc.guardianWithdraw(f.get('t')); return r.ok ? html(200, notePage('동의를 철회했습니다', '아동의 계정과 법정대리인의 정보를 모두 지웠습니다.', 'Consent withdrawn. The account and your details are erased.')) : gone(); }
+        const t = f.get('t') || '', ask = acc.guardianAsk(t); if (!ask) return gone();
+        if (f.get('do') === 'refuse') { await acc.guardianAnswer(t, { agree: false }, ip); return html(200, notePage('동의하지 않으셨습니다', '가입 신청과 이 전자우편 주소를 지웠습니다.', 'You refused. The sign-up request and this address are erased.')); }
+        if (f.get('me') !== '1' || f.get('ok') !== '1') return html(400, guardianPage({ token: t, until: ask.until, legal, error: '두 항목에 모두 표시해 주세요. / Please tick both boxes.' }));
+        const r = await acc.guardianAnswer(t, { agree: true, name: f.get('name') }, ip);
+        if (r.error === 'name') return html(400, guardianPage({ token: t, until: ask.until, legal, error: '성명을 적어 주세요. / Please enter your name.' }));
+        return r.ok ? html(200, notePage('동의가 확인되었습니다', '아동이 게임에서 별명을 정하면 온라인 대국을 시작할 수 있습니다. 철회 방법은 방금 보낸 확인 편지에 있습니다.', 'Consent recorded. The confirmation e-mail tells how to take it back.')) : gone();
       }
-      if (route === 'POST /auth/dev') { if (!dev) return send(404, { error: 'none' }); if (!/^[a-z0-9-]{3,40}$/.test(body.id || '')) return send(400, { error: 'form' }); return send(200, acc.signIn('dev:' + body.id, 'dev')); }
+      // ---- the API the game calls
+      if (req.method === 'OPTIONS') { res.writeHead(okOrigin(origin) ? 204 : 403, okOrigin(origin) ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET,POST,DELETE', 'access-control-allow-headers': 'authorization,content-type', 'access-control-max-age': '600', vary: 'Origin' } : {}); res.end(); return; }
+      if (origin && !okOrigin(origin)) return send(403, { error: 'origin' });
+      let body = {};
+      if (req.method === 'POST') { try { const raw = await readBody(); body = raw ? JSON.parse(raw) : {}; if (!body || typeof body !== 'object') throw new Error('form'); } catch (_) { return send(400, { error: 'form' }); } }
+      const route = req.method + ' ' + path;
+      if (route === 'GET /config') return send(200, { v: 2, net: { min: netMin }, googleClientId: googleIds[0] || null, apple: !!verifiers.apple, dev, guardian: mail.ready, legal });
+      if (route === 'GET /health') return send(200, { ok: true, db: DB_VERSION });
+      if (route === 'POST /auth/nonce') { if (over('nonce', ip, 30)) return send(429, { error: 'slow' }); return send(200, { nonce: newNonce() }); }
+      if (route === 'POST /auth/google' || route === 'POST /auth/apple') {
+        const provider = path.slice(6), verify = verifiers[provider]; if (!verify) return send(404, { error: 'none' });
+        if (over('auth', ip, 20)) return send(429, { error: 'slow' });
+        let who; try { who = await verify(body.idToken); } catch (e) { return send(401, { error: 'token', why: e.message }); }
+        // the token must carry a nonce handed out here (Apple's kit on iOS puts the nonce's SHA-256 in the token instead, which is taken too)
+        if (!useNonce(body.nonce) || who.nonce !== body.nonce && who.nonce !== createHash('sha256').update(String(body.nonce)).digest('hex')) return send(401, { error: 'token', why: 'nonce' });
+        const r = acc.signIn(provider, who.sub, { device: body.device, platform: body.platform, ip }); return send(r.error ? 403 : 200, r);
+      }
+      if (route === 'POST /auth/dev') { if (!dev) return send(404, { error: 'none' }); if (!/^[a-z0-9-]{3,40}$/.test(body.id || '')) return send(400, { error: 'form' }); const r = acc.signIn('dev', body.id, { device: 'dev', platform: body.platform, ip }); return send(r.error ? 403 : 200, r); }
+      if (route === 'POST /auth/refresh') { if (over('refresh', ip, 60)) return send(429, { error: 'slow' }); const r = acc.refresh(body.refresh, ip); return send(r.error ? 401 : 200, r); }
+      const key = (/^Bearer (.+)$/.exec(req.headers.authorization || '') || [])[1], me = key ? acc.who(key) : null;
       if (!me) return send(401, { error: 'login' });
-      if (route === 'GET /me') return send(200, { player: me });
-      if (route === 'POST /me/nick') { const r = acc.setNick(me.id, body.nick); return send(r.error ? 409 : 200, r); }
-      if (route === 'DELETE /me') { acc.remove(me.id); return send(200, { ok: true }); }
-      if (route === 'POST /auth/logout') { acc.signOut(key); return send(200, { ok: true }); }
-      if (route === 'POST /ticket') { if (!me.nick) return send(409, { error: 'nick' }); return send(200, { ticket: ticketFor(me.id) }); }
+      const { sid, ...player } = me;
+      if (over('me', me.id, 120)) return send(429, { error: 'slow' });
+      if (route === 'GET /me') return send(200, { player });
+      if (route === 'POST /auth/logout') { acc.signOut(sid, me.id); return send(200, { ok: true }); }
+      if (route === 'POST /auth/logout-others') { acc.signOutOthers(me.id, sid); return send(200, { ok: true, sessions: acc.sessions(me.id, sid) }); }
+      if (route === 'GET /me/sessions') return send(200, { sessions: acc.sessions(me.id, sid) });
+      if (req.method === 'DELETE' && /^\/me\/sessions\/\d+$/.test(path)) { acc.endSession(me.id, +path.slice(13)); return send(200, { sessions: acc.sessions(me.id, sid) }); }
+      if (route === 'POST /me/consent') { if (over('consent', me.id, 10, 3600000)) return send(429, { error: 'slow' }); const r = await acc.consent(me.id, body, ip); return send(r.error ? 409 : 200, r); }
+      if (route === 'POST /me/guardian/resend') { const r = await acc.guardianResend(me.id); return send(r.error ? 409 : 200, r); }
+      if (route === 'POST /me/nick') { if (over('nick', me.id, 20, 3600000)) return send(429, { error: 'slow' }); const r = acc.setNick(me.id, body.nick); return send(r.error ? 409 : 200, r); }
+      if (route === 'DELETE /me') return send(200, acc.remove(me.id, ip));
+      if (route === 'POST /me/restore') { const r = acc.restore(me.id); return send(r.error ? 409 : 200, r); }
+      if (route === 'GET /me/export') { if (over('export', me.id, 5, 3600000)) return send(429, { error: 'slow' }); return send(200, acc.export(me.id)); }
+      if (route === 'POST /ticket') { const why = acc.canPlay(me.id); if (why) return send(409, { error: why }); if (over('ticket', me.id, 30)) return send(429, { error: 'slow' }); return send(200, { ticket: ticketFor(me.id) }); }
       return send(404, { error: 'none' });
     } catch (e) { console.error(e); return send(500, { error: 'server' }); }
   });
-  const relay = startRelay({ server, path: '/play', ticket: useTicket, nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
-  return { server, relay, db, acc, listen: (port) => new Promise((r) => server.listen(port, () => r(server.address().port))), close: () => new Promise((r) => { relay.close(); server.close(() => r()); server.closeAllConnections(); }) };
+  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
+  // housekeeping once a minute; a copy of the database once a day
+  let lastBackup = '';
+  const backup = () => {
+    const dir = env.BACKUP_DIR; if (!dir || !env.SUDAM_DB) return; const day = new Date(now()).toISOString().slice(0, 10); if (day === lastBackup) return; lastBackup = day;
+    try { mkdirSync(dir, { recursive: true }); const f = dir + '/sudam-' + day + '.db'; if (!existsSync(f)) backupTo(db, f); const old = readdirSync(dir).filter((n) => /^sudam-\d{4}-\d\d-\d\d\.db$/.test(n)).sort().slice(0, -7); for (const n of old) unlinkSync(dir + '/' + n); } catch (e) { console.error('backup', e.message); }
+  };
+  const tick = () => { try { acc.sweep(); backup(); } catch (e) { console.error('sweep', e); } };
+  const timer = setInterval(tick, 60000); timer.unref();
+  return { server, relay, db, acc, mail, tick, listen: (port) => new Promise((r) => server.listen(port, () => r(server.address().port))), close: () => new Promise((r) => { clearInterval(timer); relay.close(); server.close(() => r()); server.closeAllConnections(); }) };
 }
-if (import.meta.url === `file://${process.argv[1]}`) { const app = startApp(); const port = await app.listen(+process.env.PORT || 8787); console.log('sudam server on ' + port + (process.env.DEV_LOGIN === '1' ? ' (dev sign-in on)' : '')); }
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const app = startApp(); const port = await app.listen(+process.env.PORT || 8787); app.tick();
+  console.log('sudam server on ' + port + (process.env.DEV_LOGIN === '1' ? ' (dev sign-in on)' : '') + (app.mail.ready ? '' : ' (no mail: sign-up under 14 is off)'));
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => app.close().then(() => process.exit(0)));
+}
