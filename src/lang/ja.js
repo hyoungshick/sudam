@@ -102,6 +102,7 @@ export default {
     'res.nextOpp': '次の相手を探す', 'res.oneMore': 'もう一局', 'res.waitAgain': '相手の返事を待っています', 'res.acceptAgain': 'もう一局 (相手が希望)', 'res.peerAgain': '相手がもう一局を望んでいます', 'res.peerGone': '相手が退出しました', 'res.lobby': 'ロビーへ',
     'res.title': 'タイトルへ',
     'why.lost': '{t}、{side}で味方{n}人が包囲されて取られました。そのとき開いた側をつなげば防げました。', 'why.top': '上側', 'why.mid': '中央', 'why.bot': '下側', 'why.ki': '気が満タンのまま使わなかった時間が{s}秒ありました。たまり次第に落款を押しましょう。',
+    'opt.lead': '形勢を表示 (対コンピューター)',
     'hud.terr': '目', 'hud.meta': '兵 {n}/{cap}', 'hud.relief': '交代 {n}', 'hud.pri': 'アゲハマ {n}', 'hud.flag': '旗 {n}', 'hud.kiRate': '気 +{r}/秒', 'cue.charge': '王へ突撃', 'gd.move': '二度たたき、二度目は押したまま引く', 'gd.move.pc': '二度クリック、二度目は押したまま引く', 'cue.move': '移動', 'deny.nomove': 'この辺りに動かせる兵がいません', 'hint.move': '動かす群れは川に当たると橋か浅瀬へ回ります。相手の王を二度たたくと王の近くの兵が突撃', 'hint.pick': '群れを選びました。行き先をたたくと進み、二度たたくと戦いながら進みます。相手の王をたたくと突撃', 'hint.atk': '戦いながら移動：途中で出会う敵と戦いながら進みます', 'cue.atk': '戦いながら移動', 'hold.cap': '兵力がいっぱい', 'hold.ki': '気が足りない', 'hint.foeLand': '相手の地の中では味方の兵が倒れやすい。自分の地の中ではよく持ちこたえる。', 'hud.goal': '目標',
     'title.play': '{total}人の相手と対局', 'title.playBeat': '{total}人中{beat}人に勝利',
     'ros.lockRole': '前の相手に勝つと', 'ros.about': '{name} · {role}  {about}  （{w}勝{l}敗）', 'ros.aboutNew': '{name} · {role}  {about}',

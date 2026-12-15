@@ -2883,7 +2883,7 @@ function captureFx(cap, n, x, y, d0, d1) {
     if (mine && !two && !G.replay) { const B = loadJSON('sudam.best') || {}; if (n > (B.cap || 0)) { best = (B.cap || 0) > 0; B.cap = n; saveJSON('sudam.best', B); } }
     $('bcTitle').textContent = mine && !two ? t('cap.huge') : t('cap.hugeOf', { team: TEAMS[cap].name });
     $('bcLine').textContent = t(mine ? 'cap.took' : 'cap.lost', { n });
-    $('bcSwing').textContent = Math.sign(a) !== Math.sign(b) || a !== b ? word(a) + ' → ' + word(b) : '';
+    $('bcSwing').textContent = OPTS.lead && !NET.role && a !== b ? word(a) + ' → ' + word(b) : ''; // the count only where it is shown (updateLead)
     $('bcBest').textContent = best ? t('cap.best') : '';
     const el = $('bigCap'); el.style.setProperty('--c', TEAMS[cap].css); el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
     // against the computer, the moment is held for a breath (never online, where the clock is shared)
@@ -2900,7 +2900,9 @@ function lossWhy() {
 }
 // 형세 under the clock: the score as it would stand if the game ended now (land, prisoners and komi, with the soldiers left
 // in the other side's land taken as dead stones, as the end of the game does), said from the player's side. In the last
-// thirty seconds it says the result outright and how many of ours would be lost that way; a king in danger comes first.
+// thirty seconds it says the result outright and how many of ours would be lost that way. Counting the board is part of
+// the game, so this is shown only when asked for in the settings, and only against the computer (never online); a king in
+// danger is always said.
 function leadNow() {
   const sc = [0, 1].map((tm) => G.terr[tm] + G.prisoners[tm] + (G.komi ? G.komi[tm] : 0)), trap = [0, 0];
   for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { trap[s.team]++; sc[1 - s.team]++; }
@@ -2915,6 +2917,7 @@ function updateLead() {
   const end = G.timeLeft <= 30, king = two ? -1 : G.sides[me].king.hp < 35 ? me : -1;
   let txt, cls = d > 0 ? 'up' : d < 0 ? 'down' : '';
   if (king >= 0) { txt = t('lead.king'); cls = 'warn'; }
+  else if (!OPTS.lead || NET.role) { el.style.display = 'none'; return; }
   else if (two) txt = d === 0 ? t('lead.even') : t('lead.side', { team: TEAMS[me].name, n: d });
   else if (end) txt = t(d > 0 ? 'lead.endWin' : d < 0 ? 'lead.endLoss' : 'lead.endDraw', { n: Math.abs(d) }) + (trap[me] ? ' · ' + t('lead.trap', { n: trap[me] }) : '');
   else txt = d === 0 ? t('lead.even') : t(d > 0 ? 'lead.ahead' : 'lead.behind', { n: Math.abs(d) });
@@ -2977,7 +2980,8 @@ $('mRules').onclick = () => openRules(0);
 $('mOpt').onclick = () => openOpts();
 
 // settings: sound, the two volumes and vibration, kept on this device; erasing progress asks twice
-const OPTS = Object.assign({ sound: true, music: 100, sfx: 100, vib: true }, loadJSON('sudam.opts') || {});
+// lead: the count shown under the clock (off by default: counting the board yourself is part of the game; never online)
+const OPTS = Object.assign({ sound: true, music: 100, sfx: 100, vib: true, lead: false }, loadJSON('sudam.opts') || {});
 function saveOpts() { saveJSON('sudam.opts', OPTS); }
 function applyOpts() {
   AU.on = OPTS.sound; if (AU.ctx) AU.setOn(OPTS.sound); AU.setVolumes(OPTS.music / 100, OPTS.sfx / 100);
@@ -2986,11 +2990,12 @@ function applyOpts() {
 applyOpts();
 let resetArmed = 0;
 function openOpts() {
-  $('oTitle').textContent = t('opt.title'); $('oSoundL').textContent = t('opt.sound'); $('oMusicL').textContent = t('opt.music'); $('oSfxL').textContent = t('opt.sfx'); $('oVibL').textContent = t('opt.vib');
-  const tg = () => { $('oSound').textContent = t(OPTS.sound ? 'opt.on' : 'opt.off'); $('oVib').textContent = t(OPTS.vib ? 'opt.on' : 'opt.off'); $('oMusic').disabled = $('oSfx').disabled = !OPTS.sound; };
+  $('oTitle').textContent = t('opt.title'); $('oSoundL').textContent = t('opt.sound'); $('oMusicL').textContent = t('opt.music'); $('oSfxL').textContent = t('opt.sfx'); $('oVibL').textContent = t('opt.vib'); $('oLeadL').textContent = t('opt.lead');
+  const tg = () => { $('oSound').textContent = t(OPTS.sound ? 'opt.on' : 'opt.off'); $('oVib').textContent = t(OPTS.vib ? 'opt.on' : 'opt.off'); $('oLead').textContent = t(OPTS.lead ? 'opt.on' : 'opt.off'); $('oMusic').disabled = $('oSfx').disabled = !OPTS.sound; };
   tg(); $('oMusic').value = OPTS.music; $('oSfx').value = OPTS.sfx;
   $('oSound').onclick = () => { AU.init(); OPTS.sound = !OPTS.sound; saveOpts(); applyOpts(); tg(); };
   $('oVib').onclick = () => { OPTS.vib = !OPTS.vib; saveOpts(); tg(); if (OPTS.vib && navigator.vibrate) try { navigator.vibrate(20); } catch (_) { /* no vibration */ } };
+  $('oLead').onclick = () => { OPTS.lead = !OPTS.lead; saveOpts(); tg(); };
   $('oMusic').oninput = () => { OPTS.music = +$('oMusic').value; saveOpts(); applyOpts(); };
   $('oSfx').oninput = () => { OPTS.sfx = +$('oSfx').value; saveOpts(); applyOpts(); AU.init(); if (AU.ctx && AU.on) AU.stone(false); };
   resetArmed = 0; $('oReset').textContent = t('opt.reset'); $('oResetNote').textContent = '';
