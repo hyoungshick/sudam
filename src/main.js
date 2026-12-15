@@ -2097,7 +2097,10 @@ function netGuestTick(dt) {
   updateHud();
 }
 // ---- the online screen: sign in, choose a name, make or join a room
-const ONLINE_API = (Q.get('api') || '').replace(/\/$/, '');
+// the online server: on the published web game by default (the Android app waits for its own Google sign-in);
+// ?api=<address> points elsewhere, ?api=off turns 둘이서 back into a game on one device
+const DEFAULT_API = PLATFORM === 'web' && location.hostname === 'hyoungshick.github.io' ? 'https://hersoft-sudam.fly.dev' : '';
+const ONLINE_API = Q.get('api') === 'off' ? '' : (Q.get('api') || DEFAULT_API).replace(/\/$/, '');
 let ACC = null, delArmed = 0, nickEdit = false, acctOpen = false, profOpen = false, HIST = null, listTimer = 0, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const N_BOXES = ['nProf', 'nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
 const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' });
