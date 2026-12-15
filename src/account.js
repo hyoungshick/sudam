@@ -38,6 +38,7 @@ export function makeAccount(api) {
   A.consent = (b) => call('POST', '/me/consent', b);
   A.resend = () => call('POST', '/me/guardian/resend', {});
   A.setNick = (nick) => call('POST', '/me/nick', { nick });
+  A.rooms = (v) => call('GET', '/rooms?v=' + v);
   A.ticket = async () => (await call('POST', '/ticket', {})).ticket || null;
   A.signOut = async () => { try { await call('POST', '/auth/logout', {}); } catch (_) { /* offline: the keys go from this device all the same */ } clear(); };
   A.signOutOthers = () => call('POST', '/auth/logout-others', {});

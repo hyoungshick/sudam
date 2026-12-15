@@ -8,7 +8,9 @@ import { randomInt, randomBytes } from 'node:crypto';
 
 const PORT = +process.env.PORT || 8787, MAX_MSG = 256 * 1024, ROOM_IDLE_MS = 10 * 60 * 1000;
 const OVER_KEEP_MS = 120000, AWAY_MS = +process.env.AWAY_MS || 30000, STALL_MS = +process.env.STALL_MS || 20000, DELAY_MS = +process.env.DELAY_MS || 0;
-const rooms = new Map(); // code -> { seats: [{ key, ws, role, goneAt }], at, started, over, hostAt }
+const rooms = new Map();
+const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newCode = () => { let c; do { c = ''; for (let i = 0; i < 6; i++) c += CODE_ABC[randomInt(CODE_ABC.length)]; } while (rooms.has(c)); return c; }; // code -> { seats: [{ key, ws, role, goneAt }], at, started, over, hostAt }
 const tell = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const later = (f) => { if (DELAY_MS) setTimeout(f, DELAY_MS); else f(); };
 
@@ -30,7 +32,8 @@ export function startRelay(opts = PORT) {
     ws.on('close', () => { const k = perIp.get(ip) - 1; if (k > 0) perIp.set(ip, k); else perIp.delete(ip); });
     if (n > MAX_LINKS) { tell(ws, { s: 'error', why: 'busy' }); ws.close(); return; }
     let rateAt = 0, rateN = 0;
-    const q = new URL(req.url, 'http://x').searchParams, code = (q.get('room') || '').slice(0, 16).toUpperCase(), key = q.get('seat') || '';
+    const q = new URL(req.url, 'http://x').searchParams, key = q.get('seat') || '', quick = q.get('quick') === '1', pub = quick || q.get('pub') === '1';
+    let code = (q.get('room') || '').slice(0, 16).toUpperCase();
     if (!/^[A-Z0-9]{3,16}$/.test(code)) { tell(ws, { s: 'error', why: 'room' }); ws.close(); return; }
     // every kind of device (web, Android, iOS) speaks the same link; what must match is its version. An app too old for
     // this server, or two apps of different versions, are told so and asked to update
@@ -38,6 +41,12 @@ export function startRelay(opts = PORT) {
     if (o.minV && v < o.minV) { tell(ws, { s: 'error', why: 'version', need: o.minV }); ws.close(); return; }
     let player = 0;
     if (o.ticket && !key) { player = o.ticket(q.get('ticket') || ''); if (!player) { tell(ws, { s: 'error', why: 'login' }); ws.close(); return; } }
+    // quick play: sit at the open table that has waited longest (not one's own), or open a new one for the next comer
+    if (quick && !key) {
+      let best = null;
+      for (const [c, r] of rooms) if (r.pub && !r.started && !r.over && r.seats.length === 1 && r.seats[0].ws && r.seats[0].v === v && r.seats[0].player !== player && (!best || r.at < best[1].at)) best = [c, r];
+      code = best ? best[0] : newCode();
+    }
     let room = rooms.get(code), seat = null;
     if (key) {
       // coming back to a seat
@@ -49,12 +58,12 @@ export function startRelay(opts = PORT) {
       tell(ws, { s: 'rejoined', role: seat.role }); for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'back' });
     } else {
       if (draining) { tell(ws, { s: 'error', why: 'restart' }); ws.close(); return; } // being restarted: no new games for a moment
-      if (!room) { room = { seats: [], at: Date.now(), started: false, over: false, hostAt: 0 }; rooms.set(code, room); }
+      if (!room) { room = { seats: [], at: Date.now(), started: false, over: false, hostAt: 0, pub, nick: o.nameOf && player ? o.nameOf(player) : null }; rooms.set(code, room); }
       if (room.seats.length >= 2 || room.started) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
       if (room.seats.length && room.seats[0].v !== v) { tell(ws, { s: 'error', why: 'version', need: Math.max(v, room.seats[0].v) }); if (room.seats[0].v < v) tell(room.seats[0].ws, { s: 'old', need: v }); ws.close(); return; }
       if (player && room.seats.some((s) => s.player === player)) { tell(ws, { s: 'error', why: 'self' }); ws.close(); return; } // not against oneself
       seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0, player, v, weak }; room.seats.push(seat);
-      tell(ws, { s: 'joined', n: room.seats.length, seat: seat.key });
+      tell(ws, { s: 'joined', n: room.seats.length, seat: seat.key, code });
       if (room.seats.length === 2) {
         // the 판주 is drawn by lot, unless just one of the two says it is a weak device: then the other runs the game
         const [a, b] = room.seats, host = a.weak !== b.weak ? (a.weak ? 1 : 0) : randomInt(2), seed = randomInt(1, 60000); room.started = true; room.hostAt = Date.now();
@@ -93,6 +102,8 @@ export function startRelay(opts = PORT) {
   const beat = setInterval(() => { for (const ws of wss.clients) { if (ws.alive === false) { ws.terminate(); continue; } ws.alive = false; try { ws.ping(); } catch (_) { /* closing */ } } }, 25000);
   sweep.unref(); beat.unref(); wss.on('close', () => { clearInterval(sweep); clearInterval(beat); });
   // games being played now; and, before a restart: take no new games and wait (up to ms) for those to end
+  // the open tables anyone may sit at: one player waiting, newest last
+  wss.openRooms = (player, v) => { const out = []; for (const [code, r] of rooms) if (r.pub && !r.started && !r.over && r.seats.length === 1 && r.seats[0].ws && r.seats[0].player !== player && (!v || r.seats[0].v === v)) out.push({ code, nick: r.nick, since: r.at }); return out.sort((a, b) => a.since - b.since).slice(0, 30); };
   wss.playing = () => { let n = 0; for (const r of rooms.values()) if (r.started && !r.over) n++; return n; };
   wss.drain = (ms) => new Promise((res) => { draining = true; const until = Date.now() + ms, t = setInterval(() => { if (!wss.playing() || Date.now() > until) { clearInterval(t); for (const r of rooms.values()) for (const s of r.seats) tell(s.ws, { s: 'error', why: 'restart' }); res(); } }, 250); });
   return wss;
