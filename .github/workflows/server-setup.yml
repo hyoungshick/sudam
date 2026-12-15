@@ -1,0 +1,45 @@
+name: Server setup (run once)
+# Makes the Fly.io app, its disk and its secrets, then deploys. Run by hand from the Actions tab after putting
+#   secret   FLY_API_TOKEN       an organization token from the Fly.io dashboard (Tokens)
+#   variable GOOGLE_CLIENT_IDS   the OAuth client ids (not secret), comma separated, the web one first
+#   variable CONTACT             the operator's e-mail address, shown on the account deletion page
+# into the repository settings. The server's own secret is made here, inside the runner, and is never printed.
+# Safe to run again: what already exists is left as it is.
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Fly app name (must match "app" in fly.toml)
+        default: sudam
+      region:
+        description: Fly region
+        default: nrt
+concurrency: server-deploy
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      GOOGLE_CLIENT_IDS: ${{ vars.GOOGLE_CLIENT_IDS }}
+      CONTACT: ${{ vars.CONTACT }}
+      APP: ${{ inputs.app }}
+      REGION: ${{ inputs.region }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          test -n "$FLY_API_TOKEN" || { echo "::error::the FLY_API_TOKEN secret is not set"; exit 1; }
+          test -n "$GOOGLE_CLIENT_IDS" || { echo "::error::the GOOGLE_CLIENT_IDS variable is not set"; exit 1; }
+          grep -q "^app = \"$APP\"" fly.toml || { echo "::error::fly.toml names another app; change it to $APP first"; exit 1; }
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: App, disk, secrets
+        run: |
+          flyctl status -a "$APP" >/dev/null 2>&1 || flyctl apps create "$APP"
+          flyctl volumes list -a "$APP" 2>/dev/null | grep -q sudam_data || flyctl volumes create sudam_data -a "$APP" --region "$REGION" --size 1 --yes
+          if ! flyctl secrets list -a "$APP" | grep -q SUDAM_SECRET; then
+            S="k1:$(openssl rand -base64 48 | tr -d '\n')"; echo "::add-mask::$S"
+            flyctl secrets set -a "$APP" --stage SUDAM_SECRET="$S"
+          fi
+          flyctl secrets set -a "$APP" --stage GOOGLE_CLIENT_IDS="$GOOGLE_CLIENT_IDS" PUBLIC_URL="https://$APP.fly.dev" CONTACT="$CONTACT"
+      - run: flyctl deploy --remote-only
+      - run: sleep 10; curl -sf "https://$APP.fly.dev/health"

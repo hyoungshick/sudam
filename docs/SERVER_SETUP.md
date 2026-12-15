@@ -18,6 +18,10 @@
 
 ### 가. Fly.io
 
+명령줄 없이 하는 길: Fly.io에 가입해 결제 수단을 등록하고, 대시보드의 Tokens에서 조직 토큰을 만들어 GitHub 저장소 Settings > Secrets and variables > Actions 에 시크릿 `FLY_API_TOKEN`으로 넣는다. 같은 화면의 Variables에 `GOOGLE_CLIENT_IDS`(다. 참고)와 `CONTACT`를 넣는다. 그다음 Actions 탭에서 "Server setup (run once)"를 실행하면 앱, 저장 장치, 서버 비밀키를 만들고 배포까지 한다. 서버 비밀키는 그 안에서 만들어져 어디에도 찍히지 않으므로, 배포 뒤 `fly ssh console -C "printenv SUDAM_SECRET"`으로 꺼내 따로 보관한다. 이 작업은 실제 Fly 계정으로 돌려 보지 못했다.
+
+명령줄로 하는 길:
+
 ```sh
 # flyctl 설치 뒤
 fly auth login
