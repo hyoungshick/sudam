@@ -540,13 +540,13 @@ const pMat = new THREE.ShaderMaterial({
 });
 const pPts = new THREE.Points(pGeo, pMat); pPts.frustumCulled = false; pPts.renderOrder = 5; scene.add(pPts);
 function emit(x, y, z, vx, vy, vz, life, color, size, grav) { const p = parts[pHead]; pHead = (pHead + 1) % PMAX; Object.assign(p, { x, y, z, vx, vy, vz, life, max: life, c: color, s: size || 1, g: grav === undefined ? 6 : grav }); }
-function splash(x, y, color, n, spread, size) { const gy = groundY(x, y); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = (0.5 + Math.random()) * (spread || 3); emit(toX(x), gy + 0.5, toZ(y), Math.cos(a) * s, 2 + Math.random() * 3, Math.sin(a) * s, 0.5 + Math.random() * 0.6, color, (size || 1) * (0.6 + Math.random() * 0.8)); } }
+function splash(x, y, color, n, spread, size) { if (NET.rec && NET.ev.length < 80) NET.ev.push(['splash', Math.round(x), Math.round(y), color && color.getHex ? color.getHex() : 0, Math.round(n), spread || 0, size || 0]); const gy = groundY(x, y); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = (0.5 + Math.random()) * (spread || 3); emit(toX(x), gy + 0.5, toZ(y), Math.cos(a) * s, 2 + Math.random() * 3, Math.sin(a) * s, 0.5 + Math.random() * 0.6, color, (size || 1) * (0.6 + Math.random() * 0.8)); } }
 
 // ===================================================================== game state
 let G = null;
 // 둘이서: which side this device plays (the 판주, who runs the game, is 0; the other device is 1) and the link between them
 let ME = 0;
-const NET = { role: null, link: null, acc: 0, n: 0, bN: 0, bSent: new Map(), fSent: new Map(), bm: new Map(), fm: new Map(), byId: new Map(), overSent: false };
+const NET = { role: null, link: null, acc: 0, n: 0, bN: 0, bSent: new Map(), fSent: new Map(), bm: new Map(), fm: new Map(), byId: new Map(), overSent: false, ev: [], lead: [], last: [] };
 const netSend = (o) => { if (NET.link) NET.link.send(o); };
 const sid = () => (G.sidN = ((G.sidN || 0) + 1) & 0xffff);
 let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
@@ -575,6 +575,7 @@ function newGame(mode, keepMap, opts) {
   opts = opts || {};
   const sc = opts.scenario || null;
   if (!opts.replay) { SNAPS = []; TURN = null; }
+  if (!opts.net && NET.role) netLeave(); // any other game ends a net game
   if (sc && sc.map && MAPSPEC[sc.map]) { const key = 'scenmap:' + sc.map; if (!MAP || MAP.key !== key) { MAP = buildMap(Object.assign({ id: sc.map }, MAPSPEC[sc.map])); MAP.key = key; buildWorld(); } }
   else if (sc) { if (!MAP || MAP.key !== 'scen:' + sc.seed) { MAP = genMap(sc.seed); MAP.key = 'scen:' + sc.seed; buildWorld(); } }
   else if (!keepMap || !MAP || MAP.key !== mapKey()) { MAP = makeMap(); buildWorld(); }
@@ -1569,6 +1570,10 @@ function oppSays(line, tries) {
 }
 function update(dt) {
   if (NET.role === 'guest') { netGuestTick(dt); return; }
+  if (NET.role === 'host') { NET.rec = true; try { updateGame(dt); } finally { NET.rec = false; } return; }
+  updateGame(dt);
+}
+function updateGame(dt) {
   if (G && G.opp && !G.over) { // the rival reacts to the king fights
     const said = G.oppSaid || {};
     if (G.sides[0].king.hp < 70 && !said.kinghit) oppSays('kinghit');
@@ -1766,7 +1771,7 @@ function update(dt) {
     if (k.dps > 0) {
       k.hp = Math.max(0, k.hp - k.dps * dt); k.hitT = 0.15; AU.kingHit(!AU.isFoe(sd.team), panOf(k.x));
       if (Math.random() < dt * 6) splash(k.x, k.y, TEAMS[sd.team].col, 1, 2, 0.6);
-      if (G.time - k.alarmAt > 2.5) { k.alarmAt = G.time; if (sd.team === 0 || G.mode === '2p') { AU.alarm(); if (k.hp < 70) AU.say('king-danger', 9); } }
+      if (G.time - k.alarmAt > 2.5) { k.alarmAt = G.time; if (sd.team === ME || G.mode === '2p') { AU.alarm(); if (k.hp < 70) AU.say('king-danger', 9); } else if (NET.role === 'host') NET.ev.push(['alarm', k.hp < 70 ? 1 : 0]); }
     }
     if (k.hp <= 0 && !G.over) endGame(1 - sd.team, 'king');
   }
@@ -1903,23 +1908,23 @@ function netJoin(code) {
     text: (m) => {
       if (m.s === 'joined') { NET.state = 'waiting'; toast(t('net.wait')); }
       else if (m.s === 'ready') netStart(m.role, m.seed);
-      else if (m.s === 'left') { NET.state = 'left'; if (G && !G.over) toast(t('net.left')); }
+      else if (m.s === 'left') { NET.state = 'left'; if (G && !G.over && NET.role) { toast(t('net.left')); endGame(ME, 'left'); } }
       else if (m.s === 'error') { NET.state = 'error'; toast(t(m.why === 'full' ? 'net.full' : 'net.fail')); }
-      else if (NET.role === 'host') netHostInput(m);
+      else if (NET.role === 'host') { NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
     },
     bin: (b) => { if (NET.role === 'guest') netApply(b); },
-    close: () => { if (NET.state !== 'left' && NET.state !== 'error') { NET.state = 'closed'; if (G && !G.over) toast(t('net.fail')); } },
+    close: () => { if (NET.state && NET.state !== 'left' && NET.state !== 'error') { NET.state = 'closed'; if (G && !G.over) toast(t('net.fail')); } },
   });
 }
 function netClear() {
   for (const o of NET.bm.values()) { if (o.mesh) { scene.remove(o.mesh); o.mesh.material.dispose(); } if (o.stroke) { scene.remove(o.stroke); o.stroke.geometry.dispose(); } }
   for (const m of NET.fm.values()) { scene.remove(m); disposeGroup(m); }
-  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false;
+  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false; NET.ev = []; NET.lead = []; NET.last = [];
 }
 function netStart(role, seed) {
   netClear(); NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
   mapChoice = null; mapForce = null; mapSeed = seed; // the same random board on both devices
-  AU.init(); newGame('ai', false, { net: role });
+  AU.init(); netSounds(); newGame('ai', false, { net: role }); AU.playerTeam = ME;
   toast(t(role === 'host' ? 'net.sideL' : 'net.sideR'));
 }
 // ---- the 판주
@@ -1934,7 +1939,7 @@ function netHostTick(dt) {
   for (const [f, id] of NET.fSent) if (!liveF.has(f)) { NET.fSent.delete(f); fDel.push(id); }
   const holds = {}; for (const [id, h] of G.holds) if (typeof id === 'string' && id[0] === 'r') holds[id.slice(1)] = h.count;
   const S = G.sides, head = { n: NET.n, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
-    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, bAdd, bDel, fAdd, fDel, over: G.over ? { w: G.over.winner, how: G.over.how } : null };
+    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
   NET.link.sendBin(encodeSnap(head, G.soldiers, NET.n % 5 === 0 || G.over ? G.settled : null));
   if (G.over) NET.overSent = true;
 }
@@ -1942,6 +1947,15 @@ function netHostTick(dt) {
 function netHostInput(m) {
   if (!G || G.over || !m || typeof m.t !== 'string') return;
   const tm = 1, id = 'r' + String(m.id).slice(0, 12);
+  if (m.t === 'rs') { endGame(0, 'resign'); return; }
+  const band = (ids) => { if (!Array.isArray(ids)) return []; const set = new Set(ids.slice(0, 400)); return G.soldiers.filter((s) => s.team === tm && set.has(s.id) && s.mode !== 'wall' && !s.line && s.mode !== 'guard'); };
+  const X = clamp(+m.x || 0, 0, W), Y = clamp(+m.y || 0, 0, H);
+  if (m.t === 'lead') { const pick = band(m.ids); if (pick.length) { bandTo(tm, X, Y, pick, !!m.away); NET.lead = pick; } return; }
+  if (m.t === 'lm') { const c = G.cmds[tm]; if (c && c.move) { c.x = X; c.y = Y; } return; }
+  if (m.t === 'le') { const c = G.cmds[tm]; if (c && c.move) { if (!m.stay) { c.x = X; c.y = Y; } endCmd(tm); if (m.stay) for (const s of NET.lead) { s.ax = s.x; s.ay = s.y; s.march = false; } else NET.last = NET.lead; } return; }
+  if (m.t === 'atk') { for (const s of NET.last) if (s.team === tm && s.mode === 'hold') { s.atk = true; s.march = true; } return; }
+  if (m.t === 'undo') { for (const s of NET.last) if (s.team === tm && s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } NET.last = []; return; }
+  if (m.t === 'chg') { if (!chargeKing(tm, m.ids ? band(m.ids) : undefined)) NET.ev.push(['toast', 'charge.none']); return; }
   if (m.t === 'hb') { let n = 0; for (const h of G.holds.values()) if (h.team === tm) n++; if (n < 5 && Number.isFinite(m.x) && Number.isFinite(m.y) && !G.holds.has(id)) beginHold(id, tm, clamp(m.x, 0, W), clamp(m.y, 0, H)); return; }
   const h = G.holds.get(id); if (!h || h.team !== tm) return;
   const back = () => { G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; };
@@ -1965,7 +1979,7 @@ function netApply(buf) {
   for (const r of S.sol) {
     let s = NET.byId.get(r.id);
     if (!s) { s = { id: r.id, team: r.team, x: r.x, y: r.y, vx: 0, vy: 0, mode: 'hold', ax: r.x, ay: r.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: NET.n ? 0 : 1, flash: 0, rethink: 9, dodge: 1, engaged: 0, yaw: r.yaw, atari: 0 }; NET.byId.set(r.id, s); G.soldiers.push(s); }
-    s.px = s.x; s.py = s.y; s.nx = r.x; s.ny = r.y; s.lt = 0; s.yaw = r.yaw; s.engaged = r.eng ? 0.3 : 0; s.atari = r.atari ? 1 : 0; s.flash = r.flash ? 0.1 : 0; s.line = r.line; seen.add(r.id);
+    s.px = s.x; s.py = s.y; s.nx = r.x; s.ny = r.y; s.lt = 0; s.yaw = r.yaw; s.engaged = r.eng ? 0.3 : 0; s.atari = r.atari ? 1 : 0; s.flash = r.flash ? 0.1 : 0; s.line = r.line; s.mode = r.mode; seen.add(r.id);
   }
   if (G.soldiers.length !== seen.size) G.soldiers = G.soldiers.filter((s) => seen.has(s.id) || (NET.byId.delete(s.id), false));
   NET.n = h.n; G.timeLeft = h.tl; G.score = h.score; G.terr = h.terr; G.prisoners = h.pri; G.captured = h.cap;
@@ -1986,8 +2000,23 @@ function netApply(buf) {
     if (c !== undefined) { hh.count = c; hh.net = true; if (hh.line) { fillLine(hh); coverStroke(hh); } }
     else if (hh.net || performance.now() - hh.at0 > 900) { G.holds.delete(id); scene.remove(hh.mesh); hh.mesh.material.dispose(); if (hh.stroke) scene.remove(hh.stroke); } // refused or already placed over there
   }
-  if (h.over && !G.over) endGame(h.over.w, h.over.how);
+  for (const e of h.ev || []) {
+    if (e[0] === 'splash') splash(e[1], e[2], new THREE.Color(e[3]), e[4], e[5], e[6]);
+    else if (e[0] === 'toast') toast(t(e[1], e[2]));
+    else if (e[0] === 'alarm') { AU.alarm(); if (e[1]) AU.say('king-danger', 9); }
+    else if (e[0] === 'au' && NET_SOUNDS.includes(e[1])) AU[e[1]](...e[2]);
+  }
+  if (h.over && !G.over) { showScreen(null); endGame(h.over.w, h.over.how); }
 }
+// the game's sounds made while the 판주 runs a step are noted and played on the other device too
+const NET_SOUNDS = ['stamp', 'spawn', 'die', 'clash', 'capture', 'atari', 'kingHit', 'leadChange', 'flagUp', 'flagDown', 'charge', 'settle', 'bloom', 'sting', 'battleOpen', 'stone', 'pop', 'fade'];
+function netSounds() {
+  if (NET.wrapped) return; NET.wrapped = true;
+  for (const k of NET_SOUNDS) { const f = AU[k]; if (typeof f !== 'function') continue; AU[k] = function (...a) { if (NET.rec && NET.ev.length < 80 && a.every((v) => v === null || typeof v !== 'object')) NET.ev.push(['au', k, a]); return f.apply(AU, a); }; }
+}
+function netResign() { showScreen(null); if (NET.role === 'guest') { netSend({ t: 'rs' }); return; } endGame(1 - ME, 'resign'); netHostTick(1); }
+function netLeave() { if (NET.link) NET.link.close(); NET.link = null; NET.role = null; NET.state = null; ME = 0; netClear(); }
+
 function netGuestTick(dt) {
   G.time += dt; if (G.over) return;
   for (const s of G.soldiers) {
@@ -2031,7 +2060,7 @@ function endGame(winner, how) {
   }
   fillResult({
     big: won0 === null ? '和' : won0 ? '勝' : '敗', small: won0 === null ? t('res.draw') : G.mode === '2p' ? t('res.win2p', { who }) : won0 ? t('res.win') : t('res.lose'),
-    reason: how === 'king' ? t('res.king', { who, loser }) : t('res.time'), table: true, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
+    reason: how === 'king' ? t('res.king', { who, loser }) : how === 'resign' ? t('res.resign', { loser }) : how === 'left' ? t('res.left', { loser }) : t('res.time'), table: true, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
     stars: G.opp && !AUTOPLAY && !G.replay && winner === 0 ? G.oppStars : null, starRule: starNote, review: G.opp && !AUTOPLAY ? mindReview(1) : [],
     rival: !!(opp && !AUTOPLAY), turn: TURN && !AUTOPLAY ? turnText(TURN) : ''
   });
@@ -3058,13 +3087,13 @@ window.addEventListener('keydown', (e) => {
 // in game
 // a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move
 $('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
-$('btnPause').onclick = () => { if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); go('pause'); } };
+$('btnPause').onclick = () => { if (G && !G.over && NET.role) { go('pause'); return; } if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); go('pause'); } };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
 $('pResume').onclick = () => showScreen(null);
 $('pOpt').onclick = () => openOpts();
 $('pRules').onclick = () => openRules(0);
 $('pRestart').onclick = () => restart();
-$('pQuit').onclick = () => { AU.hush(); clearGame(); showScreen('title'); };
+$('pQuit').onclick = () => { if (NET.role && G && !G.over) { netResign(); return; } AU.hush(); clearGame(); showScreen('title'); };
 function restart(same) { if (!lastStart) return; if (!lastStart.opts.scenario && same !== 'same') rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario), true); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
 
 // result
@@ -3091,13 +3120,13 @@ function fillResult(o) {
   // against a rival: the same terrain again or a new one, and (after a loss) the turning point to play again
   $('rAgain').textContent = o.rival ? t('res.same') : t('res.again'); $('rNew').textContent = t('res.newMap'); $('rNew').style.display = o.rival ? '' : 'none';
   $('rReplay').textContent = t('res.replay'); $('rReplay').style.display = o.turn ? '' : 'none';
-  $('rAgain').className = o.next || o.turn ? 'btn ghost' : 'btn';
+  $('rAgain').className = o.next || o.turn ? 'btn ghost' : 'btn'; $('rAgain').style.display = NET.role ? 'none' : '';
 }
 $('rAgain').onclick = () => restart(lastStart && !lastStart.opts.scenario ? 'same' : undefined);
 $('rNew').onclick = () => restart();
 $('rReplay').onclick = () => { if (TURN) playTurn(TURN); };
 $('rNext').onclick = () => { if (nextScen) nextScen.go(); };
-$('rQuit').onclick = () => { AU.hush(); clearGame(); showScreen('title'); };
+$('rQuit').onclick = () => { AU.hush(); clearGame(); if (NET.role) netLeave(); showScreen('title'); };
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(e) {
   if (!world) return null;
@@ -3135,15 +3164,15 @@ let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 200, MOVE_
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
 let lastActAt = 0, tapSeq = 0, lastOrder = null;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
-const movable = (s) => s.team === 0 && s.mode !== 'wall' && !s.line && s.mode !== 'guard';
+const movable = (s) => s.team === ME && s.mode !== 'wall' && !s.line && s.mode !== 'guard';
 function pressAt(id, x, y, pale, sx, sy) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = performance.now(); if (G) lastActAt = G.time;
   if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
   press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
-  const K = G.sides[1].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50;
+  const K = G.sides[1 - ME].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50, guest = NET.role === 'guest';
   // the second of two taps
-  if (NET.role !== 'guest' && sx !== undefined && now - lastTap.t < 380 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
+  if (sx !== undefined && now - lastTap.t < 380 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
     lastTap.t = 0; tapSeq++; cancelTapHold();
     // the first tap sent a picked band off. Two taps where no other band of ours stands make it an attack-move: the band
     // goes on to that spot fighting whatever it meets on the way. Two taps on another band take the first back and pick
@@ -3152,13 +3181,15 @@ function pressAt(id, x, y, pale, sx, sy) {
       if (!other && !onKing) {
         const list = lastOrder.list.filter((s) => s.mode === 'hold'); lastOrder = null;
         for (const s of list) { s.atk = true; s.march = true; }
-        G.stats.atk = (G.stats.atk || 0) + 1; learn('atk'); atkMark(x, y); AU.cmd(0, panOf(x)); hintOnce('atk', t('hint.atk'), 2);
+        if (guest) netSend({ t: 'atk' });
+        G.stats.atk = (G.stats.atk || 0) + 1; learn('atk'); atkMark(x, y); AU.cmd(ME, panOf(x)); hintOnce('atk', t('hint.atk'), 2);
         return 'atk';
       }
-      for (const s of lastOrder.list) if (s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } G.stats.cmd--; lastOrder = null;
+      for (const s of lastOrder.list) if (s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } G.stats.cmd--; lastOrder = null; if (guest) netSend({ t: 'undo' });
     }
     clearSel();
-    if (onKing) { if (chargeKing(0)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } return 'charge'; }
+    if (onKing && guest) { netSend({ t: 'chg' }); return 'charge'; } // the 판주 picks the soldiers and answers
+    if (onKing) { if (chargeKing(ME)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } return 'charge'; }
     const pick = G.soldiers.filter((s) => movable(s) && dist(s.x, s.y, x, y) < MOVE_R);
     showPickRange(x, y);
     if (!pick.length) { sayWhy(t('deny.nomove')); AU.deny(); return 'deny'; }
@@ -3170,7 +3201,8 @@ function pressAt(id, x, y, pale, sx, sy) {
   if (G.sel) {
     const list = liveSel(); clearSel();
     if (list.length) {
-      if (onKing) { const n = chargeKing(0, list); if (n) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } return 'charge'; }
+      if (onKing && guest) { netSend({ t: 'chg', ids: list.map((s) => s.id) }); return 'charge'; }
+      if (onKing) { const n = chargeKing(ME, list); if (n) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } return 'charge'; }
       const onBand = list.some((s) => dist(s.x, s.y, x, y) < 20);
       leadBand(id, x, y, list, true); press.get(id).order = { list, onBand };
       return 'move';
@@ -3192,13 +3224,17 @@ function pressAt(id, x, y, pale, sx, sy) {
 function cancelTapHold() { for (const [hid, h] of G.holds) if (h.team === ME && !h.line && performance.now() - h.at0 < TAP_MS + 200) { G.sides[ME].ki = Math.min(CFG.kiMax, G.sides[ME].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; endHold(hid, false, true); } }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
-  beginCmd(0, x, y, false, false, MOVE_R); const c = G.cmds[0]; c.move = true; c.grow = 1;
-  if (!away) c.ring.visible = false; // a pick shows its own ring once the finger lifts
+  bandTo(ME, x, y, pick, away);
+  if (NET.role === 'guest') netSend({ t: 'lead', ids: pick.map((s) => s.id), x: Math.round(x), y: Math.round(y), away: away ? 1 : 0 });
+  cmdPointer.set(id, ME);
+}
+function bandTo(tm, x, y, pick, away) {
+  beginCmd(tm, x, y, false, false, MOVE_R); const c = G.cmds[tm]; c.move = true; c.grow = 1;
+  if (!away || tm !== ME) c.ring.visible = false; // a pick shows its own ring once the finger lifts (the other device's hand shows none here)
   let cx = 0, cy = 0; for (const s of pick) { cx += s.x; cy += s.y; } cx /= pick.length; cy /= pick.length;
   for (const s of pick) { if (s.sq) s.sq = null; s.mode = 'cmd'; s.march = true; s.cox = clamp(s.x - cx, -MOVE_R * 0.7, MOVE_R * 0.7); s.coy = clamp(s.y - cy, -MOVE_R * 0.7, MOVE_R * 0.7); s.flash = away ? 0 : 0.2; }
   // a pick standing still: the band stays where it is until the order (its soldiers aim at their own places)
   if (!away) { c.x = cx; c.y = cy; for (const s of pick) { s.cox = s.x - cx; s.coy = s.y - cy; } }
-  cmdPointer.set(id, 0);
 }
 // the soldiers of the pick that are still in the field
 function liveSel() { const S = G.sel; if (!S) return []; const on = new Set(G.soldiers); return S.list.filter((s) => on.has(s) && movable(s)); }
@@ -3207,7 +3243,7 @@ function setSel(list) {
   const ring = ensoMesh(INK, 0.11); scene.add(ring); // a bold ring of ink, as a selection circle in other strategy games
   for (const s of list) s.sel = true;
   G.sel = { list, ring, at: performance.now(), grow: 0 };
-  AU.cmd(0, panOf(list[0].x)); hintOnce('pick', t('hint.pick'), 2.5);
+  AU.cmd(ME, panOf(list[0].x)); hintOnce('pick', t('hint.pick'), 2.5);
 }
 function clearSel() { const S = G && G.sel; if (!S) return; for (const s of S.list) s.sel = false; scene.remove(S.ring); disposeGroup(S.ring); G.sel = null; }
 // the reach of a pick, shown for a moment as it is made: a faint ink circle of MOVE_R round the taps, and our soldiers
@@ -3217,7 +3253,7 @@ function showPickRange(x, y) {
   if (G.pickFx) { scene.remove(G.pickFx.ring); disposeGroup(G.pickFx.ring); }
   const ring = ensoMesh(INK, 0.05); ring.position.set(toX(x), groundY(x, y) + 0.3, toZ(y)); ring.scale.setScalar(MOVE_R / 4.4); scene.add(ring);
   G.pickFx = { ring, at: G.time };
-  for (const s of G.soldiers) if (s.team === 0 && !movable(s) && dist(s.x, s.y, x, y) < MOVE_R) s.fixAt = G.time;
+  for (const s of G.soldiers) if (s.team === ME && !movable(s) && dist(s.x, s.y, x, y) < MOVE_R) s.fixAt = G.time;
 }
 function drawPickFx() {
   const F = G.pickFx, k = (G.time - F.at) / PICK_FX;
@@ -3248,7 +3284,7 @@ function chargeKing(team, list) {
   if (G.cmds[team]) endCmd(team);
   const sq = newSquad(team, sx / n, sy / n); sq.force = 'king';
   for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; s.march = false; s.sel = false; }
-  AU.charge(team, panOf(K.x)); splash(sx / n, sy / n, TEAMS[team].col, 16, 4, 1.2); toast(t('charge', { n }));
+  AU.charge(team, panOf(K.x)); splash(sx / n, sy / n, TEAMS[team].col, 16, 4, 1.2); if (team === ME) toast(t('charge', { n })); else if (NET.role === 'host') NET.ev.push(['toast', 'charge', { n }]);
   G.chargeFx = { team, x: sx / n, y: sy / n, t0: performance.now() };
   return n;
 }
@@ -3256,7 +3292,7 @@ function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
   const p = press.get(id); if (p) { p.mx = x; p.my = y; }
   // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
-  if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; } }
+  if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
 }
 function releaseAt(id, light) {
   const h = G.holds.get(id), p = press.get(id); press.delete(id);
@@ -3269,11 +3305,13 @@ function releaseAt(id, light) {
     const c = G.cmds[cmdPointer.get(id)], cx = c ? c.x : 0, cy = c ? c.y : 0;
     endCmd(cmdPointer.get(id)); cmdPointer.delete(id);
     const stay = (list) => { for (const s of list) { s.ax = s.x; s.ay = s.y; s.march = false; } };
+    const halts = !!p && ((p.pick && !p.led) || (p.order && still && p.order.onBand));
+    if (NET.role === 'guest') netSend({ t: 'le', x: Math.round(cx), y: Math.round(cy), stay: halts ? 1 : 0 });
     if (p && p.pick && !p.led) { stay(p.pick); setSel(p.pick); }
     else if (p && p.order && still && p.order.onBand) stay(p.order.list); // a tap on the picked band lets it go
     else if (p && (p.pick || p.order)) {
       const list = p.pick || p.order.list; G.stats.cmd++; learn('move'); praiseAt('cmd', cx, cy); hintOnce('move', t('hint.move'), 2);
-      AU.cmd(0, panOf(cx)); orderMark(cx, cy);
+      AU.cmd(ME, panOf(cx)); orderMark(cx, cy);
       if (p.order && still && quick) lastOrder = { at: performance.now(), list };
     }
   }
@@ -3281,10 +3319,10 @@ function releaseAt(id, light) {
   if (p && p.why) { const seq = tapSeq, why = p.why; setTimeout(() => { if (G && tapSeq === seq) sayWhy(why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold')); }, 420); }
 }
 // where a band was sent: a small ring of ink that opens and fades
-function orderMark(x, y) { splash(x, y, TEAMS[0].dark, 8, 2.5, 0.7); }
+function orderMark(x, y) { splash(x, y, TEAMS[ME].dark, 8, 2.5, 0.7); }
 // an attack-move: how far from a marching soldier an enemy is taken on, and its mark (a heavier splash and a word)
 const ATK_R = CFG.fightR; // (the neighbour search reaches this far)
-function atkMark(x, y) { splash(x, y, TEAMS[0].col, 14, 3.5, 0.9); splash(x, y, INK, 6, 2.5, 0.7); G.atkCue = { x, y, at: performance.now() }; }
+function atkMark(x, y) { splash(x, y, TEAMS[ME].col, 14, 3.5, 0.9); splash(x, y, INK, 6, 2.5, 0.7); G.atkCue = { x, y, at: performance.now() }; }
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   if (!G || G.over || uiOpen()) return;
@@ -3352,7 +3390,7 @@ async function boot() {
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a0 = performance.now();
-    if (G && !uiOpen() && !G.frozen) for (let k = 0; k < SPEEDUP * (G.over ? 1 : G.fast || 1); k++) update(dt * (G.slow || 1)); // G.fast: a puzzle with nothing left to do is watched at double speed
+    if (G && (!uiOpen() || (NET.role && !G.over)) && !G.frozen) for (let k = 0; k < SPEEDUP * (G.over ? 1 : G.fast || 1); k++) update(dt * (G.slow || 1)); // G.fast: a puzzle with nothing left to do is watched at double speed
     else if (G && G.frozen && !uiOpen()) updateHud(); // a puzzle being studied still shows its clock and goal
     if (G && NET.role === 'host') netHostTick(dt);
     const a1 = performance.now();

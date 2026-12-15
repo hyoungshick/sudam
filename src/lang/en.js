@@ -314,6 +314,8 @@ export default {
     "net.fail": "The connection was lost",
     "net.sideL": "You play the left side",
     "net.sideR": "You play the right side",
+    "res.resign": "The game ended by resignation",
+    "res.left": "The other player left the game",
     "rvw.head": "{name}'s review",
     "star.next2": "Next star: win by 30 or more (this time by {m})",
     "star.next3": "Next star: win by 80 or more, or topple the king (this time by {m})",
