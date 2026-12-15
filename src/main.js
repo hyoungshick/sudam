@@ -6,6 +6,7 @@ import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
 import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
+import { openLink, encodeSnap, decodeSnap, NET_VERSION } from './net.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -543,6 +544,11 @@ function splash(x, y, color, n, spread, size) { const gy = groundY(x, y); for (l
 
 // ===================================================================== game state
 let G = null;
+// 둘이서: which side this device plays (the 판주, who runs the game, is 0; the other device is 1) and the link between them
+let ME = 0;
+const NET = { role: null, link: null, acc: 0, n: 0, bN: 0, bSent: new Map(), fSent: new Map(), bm: new Map(), fm: new Map(), byId: new Map(), overSent: false };
+const netSend = (o) => { if (NET.link) NET.link.send(o); };
+const sid = () => (G.sidN = ((G.sidN || 0) + 1) & 0xffff);
 let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
 // which board to play on: null means a random map from mapSeed; a spec (from maps/ or the editor) means that exact map.
 // A future map picker only has to set mapChoice.
@@ -616,7 +622,7 @@ function newGame(mode, keepMap, opts) {
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
   // noAI: a mission whose rival has sent everything out and has nobody thinking at home
-  G.aiOn = mode === 'ai' && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission)));
+  G.aiOn = mode === 'ai' && !opts.net && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission)));
   G.frozen = !!(sc && (sc.puzzle || sc.mission)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory();
@@ -706,15 +712,17 @@ function beginHold(id, team, x, y) {
   const sd = G.sides[team];
   // a press during the short pause after a seal is kept: the new seal starts filling once the pause is over
   const why = placeWhy(team, x, y);
-  if (why) { showDeny(team, x, y, 'place'); AU.deny(); if (team === 0 || G.mode === '2p') sayWhy(why); return; }
-  if (capOf(team) - used(team) <= 0) { showDeny(team, x, y, 'cap'); toast(t('cap')); AU.deny(); return; }
+  const mine = team === ME || G.mode === '2p';
+  if (why) { if (mine) { showDeny(team, x, y, 'place'); AU.deny(); sayWhy(why); } return; }
+  if (capOf(team) - used(team) <= 0) { if (mine) { showDeny(team, x, y, 'cap'); toast(t('cap')); AU.deny(); } return; }
   const mult = kiMult(team, x, y);
-  if (sd.ki < CFG.kiCost * mult) { showDeny(team, x, y, 'ki'); toast(t('noki')); AU.deny(); return; }
+  if (sd.ki < CFG.kiCost * mult) { if (mine) { showDeny(team, x, y, 'ki'); toast(t('noki')); AU.deny(); } return; }
   const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
   // screen pixels per world unit here: gestures are judged by how far the finger moved on the glass, whatever the zoom
   const s0 = scr(x, y);
   G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, at0: performance.now(), sx: s0[0], sy: s0[1] });
-  if (mult > 1 && (team === 0 || G.mode === '2p')) toast(t('far'));
+  if (mult > 1 && mine) toast(t('far'));
+  if (NET.role === 'guest' && team === ME) netSend({ t: 'hb', id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
 }
 // drawing a line. The stroke always follows the hand (up to the longest line there is); soldiers stand only on the part
 // the current count reaches, and the rest of the stroke is drawn faint until more soldiers arrive. A lazy brush that
@@ -779,12 +787,15 @@ function buzz(team, pattern) { if (!OPTS.vib) return; if (team !== 0 && G.mode !
 function endHold(id, light, quiet) {
   const h = G.holds.get(id); if (!h) return;
   G.holds.delete(id);
+  // the other device of a net game only reads the hand: what it made is sent to the 판주, who places it
+  const guest = NET.role === 'guest' && h.team === ME, heldMs = Math.round(performance.now() - h.at0);
   // a tap shorter than a fifth of a second is not a seal yet: the one or two soldiers it caught go back, ki and all
-  if (h.team === 0 && G.mode !== '2p' && !h.line && performance.now() - h.at0 < 200 && h.count > 0 && h.count <= 2) { G.sides[0].ki += h.count * CFG.kiCost * (h.mult || 1); h.count = 0; }
+  if (h.team === ME && G.mode !== '2p' && !h.line && performance.now() - h.at0 < 200 && h.count > 0 && h.count <= 2) { G.sides[ME].ki += h.count * CFG.kiCost * (h.mult || 1); h.count = 0; }
   if (h.count <= 0) {
+    if (guest) netSend(quiet ? { t: 'hc', id } : { t: 'he', id, ms: heldMs });
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
     // a quick tap that gathered nobody: say once or twice that a seal needs the finger to stay down
-    if (h.team === 0 && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line && !quiet) { const seq = tapSeq; setTimeout(() => { if (G && tapSeq === seq) { hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2); learn('press', 0); } }, 420); }
+    if (h.team === ME && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line && !quiet) { const seq = tapSeq; setTimeout(() => { if (G && tapSeq === seq) { hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2); learn('press', 0); } }, 420); }
     return;
   }
   // what the hand did, read on the glass: how far the finger went from where it pressed, and how quickly
@@ -810,19 +821,25 @@ function endHold(id, light, quiet) {
     if (n) { fillLine(h); restroke(h); }
   }
   { const over = used(h.team) + h.count - capOf(h.team); if (over > 0) { h.count -= over; G.sides[h.team].ki = Math.min(CFG.kiMax, G.sides[h.team].ki + over * CFG.kiCost * (h.mult || 1)); } }
-  if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
+  if (h.count <= 0) { if (guest) netSend({ t: 'he', id, ms: heldMs }); scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
+  if (guest) {
+    const line = h.line && h.path.length >= 3 && !flickLine, F = h.path[0], E = h.path[h.path.length - 1];
+    if (line && h.len > 90 && dist(F[0], F[1], E[0], E[1]) < 36) h.path.push([F[0], F[1]]);
+    netSend(line ? { t: 'he', id, ms: heldMs, line: 1, path: h.path.map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) } : { t: 'he', id, ms: heldMs });
+    scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return;
+  }
   if (h.line && h.path.length >= 3 && !flickLine) {
     // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
     const F = h.path[0], E = h.path[h.path.length - 1];
     if (h.len > 90 && dist(F[0], F[1], E[0], E[1]) < 36 && lineOK(h.team, (F[0] + E[0]) / 2, (F[1] + E[1]) / 2)) { h.path.push([F[0], F[1]]); restroke(h); }
-    scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; if (h.smat) h.smat.uniforms.cover.value = 1e6; placeLine(h.team, smoothPath(h.path), h.count, false, h.stroke); buzz(h.team, 15); if (h.team === 0) { G.stats.line++; learn('path'); praiseAt('line', L[0], L[1]); } return; }
+    scene.remove(h.mesh); h.mesh.material.dispose(); const L = h.path[h.path.length - 1]; if (h.smat) h.smat.uniforms.cover.value = 1e6; placeLine(h.team, smoothPath(h.path), h.count, false, h.stroke); buzz(h.team, 15); if (h.team === ME) { G.stats.line++; learn('path'); praiseAt('line', L[0], L[1]); } return; }
   if (h.stroke) scene.remove(h.stroke);
   const U = h.mesh.material.uniforms;
   if (light) { U.alpha.value = 0.42; U.col.value.lerp(new THREE.Color(0xf4efe4), 0.35); AU.swish(panOf(h.x)); }
   else U.col.value.multiplyScalar(0.8);
   placePoint(h.team, h.x, h.y, h.count, false, h.mesh, light ? 'free' : 'hold');
-  if (h.team === 0) { G.stats[light ? 'pale' : 'dark']++; learn(light ? 'flick' : 'press'); praiseAt(light ? 'pale' : 'dark', h.x, h.y); }
-  if (h.team === 0 || G.mode === '2p') {
+  if (h.team === ME) { G.stats[light ? 'pale' : 'dark']++; learn(light ? 'flick' : 'press'); praiseAt(light ? 'pale' : 'dark', h.x, h.y); }
+  if (h.team === ME || G.mode === '2p') {
     if (light) hintOnce('pale', t(isPC() ? 'hint.pale.pc' : 'hint.pale'));
     else hintOnce('dark', t(isPC() ? 'hint.dark.pc' : 'hint.dark'), 2);
   }
@@ -890,7 +907,7 @@ function placeLine(team, path, count, aiPays, stroke) {
   if (plan.cut) { path = plan.path; if (stroke) { scene.remove(stroke); stroke.geometry.dispose(); stroke = null; } }
   if (!stroke) { stroke = strokeMesh(team, path, 1.6); scene.add(stroke); }
   const mid = path[path.length >> 1], mesh = new THREE.Group();
-  G.barracks.push({ team, x: mid[0], y: mid[1], queue: anchors.length, total: anchors.length, t: 0, mode: 'hold', fade: 0, mesh, stroke, anchors });
+  G.barracks.push({ team, x: mid[0], y: mid[1], queue: anchors.length, total: anchors.length, t: 0, mode: 'hold', fade: 0, mesh, stroke, anchors, path });
   sd.pending += anchors.length; sd.cool = CFG.cooldown;
   AU.stamp(team, anchors.length >= 20, panOf(mid[0]), sideOf(mid[0], mid[1]) !== team);
   return true;
@@ -1324,7 +1341,7 @@ function tick16(step) {
         const a = Math.random() * 6.28, r = 4 + Math.random() * 10; x = b.x + Math.cos(a) * r; y = b.y + Math.sin(a) * r; if (!walkable(x, y)) { x = b.x; y = b.y; }
         if (b.mode === 'hold') { const k = b.total - b.queue, rr = 10 * Math.sqrt(k + 0.5), aa = k * 2.39996 + (b.team ? Math.PI : 0); ax = b.x + Math.cos(aa) * rr; ay = b.y + Math.sin(aa) * rr; if (!walkable(ax, ay)) { ax = x; ay = y; } }
       }
-      G.soldiers.push({ team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, waitT: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0, line: !!b.anchors });
+      G.soldiers.push({ id: sid(), team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, waitT: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0, line: !!b.anchors });
       if (b.sq) { const sq = G.squads.find((q) => q.id === b.sq), so = G.soldiers[G.soldiers.length - 1]; so.sq = b.sq; if (sq) { so.k = sq.k++; sq.pending--; } }
       b.queue--; G.sides[b.team].pending--;
       if (b.anchors) splash(x, y, TEAMS[b.team].col, 2, 1.5, 0.7);
@@ -1551,6 +1568,7 @@ function oppSays(line, tries) {
   toast(`${on(G.opp, 'name')}: “${on(G.opp, line)}”`); playOppVoice(line);
 }
 function update(dt) {
+  if (NET.role === 'guest') { netGuestTick(dt); return; }
   if (G && G.opp && !G.over) { // the rival reacts to the king fights
     const said = G.oppSaid || {};
     if (G.sides[0].king.hp < 70 && !said.kinghit) oppSays('kinghit');
@@ -1873,6 +1891,112 @@ function playTurn(T) {
   rebuildDensity(); refreshField(0); refreshField(1); rebuildThreat(); uploadTerritory(); updateHud();
   toast(t('dm.start', { t: fmtTime(Math.max(0, T.left)) }));
 }
+// ===================================================================== 둘이서: one device runs the game, the other draws it
+// The relay (server/relay.mjs) pairs two devices and names one the 판주. The 판주 plays an ordinary game with no computer
+// rival and sends the board 15 times a second; the other device shows what it is sent and sends back what its hand made
+// (a seal begun, a seal or a line finished). Moving bands and the charge on the king are not carried yet.
+const SNAP_DT = 1 / 15;
+function netJoin(code) {
+  const url = (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION;
+  NET.state = 'joining';
+  NET.link = openLink(url, {
+    text: (m) => {
+      if (m.s === 'joined') { NET.state = 'waiting'; toast(t('net.wait')); }
+      else if (m.s === 'ready') netStart(m.role, m.seed);
+      else if (m.s === 'left') { NET.state = 'left'; if (G && !G.over) toast(t('net.left')); }
+      else if (m.s === 'error') { NET.state = 'error'; toast(t(m.why === 'full' ? 'net.full' : 'net.fail')); }
+      else if (NET.role === 'host') netHostInput(m);
+    },
+    bin: (b) => { if (NET.role === 'guest') netApply(b); },
+    close: () => { if (NET.state !== 'left' && NET.state !== 'error') { NET.state = 'closed'; if (G && !G.over) toast(t('net.fail')); } },
+  });
+}
+function netClear() {
+  for (const o of NET.bm.values()) { if (o.mesh) { scene.remove(o.mesh); o.mesh.material.dispose(); } if (o.stroke) { scene.remove(o.stroke); o.stroke.geometry.dispose(); } }
+  for (const m of NET.fm.values()) { scene.remove(m); disposeGroup(m); }
+  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false;
+}
+function netStart(role, seed) {
+  netClear(); NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
+  mapChoice = null; mapForce = null; mapSeed = seed; // the same random board on both devices
+  AU.init(); newGame('ai', false, { net: role });
+  toast(t(role === 'host' ? 'net.sideL' : 'net.sideR'));
+}
+// ---- the 판주
+function netHostTick(dt) {
+  if (NET.overSent) return;
+  NET.acc += dt; if (NET.acc < SNAP_DT && !G.over) return; NET.acc = 0; NET.n++;
+  const r1 = (v) => Math.round(v * 10) / 10, bAdd = [], bDel = [], fAdd = [], fDel = [];
+  const liveB = new Set(G.barracks), liveF = new Set(G.flags);
+  for (const b of G.barracks) if (!NET.bSent.has(b)) { const id = ++NET.bN; NET.bSent.set(b, id); bAdd.push(b.anchors ? { id, tm: b.team, p: (b.path || []).map((q) => [r1(q[0]), r1(q[1])]) } : { id, tm: b.team, x: r1(b.x), y: r1(b.y) }); }
+  for (const [b, id] of NET.bSent) if (!liveB.has(b)) { NET.bSent.delete(b); bDel.push(id); }
+  for (const f of G.flags) if (!NET.fSent.has(f)) { const id = ++NET.bN; NET.fSent.set(f, id); fAdd.push({ id, tm: f.team, x: r1(f.x), y: r1(f.y) }); }
+  for (const [f, id] of NET.fSent) if (!liveF.has(f)) { NET.fSent.delete(f); fDel.push(id); }
+  const holds = {}; for (const [id, h] of G.holds) if (typeof id === 'string' && id[0] === 'r') holds[id.slice(1)] = h.count;
+  const S = G.sides, head = { n: NET.n, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
+    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, bAdd, bDel, fAdd, fDel, over: G.over ? { w: G.over.winner, how: G.over.how } : null };
+  NET.link.sendBin(encodeSnap(head, G.soldiers, NET.n % 5 === 0 || G.over ? G.settled : null));
+  if (G.over) NET.overSent = true;
+}
+// what the other device's hand made. Everything is checked here by the same rules as a hand on this device
+function netHostInput(m) {
+  if (!G || G.over || !m || typeof m.t !== 'string') return;
+  const tm = 1, id = 'r' + String(m.id).slice(0, 12);
+  if (m.t === 'hb') { let n = 0; for (const h of G.holds.values()) if (h.team === tm) n++; if (n < 5 && Number.isFinite(m.x) && Number.isFinite(m.y) && !G.holds.has(id)) beginHold(id, tm, clamp(m.x, 0, W), clamp(m.y, 0, H)); return; }
+  const h = G.holds.get(id); if (!h || h.team !== tm) return;
+  const back = () => { G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; };
+  if (m.t === 'hc') { back(); endHold(id, false, true); return; }
+  if (m.t !== 'he') return;
+  if (m.line && Array.isArray(m.path) && m.path.length >= 3) {
+    const p = []; let len = 0;
+    for (const q of m.path.slice(0, 240)) {
+      const x = +(q && q[0]), y = +(q && q[1]); if (!Number.isFinite(x) || !Number.isFinite(y)) break;
+      if (!p.length) { if (dist(x, y, h.x, h.y) > 60) break; } else { len += dist(x, y, p[p.length - 1][0], p[p.length - 1][1]); if (len > LINE_MAX + 60) break; }
+      if (!lineOK(tm, x, y)) break; p.push([x, y]);
+    }
+    if (p.length >= 3) { h.line = true; h.path = p; h.far = 999; h.len = 0; h.fx = null; h.lineAt = 0; h.moveAt = 0; h.cut = true; }
+  } else if (!(m.ms >= 200) && h.count <= 2) back(); // a tap, not a seal
+  endHold(id, false);
+}
+// ---- the other device
+function netApply(buf) {
+  if (!G) return; let S; try { S = decodeSnap(buf); } catch (_) { return; }
+  const h = S.head, seen = new Set();
+  for (const r of S.sol) {
+    let s = NET.byId.get(r.id);
+    if (!s) { s = { id: r.id, team: r.team, x: r.x, y: r.y, vx: 0, vy: 0, mode: 'hold', ax: r.x, ay: r.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: NET.n ? 0 : 1, flash: 0, rethink: 9, dodge: 1, engaged: 0, yaw: r.yaw, atari: 0 }; NET.byId.set(r.id, s); G.soldiers.push(s); }
+    s.px = s.x; s.py = s.y; s.nx = r.x; s.ny = r.y; s.lt = 0; s.yaw = r.yaw; s.engaged = r.eng ? 0.3 : 0; s.atari = r.atari ? 1 : 0; s.flash = r.flash ? 0.1 : 0; s.line = r.line; seen.add(r.id);
+  }
+  if (G.soldiers.length !== seen.size) G.soldiers = G.soldiers.filter((s) => seen.has(s.id) || (NET.byId.delete(s.id), false));
+  NET.n = h.n; G.timeLeft = h.tl; G.score = h.score; G.terr = h.terr; G.prisoners = h.pri; G.captured = h.cap;
+  for (const tm of [0, 1]) { const sd = G.sides[tm]; sd.ki = h.ki[tm]; sd.king.hp = h.hp[tm]; sd.pending = h.pend[tm]; sd.cool = h.cool[tm]; }
+  if (S.land && S.land.length === G.settled.length) G.settled.set(S.land);
+  for (const b of h.bAdd) {
+    if (NET.bm.has(b.id)) continue; const o = {};
+    if (b.p) { if (b.p.length >= 2) { o.stroke = strokeMesh(b.tm, b.p, 1.6); scene.add(o.stroke); } }
+    else { o.mesh = sealMesh(b.tm); o.mesh.position.set(toX(b.x), groundY(b.x, b.y) + 0.15, toZ(b.y)); o.mesh.material.uniforms.col.value.multiplyScalar(0.8); scene.add(o.mesh); }
+    NET.bm.set(b.id, o);
+  }
+  for (const id of h.bDel) { const o = NET.bm.get(id); if (!o) continue; if (o.mesh) { scene.remove(o.mesh); o.mesh.material.dispose(); } if (o.stroke) { scene.remove(o.stroke); o.stroke.geometry.dispose(); } NET.bm.delete(id); }
+  for (const f of h.fAdd) { if (NET.fm.has(f.id)) continue; const m = makeBanner(f.tm, 5.5); m.position.set(toX(f.x), groundY(f.x, f.y), toZ(f.y)); scene.add(m); NET.fm.set(f.id, m); }
+  for (const id of h.fDel) { const m = NET.fm.get(id); if (m) { scene.remove(m); disposeGroup(m); NET.fm.delete(id); } }
+  // our own seals and lines in the making: the 판주 counts their soldiers
+  for (const [id, hh] of G.holds) {
+    if (hh.team !== ME) continue; const c = h.holds[String(id)];
+    if (c !== undefined) { hh.count = c; hh.net = true; if (hh.line) { fillLine(hh); coverStroke(hh); } }
+    else if (hh.net || performance.now() - hh.at0 > 900) { G.holds.delete(id); scene.remove(hh.mesh); hh.mesh.material.dispose(); if (hh.stroke) scene.remove(hh.stroke); } // refused or already placed over there
+  }
+  if (h.over && !G.over) endGame(h.over.w, h.over.how);
+}
+function netGuestTick(dt) {
+  G.time += dt; if (G.over) return;
+  for (const s of G.soldiers) {
+    s.lt += dt; const a = Math.min(1, s.lt / SNAP_DT);
+    s.x = s.px + (s.nx - s.px) * a; s.y = s.py + (s.ny - s.py) * a; s.vx = (s.nx - s.px) / SNAP_DT; s.vy = (s.ny - s.py) / SNAP_DT;
+    if (s.born < 1) s.born = Math.min(1, s.born + dt);
+  }
+  updateHud();
+}
 function endGame(winner, how) {
   if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
   G.over = { winner, how };
@@ -1880,12 +2004,12 @@ function endGame(winner, how) {
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
   AU.countdown = false; AU.climax = false;
-  const won = winner >= 0 && (G.mode === '2p' || winner === 0);
+  const won = winner >= 0 && (G.mode === '2p' || winner === ME);
   AU.sting(won); setTimeout(() => AU.say(won ? 'victory' : 'defeat'), 700);
   if (G.opp && winner >= 0) setTimeout(() => playOppVoice(winner === 1 ? 'win' : 'lose'), 1900);
   if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
-  const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === 0;
+  const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === ME;
   let note = '', next = null;
   const opp = G.opp; if (!G.replay) mindEnd();
   // the turning point of a lost rival game, worked out before the board is cleared (a replay keeps the one it came from)
@@ -1987,7 +2111,7 @@ function snap(x, y) {
 }
 function addSoldier(team, x, y, mode, tag) {
   const p = snap(x, y);
-  G.soldiers.push({ team, x: p.x, y: p.y, vx: 0, vy: 0, mode, ax: p.x, ay: p.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: 1, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: team ? -1.57 : 1.57, atari: 0, tag });
+  G.soldiers.push({ id: sid(), team, x: p.x, y: p.y, vx: 0, vy: 0, mode, ax: p.x, ay: p.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: 1, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: team ? -1.57 : 1.57, atari: 0, tag });
 }
 // ?pzp=a:1,b:2 hands numbers to a step's setup, for tuning it
 const PZP = Object.fromEntries((Q.get('pzp') || '').split(',').filter(Boolean).map((kv) => { const [k, v] = kv.split(':'); return [k, +v]; }));
@@ -3019,7 +3143,7 @@ function pressAt(id, x, y, pale, sx, sy) {
   press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
   const K = G.sides[1].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50;
   // the second of two taps
-  if (sx !== undefined && now - lastTap.t < 380 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
+  if (NET.role !== 'guest' && sx !== undefined && now - lastTap.t < 380 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
     lastTap.t = 0; tapSeq++; cancelTapHold();
     // the first tap sent a picked band off. Two taps where no other band of ours stands make it an attack-move: the band
     // goes on to that spot fighting whatever it meets on the way. Two taps on another band take the first back and pick
@@ -3054,18 +3178,18 @@ function pressAt(id, x, y, pale, sx, sy) {
   }
   // a seal: on our own side a seal refused only because a rival soldier stands right there (an attack on the king, a raid
   // on a wall) is moved to the nearest free spot a step away, so a hurried defence still goes down
-  let why = placeWhy(0, x, y);
-  if (why && sideOf(x, y) === 0 && why === t('deny.near')) { const n = nearFree(0, x, y, 64); if (n) { x = n.x; y = n.y; why = ''; } }
+  let why = placeWhy(ME, x, y);
+  if (why && sideOf(x, y) === ME && why === t('deny.near')) { const n = nearFree(ME, x, y, 64); if (n) { x = n.x; y = n.y; why = ''; } }
   if (!why) {
     // a puzzle allows only so many moves (seals and lines); moving and charging are free
-    if (G.scen && G.scen.moves && movesUsed() >= G.scen.moves) { showDeny(0, x, y, 'cool'); AU.deny(); return 'deny'; }
-    beginHold(id, 0, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold';
+    if (G.scen && G.scen.moves && movesUsed() >= G.scen.moves) { showDeny(ME, x, y, 'cool'); AU.deny(); return 'deny'; }
+    beginHold(id, ME, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold';
   }
   // no seal here: the reason, said once the finger lifts unless it was the first of two taps
-  showDeny(0, x, y, 'place'); press.get(id).why = why; return 'deny';
+  showDeny(ME, x, y, 'place'); press.get(id).why = why; return 'deny';
 }
 // a tap that has just begun a seal (the first of two taps) gives back its soldiers
-function cancelTapHold() { for (const [hid, h] of G.holds) if (h.team === 0 && !h.line && performance.now() - h.at0 < TAP_MS + 200) { G.sides[0].ki = Math.min(CFG.kiMax, G.sides[0].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; endHold(hid, false, true); } }
+function cancelTapHold() { for (const [hid, h] of G.holds) if (h.team === ME && !h.line && performance.now() - h.at0 < TAP_MS + 200) { G.sides[ME].ki = Math.min(CFG.kiMax, G.sides[ME].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; endHold(hid, false, true); } }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
   beginCmd(0, x, y, false, false, MOVE_R); const c = G.cmds[0]; c.move = true; c.grow = 1;
@@ -3230,6 +3354,7 @@ async function boot() {
     const a0 = performance.now();
     if (G && !uiOpen() && !G.frozen) for (let k = 0; k < SPEEDUP * (G.over ? 1 : G.fast || 1); k++) update(dt * (G.slow || 1)); // G.fast: a puzzle with nothing left to do is watched at double speed
     else if (G && G.frozen && !uiOpen()) updateHud(); // a puzzle being studied still shows its clock and goal
+    if (G && NET.role === 'host') netHostTick(dt);
     const a1 = performance.now();
     drawFrame(dt);
     const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
@@ -3239,9 +3364,9 @@ async function boot() {
   };
   requestAnimationFrame(frame);
   window.__rtsBooted = true;
-  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); });
+  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); });
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { NET, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
