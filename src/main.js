@@ -758,6 +758,9 @@ function moveHold(id, x, y) {
   if (!grew) return;
   fillLine(h); restroke(h);
   AU.swish(panOf(x));
+  // on the other device of a net game the stroke goes to the 판주 as it is drawn, so the line there takes soldiers at the same
+  // pace as one drawn on the 판주's own device (and as the count shown here)
+  if (NET.role === 'guest' && h.team === ME) { const sent = h.sent || 1; if (h.path.length - sent >= 3 || performance.now() - (h.sentAt || 0) > 90) { netSend({ t: 'hp', id, p: h.path.slice(sent).map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) }); h.sent = h.path.length; h.sentAt = performance.now(); } }
 }
 // a line being drawn takes soldiers as fast as the brush moves, so the ink stays solid under the finger: what limits a
 // line is ki, the army cap and the short pause after a seal, not how quickly the hand moves
@@ -1990,7 +1993,7 @@ function netHostTick(dt) {
   let land = null;
   if (NET.n % 5 === 0 || G.over || full) { const L = packLand(G.settled); let same = NET.land && NET.land.length === L.length; if (same) for (let i = 0; i < L.length; i++) if (L[i] !== NET.land[i]) { same = false; break; } if (!same) { land = L; NET.land = L; } }
   const S = G.sides, head = { n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
-    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
+    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, kp: [r1(S[0].king.x), r1(S[0].king.y), r1(S[1].king.x), r1(S[1].king.y)], sw: r1(G.sweepX || 0), sh: G.sweepHold > 0 ? 1 : 0, st: G.sente, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
   const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
   if (G.over) { NET.overSent = true; NET.link.send({ s: 'over', w: G.over.winner, how: G.over.how }); }
 }
@@ -2011,6 +2014,18 @@ function netHostInput(m) {
   const h = G.holds.get(id); if (!h || h.team !== tm) return;
   const back = () => { G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; };
   if (m.t === 'hc') { back(); endHold(id, false, true); return; }
+  // the stroke as it is drawn: the line grows here and takes soldiers as it grows (as moveHold does for a line drawn here)
+  if (m.t === 'hp') {
+    if (!Array.isArray(m.p) || h.cut || h.len >= LINE_MAX) return;
+    if (!h.line) { h.line = true; h.lineAt = performance.now(); }
+    let last = h.path[h.path.length - 1];
+    for (const q of m.p.slice(0, 60)) {
+      const x = +(q && q[0]), y = +(q && q[1]); if (!Number.isFinite(x) || !Number.isFinite(y)) break;
+      const d = dist(x, y, last[0], last[1]); if (d > BRUSH_STEP * 3 || !lineOK(tm, x, y)) break; // a step no brush makes, or ground a line cannot stand on
+      h.path.push([x, y]); h.len += d; last = [x, y]; if (h.len >= LINE_MAX) break;
+    }
+    fillLine(h); return;
+  }
   if (m.t !== 'he') return;
   if (m.line && Array.isArray(m.path) && m.path.length >= 3) {
     const p = []; let len = 0;
@@ -2019,7 +2034,9 @@ function netHostInput(m) {
       if (!p.length) { if (dist(x, y, h.x, h.y) > 60) break; } else { len += dist(x, y, p[p.length - 1][0], p[p.length - 1][1]); if (len > LINE_MAX + 60) break; }
       if (!lineOK(tm, x, y)) break; p.push([x, y]);
     }
-    if (p.length >= 3) { h.line = true; h.path = p; h.far = 999; h.len = 0; h.fx = null; h.lineAt = 0; h.moveAt = 0; h.cut = true; }
+    // the line takes soldiers for its length exactly as one drawn on this device does (fillLine), so both players get the same
+    // army for the same stroke: before, it kept only what the press had gathered over time, a few soldiers for a quick stroke
+    if (p.length >= 3) { h.line = true; h.path = p; h.far = 999; h.len = Math.min(len, LINE_MAX); h.fx = null; h.lineAt = 0; h.moveAt = 0; h.cut = true; fillLine(h); }
   } else if (!(m.ms >= 200) && h.count <= 2) back(); // a tap, not a seal
   endHold(id, false);
 }
@@ -2036,7 +2053,12 @@ function netApply(buf) {
   if (S.gone.length) { const out = new Set(S.gone); G.soldiers = G.soldiers.filter((s) => !out.has(s.id) || (NET.byId.delete(s.id), false)); }
   NET.n = h.n; G.timeLeft = h.tl; G.score = h.score; G.terr = h.terr; G.prisoners = h.pri; G.captured = h.cap;
   for (const tm of [0, 1]) { const sd = G.sides[tm]; sd.ki = h.ki[tm]; sd.king.hp = h.hp[tm]; sd.pending = h.pend[tm]; sd.cool = h.cool[tm]; }
-  if (S.land) G.settled.set(S.land);
+  // land newly settled is drawn wet, as on the 판주's device (G.fresh dries in netGuestTick)
+  if (S.land) { for (let c = 0; c < S.land.length; c++) if (S.land[c] !== G.settled[c]) { if (S.land[c] >= 0) { G.fresh[c] = h.full ? 0 : 1; G.str[c] = 4; } else G.str[c] = 0; } G.settled.set(S.land); }
+  // the kings where they really are (they walk and are pushed about), the golden line and who moved first
+  if (h.kp) for (const tm of [0, 1]) { const k = G.sides[tm].king; k.npx = k.x; k.npy = k.y; k.nkx = h.kp[tm * 2]; k.nky = h.kp[tm * 2 + 1]; k.nlt = 0; if (h.full) { k.x = k.npx = k.nkx; k.y = k.npy = k.nky; } }
+  if (h.sw !== undefined) { G.sweepX = h.sw; G.sweepHold = h.sh ? 0.6 : 0; }
+  if (h.st === 0 || h.st === 1) G.sente = h.st;
   for (const b of h.bAdd) {
     if (NET.bm.has(b.id)) continue; const o = {};
     if (b.p) { if (b.p.length >= 2) { o.stroke = strokeMesh(b.tm, b.p, 1.6); scene.add(o.stroke); } }
@@ -2091,6 +2113,10 @@ function netGuestTick(dt) {
     if (a < 1) { s.vx = (s.nx - s.px) / SNAP_DT; s.vy = (s.ny - s.py) / SNAP_DT; } else { s.vx = 0; s.vy = 0; s.px = s.nx; s.py = s.ny; }
     if (s.born < 1) s.born = Math.min(1, s.born + dt);
   }
+  for (const sd of G.sides) { const k = sd.king; if (k.nkx === undefined) continue; k.nlt += dt; const a = Math.min(1, k.nlt / SNAP_DT); k.x = k.npx + (k.nkx - k.npx) * a; k.y = k.npy + (k.nky - k.npy) * a; }
+  // the shading of whose ground it is becoming is worked out here from the soldiers drawn, as the 판주 does
+  G.terrT = (G.terrT || 0) - dt; if (G.terrT <= 0) { G.terrT = 0.25; computeTerritory(); }
+  for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 0.5);
   if (NET.gotAt && NET.state === 'playing' && performance.now() - NET.gotAt > 4000 && performance.now() - (NET.stallAt || 0) > 6000) { NET.stallAt = performance.now(); toast(t('net.stall')); }
   // nothing at all for ten seconds: the link may be dead without the network having said so (a phone that changed from Wi-Fi to mobile data). Open a new one; the seat is kept
   if (NET.gotAt && NET.state === 'playing' && NET.link && performance.now() - NET.gotAt > 10000) { NET.gotAt = performance.now(); NET.link.drop(); }
@@ -3663,4 +3689,4 @@ async function boot() {
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { NET, get ACC() { return ACC; }, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { NET, get ACC() { return ACC; }, netStart, netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
