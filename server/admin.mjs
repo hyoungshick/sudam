@@ -5,6 +5,7 @@
 //   node admin.mjs unsuspend <name|id>
 //   node admin.mjs rename <name|id> <why>     takes the name away; the player must choose another
 //   node admin.mjs ban <name|id> <why>        removes the account; the same sign-in can never join again
+//   node admin.mjs erase <name|id> <why>      removes the account at once with no wait (found to be under 14; or at the owner's request)
 //   node admin.mjs stats
 import { openDb } from './db.mjs';
 import { accounts, keyring } from './auth.mjs';
@@ -19,10 +20,11 @@ if (cmd === 'stats') {
   process.exit(0);
 }
 const p = who ? acc.find(who) : null;
-if (!p || p.deleted_at) { console.error(who ? 'no such player: ' + who : 'usage: node admin.mjs show|suspend|unsuspend|rename|ban|stats <name|id> ...'); process.exit(1); }
+if (!p || p.deleted_at) { console.error(who ? 'no such player: ' + who : 'usage: node admin.mjs show|suspend|unsuspend|rename|ban|erase|stats <name|id> ...'); process.exit(1); }
 if (cmd === 'show') { console.log(acc.view(p.id)); console.table(acc.sessions(p.id, 0).map((s) => ({ device: s.device, platform: s.platform, since: when(s.since), seen: when(s.seen) }))); console.table(acc.log(p.id).map((l) => ({ at: when(l.at), what: l.what, detail: l.detail }))); }
 else if (cmd === 'suspend') { const days = +rest[0]; if (!(days > 0)) { console.error('days?'); process.exit(1); } acc.suspend(p.id, days, rest.slice(1).join(' ')); console.log('suspended', p.nick || p.id, 'for', days, 'days'); }
 else if (cmd === 'unsuspend') { acc.unsuspend(p.id); console.log('ok'); }
 else if (cmd === 'rename') { acc.forceRename(p.id, rest.join(' ')); console.log('name taken away from', p.id); }
+else if (cmd === 'erase') { acc.erase(p.id, rest.join(' ')); console.log('erased', p.nick || p.id); }
 else if (cmd === 'ban') { acc.ban(p.id, rest.join(' ')); console.log('banned', p.nick || p.id); }
 else { console.error('unknown command'); process.exit(1); }

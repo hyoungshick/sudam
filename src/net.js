@@ -5,9 +5,17 @@ export const NET_VERSION = 2;
 
 export function openLink(url, on) {
   const ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
+  // a link that does not open in eight seconds (a network that swallows packets says nothing) is given up, so the caller can try again
+  let done = false; const end = () => { if (done) return; done = true; clearTimeout(slow); if (on.close) on.close(); };
+  const slow = setTimeout(() => { if (ws.readyState === 0) { try { ws.close(); } catch (_) { /* never opened */ } end(); } }, 8000);
+  ws.onopen = () => clearTimeout(slow);
   ws.onmessage = (e) => { if (typeof e.data === 'string') { let m = null; try { m = JSON.parse(e.data); } catch (_) { return; } on.text(m); } else on.bin(e.data); };
-  ws.onclose = () => { if (on.close) on.close(); }; ws.onerror = () => { if (on.error) on.error(); };
-  return { send: (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }, sendBin: (b) => { if (ws.readyState === 1) ws.send(b); }, close: () => ws.close(), get open() { return ws.readyState === 1; } };
+  ws.onclose = end; ws.onerror = () => { if (on.error) on.error(); };
+  return { send: (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }, sendBin: (b) => { if (ws.readyState === 1) ws.send(b); }, close: () => { clearTimeout(slow); ws.close(); }, get open() { return ws.readyState === 1; },
+    // bytes waiting to go out: growing means the other end stopped taking them
+    get waiting() { return ws.bufferedAmount; },
+    // treat the link as broken now, without waiting for the network to say so
+    drop: () => { try { ws.close(); } catch (_) { /* already closing */ } end(); } };
 }
 
 // A board on the wire: [u32 length of head][head, JSON in UTF-8][u16 soldiers][8 bytes each][u16 gone][u16 each][u8 has land][land]

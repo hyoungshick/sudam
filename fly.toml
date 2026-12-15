@@ -2,6 +2,8 @@
 # One machine only: rooms live in memory and the database is a file, so do not scale the count up.
 app = "sudam"                 # must be a name free at Fly; change it here if "sudam" is taken
 primary_region = "nrt"
+kill_signal = "SIGTERM"
+kill_timeout = "5m"         # on a new deploy the server lets running games (three minutes) finish before it stops
 
 [build]
   dockerfile = "server/Dockerfile"

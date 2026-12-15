@@ -7,7 +7,7 @@ import { tx } from './db.mjs';
 
 const MIN = 60000, DAY = 86400000;
 export const T = {
-  access: 15 * MIN, refresh: 30 * DAY, sessionMax: 180 * DAY, grace: MIN, // session keys
+  access: 30 * MIN, refresh: 30 * DAY, sessionMax: 180 * DAY, grace: 5 * MIN, // session keys
   nick: 30 * DAY, leave: 7 * DAY, rejoin: 30 * DAY,                      // a name change; leaving; signing up again
   guardian: 5 * DAY, guardianMail: 10 * MIN, guardianSends: 3,            // the guardian's answer; sending the e-mail again
   audit: 365 * DAY, sessions: 10,
@@ -67,7 +67,8 @@ const PLATFORMS = ['web', 'android', 'ios'];
 
 // mail: { ready, send({ to, subject, text }) }; legal: { terms, privacy } (the versions a new player must agree to);
 // publicUrl: where this server is reached from outside (for the links in e-mails)
-export function accounts(db, { keys, now = () => Date.now(), mail = { ready: false }, legal = { terms: '0', privacy: '0' }, publicUrl = '' }) {
+// under14: whether children under 14 may sign up (with a guardian's consent by e-mail); off, everyone confirms being 14 or older
+export function accounts(db, { keys, now = () => Date.now(), mail = { ready: false }, legal = { terms: '0', privacy: '0' }, publicUrl = '', under14 = false }) {
   const P = (s) => db.prepare(s);
   const q = {
     byId: P('SELECT * FROM players WHERE id = ? AND deleted_at IS NULL'), byNick: P('SELECT * FROM players WHERE nick = ?'), add: P("INSERT INTO players (created_at, status) VALUES (?, 'new')"),
@@ -150,15 +151,18 @@ A child under 14 asked to join online play in SUDAM and gave this address as a p
       return { ...issue(p.id, meta), player: view(p) };
     },
     who(access) { if (!access) return null; const s = q.byAccess.get(sha(String(access))); if (!s || s.access_until < now()) return null; const p = view(q.byId.get(s.player)); return p && { ...p, sid: s.id }; },
-    // the long key buys a new pair. A long key seen a second time, later than a lost reply would explain, was copied: that device is signed out
+    // the long key buys a new pair. The new pair is worked out from the old key, so a device whose reply was lost on the
+    // way (a phone going through a tunnel) asks again and gets the very same pair. A long key seen again later than that
+    // would explain was copied: that device is signed out
     refresh(refreshKey, ip) {
       const h = sha(String(refreshKey || '')), t = now(); let s = q.byRefresh.get(h), again = false;
-      if (!s) { s = q.byPrev.get(h); if (!s) return { error: 'login' }; again = true; if (t - s.prev_at > T.grace) { q.delS.run(s.id); log(s.player, 'session.reuse', s.device, ip); return { error: 'login' }; } }
+      if (!s) { s = q.byPrev.get(h); if (!s) return { error: 'login' }; again = true; }
+      const next = (kind) => createHmac('sha256', keys.cur.key).update('turn:' + kind + ':' + h).digest('base64url'), access = next('a'), refresh = next('r');
+      if (again && (t - s.prev_at > T.grace || s.refresh !== sha(refresh))) { q.delS.run(s.id); log(s.player, 'session.reuse', s.device, ip); return { error: 'login' }; }
       if (s.expires_at < t || t - s.created_at > T.sessionMax) { q.delS.run(s.id); return { error: 'login' }; }
       const p = q.byId.get(s.player); if (!p) { q.delS.run(s.id); return { error: 'login' }; }
-      const access = rnd(), refresh = rnd();
-      q.turn.run(sha(refresh), again ? s.prev : h, again ? s.prev_at : t, sha(access), t + T.access, t + T.refresh, t, s.id);
-      return { access, refresh, accessFor: T.access / 1000, player: view(p) };
+      if (!again) q.turn.run(sha(refresh), h, t, sha(access), t + T.access, t + T.refresh, t, s.id);
+      return { access, refresh, accessFor: Math.round((again ? Math.max(0, s.access_until - t) : T.access) / 1000), player: view(p) };
     },
     signOut(sid, id) { q.delS.run(sid); log(id, 'signout'); },
     signOutOthers(id, sid) { q.delOtherS.run(id, sid); log(id, 'signout.others'); },
@@ -171,7 +175,7 @@ A child under 14 asked to join online play in SUDAM and gave this address as a p
       if (!b || b.terms !== legal.terms || b.privacy !== legal.privacy) return { error: 'version' };
       if (b.age !== 'over14' && b.age !== 'under14') return { error: 'age' };
       const email = b.age === 'under14' ? cleanEmail(b.guardianEmail) : '';
-      if (b.age === 'under14') { if (!mail.ready) return { error: 'guardian_off' }; if (!email) return { error: 'email' }; }
+      if (b.age === 'under14') { if (!under14 || !mail.ready) return { error: 'guardian_off' }; if (!email) return { error: 'email' }; }
       tx(db, () => {
         const t = now(); q.addC.run(id, 'terms', legal.terms, t); q.addC.run(id, 'privacy', legal.privacy, t); q.addC.run(id, 'age', b.age, t);
         if (email) { q.set('status').run('pending', id); q.set('minor').run(1, id); q.addG.run(id, keys.seal(email), null, t, t + T.guardian); } else q.set('status').run('active', id);
@@ -233,6 +237,7 @@ Your consent was recorded. You can take it back at any time at the link above; t
     unsuspend(id) { q.set('suspended_until').run(null, id); q.set('suspend_why').run(null, id); log(id, 'unsuspend'); },
     forceRename(id, why) { tx(db, () => { q.setNick.run(null, null, id); q.set('rename').run(1, id); log(id, 'rename.forced', why); }); },
     ban(id, why) { log(id, 'ban', why); purge(id, 'ban', Infinity); },
+    erase(id, why) { purge(id, 'erased: ' + (why || '')); }, // gone at once with no wait (an account found to be under 14, or removed at the owner's written request)
     log: (id) => q.logOf.all(id),
     // ---- housekeeping, once a minute
     sweep() {

@@ -348,6 +348,7 @@
   #online .sheet { max-height: calc(100vh - 24px); overflow-y: auto; }
   .net-msg { min-height: 1.4em; font-size: 13px; color: var(--ink2); margin: 2px 0 8px; } .net-box { display: none; flex-direction: column; gap: 10px; } .net-box.on { display: flex; }
   .net-chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.5; cursor: pointer; } .net-chk input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--ink); } .net-chk a { color: inherit; }
+  .net-note { font-size: 12.5px; color: var(--ink2); margin: -4px 0 0 30px; }
   .net-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .net-row.small .btn { min-height: 34px; font-size: 13px; padding: 0 12px; }
   .net-row input { flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; font: inherit; font-size: 16px; border: 1px solid var(--ink3); border-radius: 8px; background: rgba(255,255,255,0.5); color: inherit; }
   .net-room { font-size: 14px; } .net-room b { font-size: 22px; letter-spacing: 0.12em; } #nWho { font-size: 15px; }
@@ -771,13 +772,15 @@
     <button class="x" data-back aria-label="×">×</button>
     <div class="sheet-head"><h2 class="sheet-title brush" id="nTitle"></h2></div>
     <div id="nMsg" class="net-msg"></div>
+    <div id="nDown" class="net-box"><div class="net-row"><button class="btn" id="nRetry"></button></div></div>
     <div id="nSign" class="net-box"><div id="nSignL"></div><div id="nGoogle"></div><button class="btn ghost" id="nDev"></button></div>
     <div id="nConsent" class="net-box">
       <div id="nConL"></div>
       <label class="net-chk"><input type="checkbox" id="nTerms"><span><span id="nTermsL"></span> <a id="nTermsA" target="_blank" rel="noopener"></a></span></label>
       <label class="net-chk"><input type="checkbox" id="nPriv"><span><span id="nPrivL"></span> <a id="nPrivA" target="_blank" rel="noopener"></a></span></label>
       <label class="net-chk"><input type="radio" name="nAge" id="nAgeO" value="over14"><span id="nAgeOL"></span></label>
-      <label class="net-chk"><input type="radio" name="nAge" id="nAgeU" value="under14"><span id="nAgeUL"></span></label>
+      <label class="net-chk" id="nAgeUW"><input type="radio" name="nAge" id="nAgeU" value="under14"><span id="nAgeUL"></span></label>
+      <div id="nAgeNote" class="net-note"></div>
       <div id="nGuardIn" class="net-box"><label id="nGMailL" for="nGMail"></label><div class="net-row"><input id="nGMail" type="email" maxlength="254" autocomplete="off" spellcheck="false"></div></div>
       <div class="net-row"><button class="btn" id="nConOk"></button><button class="btn ghost" id="nConNo"></button></div>
     </div>

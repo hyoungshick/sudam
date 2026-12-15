@@ -5,7 +5,8 @@
 //   SUDAM_DB           the SQLite file (default: in memory);  BACKUP_DIR  a folder for a daily copy of it (seven are kept)
 //   ORIGINS            pages allowed to call the API, comma separated (default: the public site and the apps' own pages)
 //   PUBLIC_URL         where this server is reached from outside, for the links in e-mails
-//   RESEND_API_KEY, MAIL_FROM   e-mail to guardians; without them nobody under 14 can sign up
+//   UNDER14=1          lets children under 14 sign up with a guardian's consent by e-mail (off: everyone confirms being 14 or older)
+//   RESEND_API_KEY, MAIL_FROM   e-mail to guardians, needed for UNDER14
 //   CONTACT            the operator's e-mail address, shown on the page about deleting an account
 //   TERMS_VERSION, PRIVACY_VERSION, TERMS_URL, PRIVACY_URL   what a new player agrees to
 //   NET_MIN            the oldest game-link version still let in (older apps are told to update)
@@ -37,7 +38,8 @@ export function startApp(env = process.env, deps = {}) {
   const legal = { terms: env.TERMS_VERSION || '2026-12-15', privacy: env.PRIVACY_VERSION || '2026-12-15', termsUrl: env.TERMS_URL || REPO + 'TERMS.ko.md', privacyUrl: env.PRIVACY_URL || REPO + 'PRIVACY.ko.md' };
   const mail = deps.mail || makeMailer(env, { dev: dev || !!deps.test });
   const db = deps.db || openDb(env.SUDAM_DB);
-  const acc = accounts(db, { keys, now, mail, legal, publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, '') });
+  const under14 = env.UNDER14 === '1' && mail.ready;
+  const acc = accounts(db, { keys, now, mail, legal, under14, publicUrl: (env.PUBLIC_URL || '').replace(/\/$/, '') });
   const verifiers = { google: deps.verify || googleVerifier({ clientIds: googleIds, fetchKeys: deps.fetchKeys, now }), ...(appleIds.length ? { apple: appleVerifier({ clientIds: appleIds, fetchKeys: deps.fetchAppleKeys, now }) } : {}) };
   const netMin = +env.NET_MIN || 2;
 
@@ -58,7 +60,7 @@ export function startApp(env = process.env, deps = {}) {
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin || '', url = new URL(req.url, 'http://x'), path = url.pathname;
     // behind Fly's proxy the caller's address comes in a header only the proxy can set
-    const ip = (env.FLY_APP_NAME || env.TRUST_PROXY === 'fly') && req.headers['fly-client-ip'] || req.socket.remoteAddress || '';
+    const ip = ipOf(req);
     const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...SAFE, ...(okOrigin(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) }); res.end(JSON.stringify(body)); };
     const html = (code, body) => { res.writeHead(code, { ...PAGE_HEADERS, ...(prod ? { 'strict-transport-security': 'max-age=31536000' } : {}) }); res.end(body); };
     const readBody = async () => { let raw = ''; for await (const c of req) { raw += c; if (raw.length > 8192) throw new Error('big'); } return raw; };
@@ -89,7 +91,7 @@ export function startApp(env = process.env, deps = {}) {
       let body = {};
       if (req.method === 'POST') { try { const raw = await readBody(); body = raw ? JSON.parse(raw) : {}; if (!body || typeof body !== 'object') throw new Error('form'); } catch (_) { return send(400, { error: 'form' }); } }
       const route = req.method + ' ' + path;
-      if (route === 'GET /config') return send(200, { v: 2, net: { min: netMin }, googleClientId: googleIds[0] || null, apple: !!verifiers.apple, dev, guardian: mail.ready, legal });
+      if (route === 'GET /config') return send(200, { v: 2, net: { min: netMin }, googleClientId: googleIds[0] || null, apple: !!verifiers.apple, dev, guardian: under14, legal });
       if (route === 'GET /health') return send(200, { ok: true, db: DB_VERSION });
       if (route === 'POST /auth/nonce') { if (over('nonce', ip, 30)) return send(429, { error: 'slow' }); return send(200, { nonce: newNonce() }); }
       if (route === 'POST /auth/google' || route === 'POST /auth/apple') {
@@ -121,7 +123,8 @@ export function startApp(env = process.env, deps = {}) {
       return send(404, { error: 'none' });
     } catch (e) { console.error(e); return send(500, { error: 'server' }); }
   });
-  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
+  const ipOf = (req) => (env.FLY_APP_NAME || env.TRUST_PROXY === 'fly') && req.headers['fly-client-ip'] || req.socket.remoteAddress || '';
+  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
   // housekeeping once a minute; a copy of the database once a day
   let lastBackup = '';
   const backup = () => {
@@ -130,10 +133,15 @@ export function startApp(env = process.env, deps = {}) {
   };
   const tick = () => { try { acc.sweep(); backup(); } catch (e) { console.error('sweep', e); } };
   const timer = setInterval(tick, 60000); timer.unref();
-  return { server, relay, db, acc, mail, tick, listen: (port) => new Promise((r) => server.listen(port, () => r(server.address().port))), close: () => new Promise((r) => { clearInterval(timer); relay.close(); server.close(() => r()); server.closeAllConnections(); }) };
+  return { server, relay, db, acc, mail, tick, listen: (port) => new Promise((r) => server.listen(port, () => r(server.address().port))), close: () => new Promise((r) => { clearInterval(timer); for (const c of relay.clients) c.terminate(); relay.close(); server.close(() => r()); server.closeAllConnections(); }) };
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
   const app = startApp(); const port = await app.listen(+process.env.PORT || 8787); app.tick();
-  console.log('sudam server on ' + port + (process.env.DEV_LOGIN === '1' ? ' (dev sign-in on)' : '') + (app.mail.ready ? '' : ' (no mail: sign-up under 14 is off)'));
-  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => app.close().then(() => process.exit(0)));
+  console.log('sudam server on ' + port + (process.env.DEV_LOGIN === '1' ? ' (dev sign-in on)' : '') + (process.env.UNDER14 === '1' ? (app.mail.ready ? ' (under 14 with a guardian)' : ' (UNDER14 is set but there is no mail: 14 and over only)') : ' (14 and over only)'));
+  // told to stop (a new version is being put up): take no new games, let the ones being played finish (a game is three
+  // minutes; Fly waits five), then go
+  let stopping = false;
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, async () => { if (stopping) return; stopping = true; console.log('stopping: waiting for ' + app.relay.playing() + ' games'); await app.relay.drain(240000); await app.close(); process.exit(0); });
+  // one bad request must not take every game down with it
+  process.on('uncaughtException', (e) => console.error('uncaught', e)); process.on('unhandledRejection', (e) => console.error('unhandled', e));
 }

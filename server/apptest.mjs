@@ -15,7 +15,7 @@ const idToken = (claims, key = privateKey, head = { alg: 'RS256', kid: 'k1' }) =
 let clock = 1_800_000_000_000; const now = () => clock, MIN = 60000, DAY = 86400000;
 const outbox = [], mail = { ready: true, async send(m) { outbox.push(m); return true; } };
 const db = openDb(':memory:'), ENV = { GOOGLE_CLIENT_IDS: 'web-client,android-client,ios-client', SUDAM_SECRET: 'test-secret', ORIGINS: 'https://site.example' };
-const app = startApp(ENV, { test: true, now, db, mail, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
+const app = startApp({ ...ENV, UNDER14: '1' }, { test: true, now, db, mail, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
 const port = await app.listen(0), base = 'http://localhost:' + port;
 // every call moves the clock four seconds on, so the rate limits (per minute) do not trip by accident
 const call = async (method, path, body, token, origin = 'https://site.example') => { clock += 4000; const r = await fetch(base + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: 'Bearer ' + token } : {}), origin }, body: body ? JSON.stringify(body) : undefined }); return { status: r.status, cors: r.headers.get('access-control-allow-origin'), ...(await r.json()) }; };
@@ -47,7 +47,7 @@ assert.equal((await call('POST', '/auth/dev', { id: 'abc' })).status, 404); // n
 assert.equal((await call('POST', '/auth/apple', { idToken: 'x' })).status, 404); // nor Apple until its ids are set
 
 // ---- a new player: consent first, then a name
-const a = await signIn('user-a'); assert.equal(a.status, 200); assert.equal(a.cors, 'https://site.example'); assert.equal(a.player.state, 'consent'); assert.ok(a.access && a.refresh && a.accessFor === 900);
+const a = await signIn('user-a'); assert.equal(a.status, 200); assert.equal(a.cors, 'https://site.example'); assert.equal(a.player.state, 'consent'); assert.ok(a.access && a.refresh && a.accessFor === 1800);
 assert.equal((await call('POST', '/ticket', {}, a.access)).error, 'consent'); assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, a.access)).error, 'consent');
 assert.equal((await agree(a.access, { terms: 'old' })).error, 'version'); assert.equal((await agree(a.access, { age: '' })).error, 'age');
 assert.equal((await agree(a.access)).player.state, 'nick');
@@ -62,11 +62,11 @@ assert.equal((await call('POST', '/me/nick', { nick: '이단기사' }, a.access)
 assert.equal((await call('POST', '/me/nick', { nick: '삼단기사' }, a.access)).error, 'soon');
 
 // ---- session keys: the short one runs out, the long one buys a new pair and is itself replaced
-clock += 16 * MIN; assert.equal((await call('GET', '/me', null, a.access)).status, 401);
+clock += 25 * MIN; assert.equal((await call('GET', '/me', null, a.access)).status, 200); clock += 6 * MIN; assert.equal((await call('GET', '/me', null, a.access)).status, 401); // good for half an hour
 const r1 = await call('POST', '/auth/refresh', { refresh: a.refresh }); assert.equal(r1.status, 200); assert.notEqual(r1.refresh, a.refresh); assert.equal((await me(r1.access)).nick, '이단기사');
-const r1b = await call('POST', '/auth/refresh', { refresh: a.refresh }); assert.equal(r1b.status, 200); // the reply was lost and the device asks again at once: fine
-assert.equal((await call('GET', '/me', null, r1.access)).status, 401); assert.equal((await me(r1b.access)).id, a.player.id);
-clock += 2 * MIN; // the old long key turns up again later: it was copied, and that device is signed out
+clock += 3 * MIN; const r1b = await call('POST', '/auth/refresh', { refresh: a.refresh }); assert.equal(r1b.status, 200); // the reply was lost (a tunnel) and the device asks again minutes later: the very same pair
+assert.equal(r1b.refresh, r1.refresh); assert.equal(r1b.access, r1.access); assert.equal((await me(r1.access)).id, a.player.id);
+clock += 3 * MIN; // the old long key turns up again later than that: it was copied, and that device is signed out
 assert.equal((await call('POST', '/auth/refresh', { refresh: a.refresh })).status, 401); assert.equal((await call('POST', '/auth/refresh', { refresh: r1b.refresh })).status, 401);
 assert.equal((await call('GET', '/me', null, r1b.access)).status, 401); assert.ok(app.acc.log(a.player.id).some((l) => l.what === 'session.reuse'));
 assert.equal((await call('POST', '/auth/refresh', { refresh: 'nonsense' })).status, 401);
@@ -111,8 +111,12 @@ assert.equal((await signIn('child-d')).player.state, 'consent');
 const e = await signIn('child-e'); await agree(e.access, { age: 'under14', guardianEmail: 'dad@example.org' }); clock += T.guardian + MIN; app.tick();
 assert.equal((await call('POST', '/auth/refresh', { refresh: e.refresh })).status, 401); assert.equal(db.prepare('SELECT COUNT(*) n FROM guardians').get().n, 0);
 { // with no mail service the server takes no one under 14
-  const app2 = startApp(ENV, { test: true, now, db, mail: { ready: false }, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
-  assert.equal((await app2.acc.consent((await signIn('child-f')).player.id, { terms: '2026-12-15', privacy: '2026-12-15', age: 'under14', guardianEmail: 'x@example.org' })).error, 'guardian_off'); await app2.close();
+  const f = (await signIn('child-f')).player.id, ask = { terms: '2026-12-15', privacy: '2026-12-15', age: 'under14', guardianEmail: 'x@example.org' };
+  for (const env of [{ ...ENV, UNDER14: '1' }, ENV]) { // switched on but no mail; and not switched on (the default: 14 and over only)
+    const app2 = startApp(env, { test: true, now, db, mail: env.UNDER14 ? { ready: false } : mail, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
+    assert.equal((await app2.acc.consent(f, ask)).error, 'guardian_off'); await app2.close();
+  }
+  app.acc.erase(f, 'under 14'); assert.equal(app.acc.view(f), null); assert.equal((await signIn('child-f')).status, 200); // found to be under 14: gone at once, no wait
 }
 
 // ---- leaving: a week to think again, then gone, then a month before the same sign-in may join anew
@@ -163,9 +167,15 @@ assert.equal((await next(await ws('ROOM9&ticket=' + ta))).why, 'login'); // a ti
 assert.equal((await next(await ws('ROOM9&ticket=' + await tk(sa)))).why, 'self');
 assert.equal((await next(await ws('ROOM9&ticket=' + await tk(sb), 1))).why, 'version'); // an app too old for this server
 { const t3 = await tk(sb); app.acc.suspend(bb.player.id, 1, 'x'); assert.equal((await next(await ws('ROOM9&ticket=' + t3))).why, 'login'); app.acc.unsuspend(bb.player.id); } // suspended after the ticket was given
-const wb = await ws('ROOM9&pw=0&ticket=' + tb); assert.equal((await next(wb)).s, 'joined');
+const wb = await ws('ROOM9&pw=0&ticket=' + tb), jb = await next(wb); assert.equal(jb.s, 'joined');
 const ra = await next(wa), rb = await next(wb); assert.equal(ra.peer, 'Stone10'); assert.equal(rb.peer, '삼단기사'); assert.equal(ra.role, 'host'); assert.equal(rb.role, 'guest'); // the weak device does not run the game
-wa.close(); wb.close();
+// a seat the server does not know is said to be gone (the server was restarted: the game is void, nobody lost)
+assert.equal((await next(await ws('ROOM9&seat=nonsense'))).why, 'gone');
+// about to restart: games being played are waited for, new ones are turned away
+assert.equal(app.relay.playing(), 1); const drained = app.relay.drain(500); await new Promise((r) => setTimeout(r, 30));
+assert.equal((await next(await ws('ROOM7&ticket=' + await tk(sa)))).why, 'restart'); await drained;
+// a device that comes back after the game ended without it learns that, instead of being left guessing
+wb.close(); wa.send(JSON.stringify({ s: 'over' })); await new Promise((r) => setTimeout(r, 50)); assert.equal((await next(await ws('ROOM9&seat=' + jb.seat))).s, 'over'); wa.close();
 // sign out
 assert.equal((await call('POST', '/auth/logout', {}, sb.access)).ok, true); assert.equal((await call('GET', '/me', null, sb.access)).status, 401); assert.equal((await call('POST', '/auth/refresh', { refresh: sb.refresh })).status, 401);
 await app.close(); console.log('accounts ok'); process.exit(0);
