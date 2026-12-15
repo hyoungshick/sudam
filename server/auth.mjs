@@ -4,6 +4,7 @@
 // a child under 14, leaving with a week to think again, sanctions, and a log of what was done to an account.
 import { createHmac, createHash, randomBytes, createPublicKey, createVerify, createCipheriv, createDecipheriv } from 'node:crypto';
 import { tx } from './db.mjs';
+import { rate, aged, START } from './glicko.mjs';
 
 const MIN = 60000, DAY = 86400000;
 export const T = {
@@ -87,6 +88,14 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
     okG: P('UPDATE guardians SET name = ?, consented_at = ?, token = NULL, withdraw = ? WHERE player = ?'), delG: P('DELETE FROM guardians WHERE player = ?'),
     lateG: P('SELECT player FROM guardians WHERE consented_at IS NULL AND expires_at < ?'), leaving: P('SELECT id FROM players WHERE delete_at IS NOT NULL AND delete_at < ? AND deleted_at IS NULL'),
     forget: P("UPDATE players SET nick = NULL, status = 'gone', delete_at = NULL, deleted_at = ? WHERE id = ?"), unsusp: P('UPDATE players SET suspended_until = NULL, suspend_why = NULL WHERE suspended_until IS NOT NULL AND suspended_until < ?'),
+    newGame: P('INSERT INTO games (kind, a, b, started_at) VALUES (?, ?, ?, ?)'), game: P('SELECT * FROM games WHERE id = ?'),
+    endGame: P('UPDATE games SET ended_at = ?, result = ?, how = ?, rated = ?, a_before = ?, a_after = ?, b_before = ?, b_after = ? WHERE id = ? AND ended_at IS NULL'),
+    setRating: P('UPDATE players SET rating = ?, rd = ?, vol = ?, rated_games = rated_games + 1, rated_at = ? WHERE id = ?'),
+    pairToday: P('SELECT COUNT(*) n FROM games WHERE rated = 1 AND ended_at > ? AND ((a = ? AND b = ?) OR (a = ? AND b = ?))'),
+    record: P(`SELECT SUM((a = ? AND result = 'a') OR (b = ? AND result = 'b')) w, SUM((a = ? AND result = 'b') OR (b = ? AND result = 'a')) l, SUM(result = 'draw') d
+                FROM games WHERE (a = ? OR b = ?) AND ended_at IS NOT NULL AND rated >= ?`),
+    myGames: P(`SELECT g.*, pa.nick an, pb.nick bn FROM games g LEFT JOIN players pa ON pa.id = g.a LEFT JOIN players pb ON pb.id = g.b
+                WHERE (g.a = ? OR g.b = ?) AND g.ended_at IS NOT NULL ORDER BY g.ended_at DESC LIMIT ?`),
     log: P('INSERT INTO audit (at, player, what, detail, ip) VALUES (?, ?, ?, ?, ?)'), logOf: P('SELECT at, what, detail FROM audit WHERE player = ? ORDER BY id'), oldLog: P('DELETE FROM audit WHERE at < ?'),
   };
   const ipHash = (ip) => (ip ? createHmac('sha256', keys.cur.key).update('ip:' + ip).digest('hex').slice(0, 24) : null);
@@ -94,7 +103,7 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
   const state = (p) => (p.status === 'new' ? 'consent' : p.status === 'pending' ? 'guardian' : p.delete_at ? 'leaving' : p.suspended_until > now() ? 'suspended' : !p.nick ? 'nick' : 'ok');
   const view = (p) => {
     if (!p) return null;
-    const s = state(p), v = { id: p.id, nick: p.nick, since: p.created_at, state: s, minor: !!p.minor, nickFree: !p.nick || !p.nick_at || now() - p.nick_at >= T.nick };
+    const s = state(p), a = aged({ r: p.rating, rd: p.rd, at: p.rated_at }, now()), v = { id: p.id, nick: p.nick, since: p.created_at, state: s, minor: !!p.minor, nickFree: !p.nick || !p.nick_at || now() - p.nick_at >= T.nick, rating: { r: Math.round(a.r), rd: Math.round(a.rd), games: p.rated_games } };
     if (s === 'leaving') v.deleteAt = p.delete_at;
     if (s === 'suspended') { v.until = p.suspended_until; v.why = p.suspend_why || ''; }
     if (s === 'nick' && p.rename) v.renamed = true;
@@ -228,9 +237,36 @@ Your consent was recorded. You can take it back at any time at the link above; t
     export(id) {
       const p = q.byId.get(id); if (!p) return null; const g = q.guard.get(id); log(id, 'export');
       return { player: { id: p.id, nick: p.nick, joined: p.created_at, nickChanged: p.nick_at, under14AtSignUp: !!p.minor, leavingAt: p.delete_at, suspendedUntil: p.suspended_until, suspendedWhy: p.suspend_why },
-        signIn: q.idns.all(id).map((i) => i.provider), consents: q.listC.all(id), devices: A.sessions(id, 0).map(({ here, ...s }) => s),
+        signIn: q.idns.all(id).map((i) => i.provider), consents: q.listC.all(id), rating: view(p).rating, games: A.games(id, 1000), devices: A.sessions(id, 0).map(({ here, ...s }) => s),
         guardian: g ? { email: keys.open(g.email), name: g.name ? keys.open(g.name) : null, consentedAt: g.consented_at } : null, log: q.logOf.all(id) };
     },
+    // ---- games and ratings
+    rating(id) { const p = q.byId.get(id); return p ? aged({ r: p.rating, rd: p.rd, vol: p.vol, at: p.rated_at }, now()) : null; },
+    gameStart(kind, a, b) { return Number(q.newGame.run(kind, a || null, b || null, now()).lastInsertRowid); },
+    // result: 'a' | 'b' | 'draw' | 'void' | 'disputed'. A quick game counts for the rating unless it was void or disputed,
+    // ended within ten seconds, or the same two have already played five rated games today
+    gameEnd(id, result, how) {
+      const g = q.game.get(id); if (!g || g.ended_at) return null;
+      const t = now(), pa = g.a && q.byId.get(g.a), pb = g.b && q.byId.get(g.b);
+      let rated = g.kind === 'quick' && pa && pb && ['a', 'b', 'draw'].includes(result) && t - g.started_at >= 10000;
+      if (rated && q.pairToday.get(t - DAY, g.a, g.b, g.b, g.a).n >= 5) rated = false;
+      if (!rated) { q.endGame.run(t, result, how || null, 0, null, null, null, null, id); return { rated: false }; }
+      return tx(db, () => {
+        const ra = aged({ r: pa.rating, rd: pa.rd, vol: pa.vol, at: pa.rated_at }, t), rb = aged({ r: pb.rating, rd: pb.rd, vol: pb.vol, at: pb.rated_at }, t);
+        const sa = result === 'a' ? 1 : result === 'b' ? 0 : 0.5;
+        const na = rate(ra, [{ opp: rb, score: sa }]), nb = rate(rb, [{ opp: ra, score: 1 - sa }]);
+        q.setRating.run(na.r, na.rd, na.vol, t, g.a); q.setRating.run(nb.r, nb.rd, nb.vol, t, g.b);
+        q.endGame.run(t, result, how || null, 1, ra.r, na.r, rb.r, nb.r, id);
+        return { rated: true, a: { before: Math.round(ra.r), after: Math.round(na.r), rd: Math.round(na.rd) }, b: { before: Math.round(rb.r), after: Math.round(nb.r), rd: Math.round(nb.rd) } };
+      });
+    },
+    games(id, n = 20) {
+      return q.myGames.all(id, id, n).map((g) => { const me = g.a === id ? 'a' : 'b', other = me === 'a' ? 'b' : 'a';
+        return { at: g.ended_at, kind: g.kind, opp: g[other + 'n'] || null, result: g.result === me ? 'win' : g.result === other ? 'loss' : g.result, how: g.how, rated: !!g.rated,
+          before: g.rated ? Math.round(g[me + '_before']) : null, after: g.rated ? Math.round(g[me + '_after']) : null }; });
+    },
+    // wins, losses and draws, in rated games and in all games
+    record(id) { const f = (min) => { const r = q.record.get(id, id, id, id, id, id, min); return { w: r.w || 0, l: r.l || 0, d: r.d || 0 }; }; return { rated: f(1), all: f(0) }; },
     // ---- for the operator (server/admin.mjs)
     find(who) { return /^\d+$/.test(String(who)) ? q.byId.get(+who) : q.byNick.get(String(who)); },
     suspend(id, days, why) { q.set('suspended_until').run(now() + days * DAY, id); q.set('suspend_why').run(String(why || '').slice(0, 100), id); log(id, 'suspend', days + 'd ' + (why || '')); },

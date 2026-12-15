@@ -119,13 +119,14 @@ export function startApp(env = process.env, deps = {}) {
       if (route === 'DELETE /me') return send(200, acc.remove(me.id, ip));
       if (route === 'POST /me/restore') { const r = acc.restore(me.id); return send(r.error ? 409 : 200, r); }
       if (route === 'GET /me/export') { if (over('export', me.id, 5, 3600000)) return send(429, { error: 'slow' }); return send(200, acc.export(me.id)); }
-      if (route === 'GET /rooms') { if (over('rooms', me.id, 60)) return send(429, { error: 'slow' }); return send(200, { rooms: relay.openRooms(me.id, +url.searchParams.get('v') || 0) }); }
+      if (route === 'GET /rooms') { if (over('rooms', me.id, 60)) return send(429, { error: 'slow' }); return send(200, { rooms: relay.openRooms(me.id, +url.searchParams.get('v') || 0), ...relay.counts() }); }
+      if (route === 'GET /me/games') { if (over('games', me.id, 30)) return send(429, { error: 'slow' }); return send(200, { games: acc.games(me.id, 30), record: acc.record(me.id) }); }
       if (route === 'POST /ticket') { const why = acc.canPlay(me.id); if (why) return send(409, { error: why }); if (over('ticket', me.id, 30)) return send(429, { error: 'slow' }); return send(200, { ticket: ticketFor(me.id) }); }
       return send(404, { error: 'none' });
     } catch (e) { console.error(e); return send(500, { error: 'server' }); }
   });
   const ipOf = (req) => (env.FLY_APP_NAME || env.TRUST_PROXY === 'fly') && req.headers['fly-client-ip'] || req.socket.remoteAddress || '';
-  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
+  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, ratingOf: (id) => acc.rating(id), onStart: (kind, a, b) => acc.gameStart(kind, a, b), onEnd: (id, result, how) => acc.gameEnd(id, result, how), nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
   // housekeeping once a minute; a copy of the database once a day
   let lastBackup = '';
   const backup = () => {

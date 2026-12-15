@@ -169,23 +169,59 @@ assert.equal((await next(await ws('ROOM9&ticket=' + await tk(sb), 1))).why, 'ver
 { const t3 = await tk(sb); app.acc.suspend(bb.player.id, 1, 'x'); assert.equal((await next(await ws('ROOM9&ticket=' + t3))).why, 'login'); app.acc.unsuspend(bb.player.id); } // suspended after the ticket was given
 const wb = await ws('ROOM9&pw=0&ticket=' + tb), jb = await next(wb); assert.equal(jb.s, 'joined');
 const ra = await next(wa), rb = await next(wb); assert.equal(ra.peer, 'Stone10'); assert.equal(rb.peer, '삼단기사'); assert.equal(ra.role, 'host'); assert.equal(rb.role, 'guest'); // the weak device does not run the game
-// open tables and quick play: a public table shows in the list (not to its owner), quick play sits at it; a private one never shows
+// open tables, the quick queue, and rated games
 {
   const wsq = (q) => new Promise((res) => { const w = new WebSocket(`ws://localhost:${port}/play?v=2&${q}`); w.got = []; w.wait = []; w.onmessage = (ev) => { const m = JSON.parse(ev.data); const f = w.wait.shift(); if (f) f(m); else w.got.push(m); }; w.onopen = () => res(w); });
+  const until = async (w, s) => { for (;;) { const m = await next(w); if (m.s === s) return m; } };
   const sa2 = await signIn('user-a'), sb2 = await signIn('user-b'), sk = await join('user-q', '빠른손');
-  const priv = await wsq('room=SECRET1&ticket=' + await tk(sa2)); assert.equal((await next(priv)).s, 'joined');
+  // a private table never shows; an open one shows to others, with its owner's name and rating
+  const priv = await wsq('room=SECRET1&ticket=' + await tk(sa2)); assert.equal((await next(priv)).kind, 'friend');
   assert.equal((await call('GET', '/rooms?v=2', null, sb2.access)).rooms.length, 0);
   const pubA = await wsq('room=TABLE1&pub=1&ticket=' + await tk(sa2)); assert.equal((await next(pubA)).code, 'TABLE1');
-  const listB = (await call('GET', '/rooms?v=2', null, sb2.access)).rooms; assert.deepEqual(listB.map((r) => r.code + ':' + r.nick), ['TABLE1:삼단기사']);
+  const listB = (await call('GET', '/rooms?v=2', null, sb2.access)); assert.deepEqual(listB.rooms.map((r) => r.code + ':' + r.nick + ':' + r.r), ['TABLE1:삼단기사:1500']);
   assert.equal((await call('GET', '/rooms?v=2', null, sa2.access)).rooms.length, 0); // not one's own
   assert.equal((await call('GET', '/rooms?v=1', null, sb2.access)).rooms.length, 0); // nor for another version
-  const qB = await wsq('room=QUICK&quick=1&ticket=' + await tk(sb2)); const jq = await next(qB); assert.equal(jq.code, 'TABLE1');
-  assert.equal((await next(qB)).s, 'ready'); assert.equal((await next(pubA)).s, 'ready');
-  assert.equal((await call('GET', '/rooms?v=2', null, sk.access)).rooms.length, 0); // a started table is gone from the list
-  const qK = await wsq('room=QUICK&quick=1&ticket=' + await tk(sk)); const jk = await next(qK); assert.match(jk.code, /^[A-Z2-9]{6}$/); // nobody waiting: a new table
-  assert.equal((await call('GET', '/rooms?v=2', null, sb2.access)).rooms[0].code, jk.code);
-  for (const w of [priv, pubA, qB, qK]) w.close();
+  // an open game is played and reported, but does not count for the rating
+  const tb = await wsq('room=TABLE1&pub=1&ticket=' + await tk(sb2)); const rdy = await until(tb, 'ready'); assert.equal(rdy.kind, 'open'); assert.equal(rdy.peerRating.r, 1500);
+  const ra0 = await until(pubA, 'ready'), [hostW, guestW] = ra0.role === 'host' ? [pubA, tb] : [tb, pubA];
+  clock += 30000; hostW.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); guestW.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); await new Promise((r) => setTimeout(r, 80));
+  let g = db.prepare('SELECT * FROM games ORDER BY id DESC').get(); assert.equal(g.kind, 'open'); assert.equal(g.result, 'a'); assert.equal(g.rated, 0);
+  for (const w of [priv, pubA, tb]) w.close();
+  // the quick queue: alone, one waits (and is not listed); the next player of like strength is paired at once
+  const qB = await wsq('room=QUICK&quick=1&ticket=' + await tk(sb2)); const jb2 = await next(qB); assert.equal(jb2.kind, 'quick');
+  assert.equal((await call('GET', '/rooms?v=2', null, sk.access)).rooms.length, 0); assert.equal((await call('GET', '/rooms?v=2', null, sk.access)).waiting, 1);
+  const qK = await wsq('room=QUICK&quick=1&ticket=' + await tk(sk)); assert.equal((await next(qK)).code, jb2.code);
+  const rK = await until(qK, 'ready'), rB = await until(qB, 'ready'); assert.equal(rK.kind, 'quick'); assert.equal(rB.peer, '빠른손');
+  const [h2, g2, hostIsB] = rB.role === 'host' ? [qB, qK, true] : [qK, qB, false];
+  // both report the host's win, after half a minute: a rated game; each device is told its new rating
+  clock += 30000; h2.send(JSON.stringify({ s: 'over', w: 0, how: 'king' })); g2.send(JSON.stringify({ s: 'over', w: 0, how: 'king' }));
+  const rtH = await until(h2, 'rating'), rtG = await until(g2, 'rating'); assert.ok(rtH.after > rtH.before && rtG.after < rtG.before); assert.equal(rtH.before, 1500);
+  g = db.prepare('SELECT * FROM games ORDER BY id DESC').get(); assert.equal(g.kind, 'quick'); assert.equal(g.rated, 1); assert.equal(g.how, 'king');
+  const meB = await me(sb2.access); assert.equal(meB.rating.games, 1); assert.equal(meB.rating.r, hostIsB ? rtH.after : rtG.after);
+  const histB = (await call('GET', '/me/games', null, sb2.access)).games; assert.equal(histB[0].result, hostIsB ? 'win' : 'loss'); assert.equal(histB[0].opp, '빠른손'); assert.equal(histB[0].rated, true);
+  assert.equal(histB[1].kind, 'open'); assert.equal(histB[1].rated, false);
+  const recB = (await call('GET', '/me/games', null, sb2.access)).record; assert.equal(recB.rated.w + recB.rated.l, 1); assert.equal(recB.all.w + recB.all.l, 2);
+  h2.close(); g2.close();
+  // the same two are not paired again straight away; after twenty seconds they are
+  const q1 = await wsq('room=QUICK&quick=1&ticket=' + await tk(sb2)); const j1 = await next(q1);
+  const q2 = await wsq('room=QUICK&quick=1&ticket=' + await tk(sk)); const j2 = await next(q2); assert.notEqual(j1.code, j2.code);
+  q1.close(); q2.close(); await new Promise((r) => setTimeout(r, 50));
+  // two reports that disagree: recorded as disputed, no rating
+  const sc = await join('user-c2', '셋째기사');
+  const q3 = await wsq('room=QUICK&quick=1&ticket=' + await tk(sc)); await next(q3);
+  const q4 = await wsq('room=QUICK&quick=1&ticket=' + await tk(sa2)); await next(q4);
+  const r3 = await until(q3, 'ready'); await until(q4, 'ready'); const [h3, g3] = r3.role === 'host' ? [q3, q4] : [q4, q3];
+  clock += 30000; h3.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); g3.send(JSON.stringify({ s: 'over', w: 1, how: 'score' })); await new Promise((r) => setTimeout(r, 80));
+  g = db.prepare('SELECT * FROM games ORDER BY id DESC').get(); assert.equal(g.result, 'disputed'); assert.equal(g.rated, 0);
+  q3.close(); q4.close(); await new Promise((r) => setTimeout(r, 50));
+  // two settled players 100 points apart are not paired at once (reach 75); the queue pairs them as the reach grows
+  db.prepare('UPDATE players SET rating = 1600, rd = 50, rated_at = ? WHERE id = ?').run(clock, sc.player.id); db.prepare('UPDATE players SET rating = 1700, rd = 50, rated_at = ? WHERE id = ?').run(clock, sk.player.id);
+  const q5 = await wsq('room=QUICK&quick=1&ticket=' + await tk(sc)); const j5 = await next(q5);
+  const q6 = await wsq('room=QUICK&quick=1&ticket=' + await tk(sk)); const j6 = await next(q6); assert.notEqual(j5.code, j6.code);
+  const mv = await until(q6, 'moved'); assert.equal(mv.code, j5.code); const r6 = await until(q6, 'ready'); assert.equal(r6.peerRating.r, 1600); await until(q5, 'ready');
+  q5.close(); q6.close();
 }
+{ const { reach } = await import('./relay.mjs'); assert.equal(reach(0, 50), 75); assert.equal(reach(10000, 50), 225); assert.equal(reach(0, 200), 112.5); assert.equal(reach(40000, 50), Infinity); }
 // a seat the server does not know is said to be gone (the server was restarted: the game is void, nobody lost)
 assert.equal((await next(await ws('ROOM9&seat=nonsense'))).why, 'gone');
 // about to restart: games being played are waited for, new ones are turned away

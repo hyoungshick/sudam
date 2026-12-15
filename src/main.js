@@ -6,7 +6,7 @@ import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
 import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
-import { makeAccount, googleButton, PLATFORM } from './account.js';
+import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeSnap, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
@@ -1912,7 +1912,9 @@ function netJoin(code, seat, ticket, how) {
     text: (m) => {
       if (NET.link !== link) return;
       if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; if (m.code) NET.code = m.code; toast(t('net.wait')); onlineShow(); }
-      else if (m.s === 'ready') { netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer })), 1600); }
+      else if (m.s === 'ready') { NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')), 1600); }
+      else if (m.s === 'moved') NET.code = m.code;
+      else if (m.s === 'rating') netRating(m);
       else if (m.s === 'rejoined') { NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else netSend({ t: 'full' }); }
       else if (m.s === 'away') { if (G && !G.over) toast(t('net.away')); }
       else if (m.s === 'back') { if (G && !G.over) toast(t('net.peerBack')); if (NET.role === 'host') NET.full = true; }
@@ -1942,6 +1944,12 @@ function netJoin(code, seat, ticket, how) {
     },
   });
   NET.link = link;
+}
+// the server has worked out the new rating after a rated game: say it, and show it under the result
+function netRating(m) {
+  NET.rating = m; const d = m.after - m.before, txt = NET.ratingTxt = t('n.ratingMsg', { rank: rankOf(m.after, m.rd, t), r: m.after, d: (d >= 0 ? '+' : '') + d });
+  if (ACC && ACC.player) ACC.player.rating = { r: m.after, rd: m.rd, games: (ACC.player.rating ? ACC.player.rating.games : 0) + 1 };
+  toast(txt); if (G && G.over) $('rNote').textContent = txt; // (the result is filled in at once and shown a moment later)
 }
 function netClear() {
   for (const o of NET.bm.values()) { if (o.mesh) { scene.remove(o.mesh); o.mesh.material.dispose(); } if (o.stroke) { scene.remove(o.stroke); o.stroke.geometry.dispose(); } }
@@ -1982,7 +1990,7 @@ function netHostTick(dt) {
   const S = G.sides, head = { n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
     score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
   const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
-  if (G.over) { NET.overSent = true; NET.link.send({ s: 'over' }); }
+  if (G.over) { NET.overSent = true; NET.link.send({ s: 'over', w: G.over.winner, how: G.over.how }); }
 }
 // what the other device's hand made. Everything is checked here by the same rules as a hand on this device
 function netHostInput(m) {
@@ -2082,8 +2090,8 @@ function netGuestTick(dt) {
 }
 // ---- the online screen: sign in, choose a name, make or join a room
 const ONLINE_API = (Q.get('api') || '').replace(/\/$/, '');
-let ACC = null, delArmed = 0, nickEdit = false, acctOpen = false, listTimer = 0, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-const N_BOXES = ['nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
+let ACC = null, delArmed = 0, nickEdit = false, acctOpen = false, profOpen = false, HIST = null, listTimer = 0, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const N_BOXES = ['nProf', 'nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
 const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' });
 // what the server said no to, in the player's words
 const nErr = (r) => { if (r.error === 'wait') return t('n.err.wait', { date: nDate(r.until) }); if (r.error === 'banned' && r.status === 403) return t('n.err.barred'); if (r.status === 429) return t('n.err.slow'); if (r.error === 'guardian_off') return t('n.guardOff'); if (r.status >= 500 || !r.error && r.status >= 400) return t('n.err.fail'); if (!r.error) return ''; const k = 'n.err.' + r.error, s = t(k); return s === k ? t('n.err.fail') : s; };
@@ -2092,14 +2100,19 @@ const nDownMsg = () => t(navigator.onLine === false ? 'n.offline' : 'n.noServer'
 function onlineShow(msg) {
   if (curScreen !== 'online') return;
   const p = ACC && ACC.player, cfg = ACC && ACC.config, down = !cfg || cfg.status, old = !down && cfg.net && cfg.net.min > NET_VERSION;
-  const box = !cfg ? '' : down ? 'nDown' : old ? '' : !p ? 'nSign' : p.state === 'consent' ? 'nConsent' : p.state === 'guardian' ? 'nGuard' : p.state === 'leaving' ? 'nLeaving' : p.state === 'suspended' ? 'nSusp' : p.state === 'nick' || nickEdit ? 'nNick' : 'nLobby';
+  const box = !cfg ? '' : down ? 'nDown' : old ? '' : !p ? 'nSign' : p.state === 'consent' ? 'nConsent' : p.state === 'guardian' ? 'nGuard' : p.state === 'leaving' ? 'nLeaving' : p.state === 'suspended' ? 'nSusp' : p.state === 'nick' || nickEdit ? 'nNick' : profOpen ? 'nProf' : 'nLobby';
   for (const id of N_BOXES) $(id).classList.toggle('on', id === box);
-  const T = { nTitle: 'n.title', nSignL: 'n.signL', nDev: 'n.dev', nNickL: 'n.nickL', nNickOk: 'n.ok', nMake: 'n.make', nJoin: 'n.join', nRename: 'n.rename', nOut: 'n.out', nOut2: 'n.out', nOut3: 'n.out', nDelete: 'n.delete', nOthers: 'n.others', nExport: 'n.export', nRetry: 'n.retry', nAcctBtn: 'n.acct', nQuickL: 'n.quick', nQuickS: 'n.quickS', nOpenH: 'n.openH', nFriendH: 'n.friendH', nFriend: 'n.friend', nCopy: 'n.copy', nCancel: 'n.cancel',
+  const T = { nTitle: 'n.title', nSignL: 'n.signL', nDev: 'n.dev', nNickL: 'n.nickL', nNickOk: 'n.ok', nMake: 'n.make', nJoin: 'n.join', nRename: 'n.rename', nOut: 'n.out', nOut2: 'n.out', nOut3: 'n.out', nDelete: 'n.delete', nOthers: 'n.others', nExport: 'n.export', nRetry: 'n.retry', nAcctBtn: 'n.acct', nProfBack: 'n.back', nPWL: 'n.wins', nPLL: 'n.losses', nPDL: 'n.draws', nPPctL: 'n.winPct', nPHistH: 'n.recent', nQuickL: 'n.quick', nQuickS: 'n.quickS', nOpenH: 'n.openH', nFriendH: 'n.friendH', nFriend: 'n.friend', nCopy: 'n.copy', nCancel: 'n.cancel',
     nConL: 'n.conL', nTermsL: 'n.termsL', nPrivL: 'n.privL', nTermsA: 'n.see', nPrivA: 'n.see', nAgeOL: 'n.ageO', nAgeUL: 'n.ageU', nGMailL: 'n.gmailL', nConOk: 'n.conOk', nConNo: 'n.conNo', nGCheck: 'n.gCheck', nGAgain: 'n.gAgain', nGCancel: 'n.conNo', nRestore: 'n.restore' };
   for (const id in T) $(id).textContent = t(T[id]);
   $('nCode').placeholder = t('n.code');
   $('nMsg').textContent = msg !== undefined ? msg : !cfg ? t('n.loading') : down ? nDownMsg() : old ? t('n.err.version') : box === 'nNick' && p.renamed ? t('n.renamed') : '';
-  if (p) { $('nWho').textContent = t('n.who', { nick: p.nick || '' }); $('nRename').style.display = p.nickFree ? '' : 'none'; }
+  if (p) {
+    $('nWho').textContent = p.nick || ''; $('nRename').style.display = p.nickFree ? '' : 'none';
+    const rt = p.rating || { r: 1500, rd: 350, games: 0 }; $('nRank').textContent = rankOf(rt.r, rt.rd, t);
+    const rec = HIST && HIST.record.rated; $('nRec').textContent = rec ? t('n.recShort', { w: rec.w, l: rec.l }) : '';
+  }
+  if (box === 'nProf') drawProfile(p);
   if (box === 'nSign') {
     $('nDev').style.display = cfg.dev ? '' : 'none';
     if (PLATFORM !== 'web') $('nGoogle').textContent = t('n.appSoon');
@@ -2124,14 +2137,41 @@ function onlineShow(msg) {
       $('nCopy').style.display = NET.how === 'friend' && NET.code ? '' : 'none';
     }
   }
+  if (box === 'nLobby' && !HIST && ACC && ACC.player) { HIST = { record: { rated: null, all: null }, games: [] }; loadHist(); }
   listPoll(box === 'nLobby' && NET.state !== 'waiting' && NET.state !== 'joining');
 }
 // the open tables, asked for every few seconds while the lobby is in view
 function listPoll(on) {
   if (!on) { clearInterval(listTimer); listTimer = 0; return; }
   if (listTimer) return;
-  const pull = async () => { if (curScreen !== 'online') { listPoll(false); return; } let r; try { r = await ACC.rooms(NET_VERSION); } catch (_) { return; } if (r && r.rooms) drawList(r.rooms); };
+  const pull = async () => { if (curScreen !== 'online') { listPoll(false); return; } let r; try { r = await ACC.rooms(NET_VERSION); } catch (_) { return; } if (r && r.rooms) { drawList(r.rooms); $('nCount').textContent = t('n.counts', { w: r.waiting || 0, p: r.playing || 0 }); } };
   listTimer = setInterval(pull, 3000); pull();
+}
+async function loadHist() { try { const r = await ACC.games(); if (r.games) { HIST = r; onlineShow(); } } catch (_) { /* shown again on the next visit */ } }
+// the player's page: rank and rating, wins and losses in rated games, the rating over the last games, and the games themselves
+function drawProfile(p) {
+  const rt = p.rating || { r: 1500, rd: 350, games: 0 }, rec = (HIST && HIST.record.rated) || { w: 0, l: 0, d: 0 }, games = (HIST && HIST.games) || [];
+  $('nPName').textContent = p.nick || ''; $('nPRank').textContent = rankOf(rt.r, rt.rd, t);
+  $('nPRating').textContent = t('n.ratingLine', { r: rt.r, n: rt.games }) + (rt.rd > 110 ? ' · ' + t('n.provisional') : '');
+  const n = rec.w + rec.l + rec.d; $('nPW').textContent = rec.w; $('nPL').textContent = rec.l; $('nPD').textContent = rec.d; $('nPPct').textContent = n ? Math.round(100 * rec.w / n) + '%' : '-';
+  const pts = games.filter((g) => g.rated).reverse(), svg = $('nPGraph'); svg.textContent = '';
+  if (pts.length >= 2) {
+    const ys = [pts[0].before, ...pts.map((g) => g.after)], lo = Math.min(...ys) - 10, hi = Math.max(...ys) + 10, X = (i) => (i / (ys.length - 1)) * 300, Y = (v) => 56 - (v - lo) / (hi - lo) * 52;
+    svg.innerHTML = `<line x1="0" y1="${Y(1500)}" x2="300" y2="${Y(1500)}"></line><polyline points="${ys.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}"></polyline>`;
+  }
+  svg.style.display = pts.length >= 2 ? '' : 'none';
+  $('nPNote').textContent = t('n.ratedOnly');
+  const el = $('nPHist'); el.textContent = '';
+  if (!games.length) { const d = document.createElement('div'); d.className = 'net-empty'; d.textContent = t(HIST ? 'n.noGames' : 'n.loading'); el.appendChild(d); return; }
+  for (const g of games) {
+    const row = document.createElement('div'); row.className = 'net-item';
+    const res = document.createElement('div'); res.className = 'net-res ' + (g.result === 'win' || g.result === 'loss' ? g.result : '');
+    res.textContent = t(g.result === 'win' ? 'n.resW' : g.result === 'loss' ? 'n.resL' : g.result === 'draw' ? 'n.resD' : 'n.resV');
+    const who = document.createElement('span'); who.textContent = (g.opp || t('n.goneOpp')) + ' · ' + t('n.kind.' + g.kind);
+    const when = document.createElement('em'); when.textContent = new Date(g.at).toLocaleDateString(getLang(), { month: 'short', day: 'numeric' });
+    const dl = document.createElement('div'); dl.className = 'net-delta'; if (g.rated) { const d = g.after - g.before; dl.textContent = (d >= 0 ? '+' : '') + d; dl.classList.add(d >= 0 ? 'up' : 'down'); }
+    row.append(res, who, when, dl); el.appendChild(row);
+  }
 }
 function drawList(rooms) {
   const el = $('nList'); el.textContent = '';
@@ -2139,7 +2179,7 @@ function drawList(rooms) {
   const now = Date.now();
   for (const r of rooms) {
     const row = document.createElement('div'); row.className = 'net-item';
-    const name = document.createElement('span'); name.textContent = r.nick || '?';
+    const name = document.createElement('span'); name.textContent = (r.nick || '?') + (r.r ? ' · ' + rankOf(r.r, r.rd, t) : '');
     const mins = Math.floor((now - r.since) / 60000), age = document.createElement('em'); age.textContent = mins < 1 ? t('n.justNow') : t('n.mins', { n: mins });
     const b = document.createElement('button'); b.className = 'btn'; b.textContent = t('n.sit'); b.onclick = nDo(() => onlineJoin(r.code, 'join'));
     row.append(name, age, b); el.appendChild(row);
@@ -2154,6 +2194,7 @@ async function drawGoogle() {
     () => { delete $('nGoogle').dataset.on; if (curScreen === 'online') $('nMsg').textContent = t('n.err.google'); });
 }
 async function openOnline() {
+  HIST = null; profOpen = false;
   go('online'); onlineShow();
   if (!ACC) ACC = makeAccount(ONLINE_API);
   ACC.config = null; onlineShow();
@@ -2198,6 +2239,8 @@ $('nMake').onclick = nDo(() => onlineJoin(newCode(), 'open'));
 $('nFriend').onclick = nDo(() => onlineJoin(newCode(), 'friend'));
 $('nCancel').onclick = () => { netLeave(); onlineShow(); };
 $('nAcctBtn').onclick = () => { acctOpen = !acctOpen; onlineShow(); };
+$('nMe').onclick = () => { profOpen = true; onlineShow(); loadHist(); };
+$('nProfBack').onclick = () => { profOpen = false; onlineShow(); };
 $('nCopy').onclick = async () => {
   const url = roomLink(NET.code);
   try { if (navigator.share && PLATFORM !== 'web') { await navigator.share({ title: t('n.title'), text: t('n.shareText', { code: NET.code }), url }); return; } await navigator.clipboard.writeText(url); toast(t('n.copied')); } catch (_) { window.prompt(t('n.copy'), url); }
@@ -2211,6 +2254,8 @@ $('online').querySelector('[data-back]').addEventListener('click', () => { if (N
 $('nDelete').onclick = nDo(async () => { if (performance.now() - delArmed > 5000 || !delArmed) { delArmed = performance.now(); onlineShow(t('n.deleteAsk')); return; } delArmed = 0; if (NET.state === 'waiting' || NET.state === 'joining') netLeave(); { const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); } });
 function endGame(winner, how) {
   if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
+  // the device that only draws the game reports how it saw the end too; the server compares the two reports
+  if (NET.role === 'guest' && NET.link && !NET.overSent && !['left', 'lost', 'void', 'cut'].includes(how)) { NET.overSent = true; NET.link.send({ s: 'over', w: winner, how }); }
   G.over = { winner, how };
   if (G.mode === '2p') nextSente = winner >= 0 ? 1 - winner : 1 - G.sente;
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
@@ -3297,7 +3342,7 @@ function fillResult(o) {
       + `<tr class="sum"><td>${t('tbl.score')}</td><td class="n">${G.score[0]}</td><td class="n">${G.score[1]}</td></tr>`;
     tb.style.display = '';
   } else tb.style.display = 'none';
-  $('rNote').textContent = o.note || '';
+  $('rNote').textContent = NET.role && NET.ratingTxt ? NET.ratingTxt : o.note || '';
   // the rival's own review of the game: what it saw and decided, in its order (see mind.js)
   const rv = o.review || []; $('rReview').parentNode.classList.toggle('has-review', rv.length > 0); $('rReview').innerHTML = rv.length ? `<b>${t('rvw.head', { name: G.opp ? on(G.opp, 'name') : '' })}</b><br>` + rv.map((e) => t('rvw.' + e.key, { t: fmtTime(Math.max(0, e.tl)), def: e.def ?? '' })).join('<br>') : '';
   nextScen = o.next; $('rNext').style.display = o.next ? '' : 'none'; $('rNext').className = 'btn'; if (o.next) $('rNext').textContent = o.next.label;

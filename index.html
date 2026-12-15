@@ -354,6 +354,16 @@
   .net-list .net-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid rgba(0,0,0,0.12); border-radius: 10px; background: rgba(255,255,255,0.45); }
   .net-list .net-item span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .net-list .net-item em { font-style: normal; font-size: 12px; color: var(--ink2); }
   .net-list .net-item .btn { min-height: 32px; font-size: 13px; padding: 0 14px; } .net-empty { font-size: 13px; color: var(--ink2); padding: 6px 2px; }
+  .net-me { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 6px 4px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: left; border-radius: 8px; }
+  .net-me:hover { background: rgba(0,0,0,0.05); } .net-me b { font-size: 16px; } .net-me small { font-size: 12.5px; color: var(--ink2); } .net-me i { margin-left: auto; font-style: normal; color: var(--ink2); }
+  .net-rank { font-size: 13px; padding: 1px 8px; border-radius: 999px; background: var(--ink); color: var(--paper2); white-space: nowrap; } .net-rank.big { font-size: 15px; padding: 2px 10px; }
+  .net-quiet .btn { opacity: 0.75; } .net-count { font-size: 12px; color: var(--ink2); text-align: center; margin-top: -4px; min-height: 1em; }
+  .net-prof-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .net-prof-head b { font-size: 22px; } .net-prof-head small { color: var(--ink2); font-size: 13px; }
+  .net-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .net-stats div { display: flex; flex-direction: column; align-items: center; padding: 6px 0; border: 1px solid rgba(0,0,0,0.1); border-radius: 10px; background: rgba(255,255,255,0.4); }
+  .net-stats b { font-size: 18px; } .net-stats small { font-size: 11.5px; color: var(--ink2); }
+  .net-graph { width: 100%; height: 60px; } .net-graph polyline { fill: none; stroke: var(--ink); stroke-width: 2; vector-effect: non-scaling-stroke; } .net-graph line { stroke: rgba(0,0,0,0.12); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .net-hist { max-height: 220px; } .net-hist .net-item { gap: 8px; } .net-res { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 6px; font-size: 13px; color: #fff; background: #8a8478; }
+  .net-res.win { background: #2f6f4e; } .net-res.loss { background: #9c2b1e; } .net-item .net-delta { font-size: 12.5px; min-width: 38px; text-align: right; } .net-delta.up { color: #2f6f4e; } .net-delta.down { color: #9c2b1e; }
   .net-chk { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.5; cursor: pointer; } .net-chk input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; accent-color: var(--ink); } .net-chk a { color: inherit; }
   .net-note { font-size: 12.5px; color: var(--ink2); margin: -4px 0 0 30px; }
   .net-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .net-row.small .btn { min-height: 34px; font-size: 13px; padding: 0 12px; }
@@ -794,15 +804,24 @@
     <div id="nGuard" class="net-box"><div id="nGuardL"></div><div class="net-row small"><button class="btn ghost" id="nGCheck"></button><button class="btn ghost" id="nGAgain"></button><button class="btn ghost" id="nGCancel"></button></div></div>
     <div id="nLeaving" class="net-box"><div id="nLeaveL"></div><div class="net-row"><button class="btn" id="nRestore"></button><button class="btn ghost" id="nOut2"></button></div></div>
     <div id="nSusp" class="net-box"><div id="nSuspL"></div><div class="net-row"><button class="btn ghost" id="nOut3"></button></div></div>
+    <div id="nProf" class="net-box">
+      <div class="net-row net-top"><button class="btn ghost net-acct" id="nProfBack"></button></div>
+      <div class="net-prof-head"><b id="nPName"></b><span id="nPRank" class="net-rank big"></span><small id="nPRating"></small></div>
+      <div class="net-stats"><div><b id="nPW"></b><small id="nPWL"></small></div><div><b id="nPL"></b><small id="nPLL"></small></div><div><b id="nPD"></b><small id="nPDL"></small></div><div><b id="nPPct"></b><small id="nPPctL"></small></div></div>
+      <svg id="nPGraph" class="net-graph" viewBox="0 0 300 60" preserveAspectRatio="none"></svg>
+      <div class="net-h"><span id="nPHistH"></span><small id="nPNote"></small></div>
+      <div id="nPHist" class="net-list net-hist"></div>
+    </div>
     <div id="nNick" class="net-box"><label id="nNickL" for="nNickIn"></label><div class="net-row"><input id="nNickIn" maxlength="12" autocomplete="off" spellcheck="false"><button class="btn" id="nNickOk"></button></div></div>
     <div id="nLobby" class="net-box">
-      <div class="net-row net-top"><div id="nWho"></div><button class="btn ghost net-acct" id="nAcctBtn"></button></div>
+      <div class="net-row net-top"><button class="net-me" id="nMe"><b id="nWho"></b><span id="nRank" class="net-rank"></span><small id="nRec"></small><i>›</i></button><button class="btn ghost net-acct" id="nAcctBtn"></button></div>
       <div id="nAcct" class="net-box net-sub">
-        <div class="net-row small"><button class="btn ghost" id="nRename"></button><button class="btn ghost" id="nOut"></button><button class="btn ghost" id="nDelete"></button></div>
-        <div class="net-row small"><button class="btn ghost" id="nOthers"></button><button class="btn ghost" id="nExport"></button></div>
+        <div class="net-row small"><button class="btn ghost" id="nRename"></button><button class="btn ghost" id="nOthers"></button><button class="btn ghost" id="nOut"></button></div>
+        <div class="net-row small net-quiet"><button class="btn ghost" id="nExport"></button><button class="btn ghost" id="nDelete"></button></div>
       </div>
       <div id="nPlay" class="net-box">
         <button class="btn net-big" id="nQuick"><b id="nQuickL"></b><small id="nQuickS"></small></button>
+        <div id="nCount" class="net-count"></div>
         <div class="net-h"><span id="nOpenH"></span><button class="btn ghost net-mini" id="nMake"></button></div>
         <div id="nList" class="net-list"></div>
         <div class="net-h"><span id="nFriendH"></span></div>
