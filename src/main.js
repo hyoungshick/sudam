@@ -1952,6 +1952,7 @@ function netHostTick(dt) {
   for (const f of G.flags) if (!NET.fSent.has(f)) { const id = ++NET.bN; NET.fSent.set(f, id); fAdd.push({ id, tm: f.team, x: r1(f.x), y: r1(f.y) }); }
   for (const [f, id] of NET.fSent) if (!liveF.has(f)) { NET.fSent.delete(f); fDel.push(id); }
   const holds = {}; for (const [id, h] of G.holds) if (typeof id === 'string' && id[0] === 'r') holds[id.slice(1)] = h.count;
+  const oh = []; for (const [id, h] of G.holds) if (h.team === ME) { const e = h.path[h.path.length - 1]; oh.push([String(id).slice(0, 12), Math.round(h.line ? e[0] : h.x), Math.round(h.line ? e[1] : h.y), h.count]); }
   // soldiers: only those that moved (a third of a unit or more) or changed since they were last sent, and those gone
   const moved = [], gone = [], here = new Set();
   for (const s of G.soldiers) {
@@ -1963,7 +1964,7 @@ function netHostTick(dt) {
   let land = null;
   if (NET.n % 5 === 0 || G.over || full) { const L = packLand(G.settled); let same = NET.land && NET.land.length === L.length; if (same) for (let i = 0; i < L.length; i++) if (L[i] !== NET.land[i]) { same = false; break; } if (!same) { land = L; NET.land = L; } }
   const S = G.sides, head = { n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
-    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
+    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
   const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
   if (G.over) { NET.overSent = true; NET.link.send({ s: 'over' }); }
 }
@@ -2024,6 +2025,14 @@ function netApply(buf) {
     if (hh.team !== ME) continue; const c = h.holds[String(id)];
     if (c !== undefined) { hh.count = c; hh.net = true; if (hh.line) { fillLine(hh); coverStroke(hh); } }
     else if (hh.net || performance.now() - hh.at0 > 900) { G.holds.delete(id); scene.remove(hh.mesh); hh.mesh.material.dispose(); if (hh.stroke) scene.remove(hh.stroke); } // refused or already placed over there
+  }
+  { const on = new Set();
+    for (const o of h.oh || []) {
+      const key = 'o' + o[0]; on.add(key); let g = G.holds.get(key);
+      if (!g) { const mesh = sealMesh(1 - ME); scene.add(mesh); g = { team: 1 - ME, x: o[1], y: o[2], count: 0, mesh, path: [[o[1], o[2]]], line: false, len: 0, stroke: null, t: 0, mult: 1, at0: performance.now(), ghost: true }; G.holds.set(key, g); }
+      g.x = o[1]; g.y = o[2]; g.path[0] = [o[1], o[2]]; g.count = o[3]; g.mesh.position.set(toX(g.x), groundY(g.x, g.y) + 0.15, toZ(g.y));
+    }
+    for (const [key, g] of G.holds) if (g.ghost && !on.has(key)) { G.holds.delete(key); scene.remove(g.mesh); g.mesh.material.dispose(); }
   }
   for (const e of h.ev || []) {
     if (e[0] === 'splash') splash(e[1], e[2], new THREE.Color(e[3]), e[4], e[5], e[6]);
@@ -2478,7 +2487,7 @@ function drawFrame(dt) {
   for (const h of G.holds.values()) {
     const u = h.mesh.material.uniforms; u.total.value = Math.max(1, h.count); u.filled.value = h.count; u.t.value = t; u.alpha.value = h.line ? 0.5 : 1;
     h.mesh.scale.setScalar((2.4 + Math.sqrt(Math.max(1, h.count)) * 0.5) * (1 + Math.sin(t * 16) * 0.03));
-    if (!shown) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) / UIZ + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px'; lab.innerHTML = h.count + (h.lim ? `<small>${tr('hold.' + h.lim)}</small>` : ''); lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
+    if (!shown && (h.team === ME || G.mode === '2p')) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) / UIZ + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px'; lab.innerHTML = h.count + (h.lim ? `<small>${tr('hold.' + h.lim)}</small>` : ''); lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
   }
   if (!shown) lab.style.display = 'none';
   for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; if (c.grow < 1) { c.grow = Math.min(1, c.grow + dt * 4); c.ring.scale.setScalar(c.r / 10 * 2.2 * (1 - (1 - c.grow) ** 2)); c.dot.scale.setScalar(2.8 / c.ring.scale.x); } c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }

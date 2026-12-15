@@ -13,3 +13,4 @@ jobs:
         with:
           node-version: 22
       - run: node server/selftest.mjs
+      - run: cd server && npm ci && node nettest.mjs
