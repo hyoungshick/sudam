@@ -209,6 +209,9 @@
   #rReason { font-size: 13px; color: var(--ink2); margin: 4px 0 8px; }
   #rStars { font-size: 28px; color: var(--gold); letter-spacing: 4px; }
   #rStarRule { font-size: 11px; color: var(--ink3); }
+  /* the result's buttons stay in view at the foot of the panel while the tally and review scroll above them */
+  #over .actions { flex-wrap: wrap; position: sticky; bottom: -16px; margin: 6px -22px -16px; padding: 8px 22px 12px; background: linear-gradient(rgba(247,241,228,0), var(--paper2) 28%); } #over .actions .btn { white-space: nowrap; min-height: 40px; padding: 0 13px; font-size: 14px; }
+  #rTurn { font-size: 12px; line-height: 1.45; max-width: 34em; margin-top: 4px; } #rTurn:empty { display: none; }
   table.tally { margin: 6px auto 4px; border-collapse: collapse; font-size: 13px; min-width: 300px; }
   table.tally th, table.tally td { padding: 3px 12px; border-bottom: 1px solid var(--line); }
   table.tally th { font-weight: 700; }
@@ -661,7 +664,7 @@
         </svg>
         <div><div data-t="k070" class="eyebrow">05 · 집과 금빛 선</div><h3 data-t="k071">둘러싸면 물들고, 금빛 선이 확정한다</h3>
           <p data-t="k072" class="lead">병사 둘레는 내 세력이 되고, 내 병사와 강, 판 가장자리로만 둘러싸인 빈 땅은 내 집이 됩니다.</p>
-          <ul><li data-t="k073">두 마디(약 5초)마다 <b>금빛 선</b>이 판을 가로지르며 집을 확정합니다.</li><li data-t="k074">지키는 병사가 떠난 집은 선이 몇 번 지나가면 사라집니다.</li><li data-t="k075">넓은 집에는 깃발이 꽂히고, 집이 넓을수록 기가 빨리 찹니다. 같은 자리에서 맞붙어도 그 땅이 누구 집인지가 중요합니다. 내 집 안에서는 내 병사가 덜 쓰러지고, 쳐들어온 적은 더 쉽게 쓰러집니다.</li></ul></div>
+          <ul><li data-t="k073">두 마디(약 5초)마다 <b>금빛 선</b>이 판을 가로지르며 집을 확정합니다.</li><li data-t="k074">지키는 병사가 떠난 집은 선이 몇 번 지나가면 사라집니다.</li><li data-t="k075">넓은 집에는 깃발이 꽂히고, 집이 넓을수록 기가 빨리 찹니다. 빈 땅을 빙 둘러싸 지은 집은 기가 더 빨리 찹니다. 같은 자리에서 맞붙어도 그 땅이 누구 집인지가 중요합니다. 내 집 안에서는 내 병사가 덜 쓰러지고, 쳐들어온 적은 더 쉽게 쓰러집니다.</li></ul></div>
       </section>
 
       <section class="page">
@@ -787,7 +790,8 @@
     <table class="tally" id="rTable"></table>
     <div id="rNote"></div>
     <div id="rReview"></div>
-    <div class="actions"><button data-t="k163" class="btn ghost" id="rQuit">처음 화면</button><button data-t="k164" class="btn ghost" id="rAgain">다시 두기</button><button data-t="k165" class="btn" id="rNext">다음</button></div>
+    <div id="rTurn"></div>
+    <div class="actions"><button data-t="k163" class="btn ghost" id="rQuit">처음 화면</button><button class="btn ghost" id="rAgain">다시 두기</button><button class="btn ghost" id="rNew"></button><button class="btn" id="rReplay"></button><button data-t="k165" class="btn" id="rNext">다음</button></div>
   </div>
 </div>
 
@@ -802,7 +806,18 @@
 </div>
 <script>/* the ident opens the game once per visit: a page reloaded in the same session goes straight to the title */ try { if (sessionStorage.getItem('sudam.ident') === '1') document.getElementById('ident').style.display = 'none'; } catch (_) {}</script>
 
-<script>setTimeout(() => { if (!window.__rtsBooted) document.getElementById('fail').style.display = 'flex'; }, 12000);</script>
+<script>/* when the game cannot start: say why (no 3D graphics, or it did not load) and offer a retry, in the player's language */
+(function () {
+  var M = { ko: ['이 기기나 브라우저에서 3D 그래픽(WebGL)을 쓸 수 없어 게임을 열지 못했습니다. 브라우저 설정에서 하드웨어 가속을 켜거나 Chrome, Safari 같은 다른 브라우저로 열어 주세요.', '화면을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.', '다시 시도'],
+    en: ['The game cannot start because 3D graphics (WebGL) are not available on this device or browser. Turn on hardware acceleration in the browser settings, or open it in another browser such as Chrome or Safari.', 'The game did not load. Check your internet connection and try again.', 'Try again'],
+    ja: ['この端末やブラウザでは3Dグラフィックス(WebGL)が使えないため、ゲームを開けませんでした。ブラウザの設定でハードウェアアクセラレーションをオンにするか、ChromeやSafariなど別のブラウザで開いてください。', '画面を読み込めませんでした。インターネット接続を確認して、もう一度お試しください。', 'もう一度'],
+    zh: ['此设备或浏览器无法使用3D图形(WebGL)，游戏无法打开。请在浏览器设置中开启硬件加速，或改用Chrome、Safari等其他浏览器打开。', '画面未能加载。请检查网络连接后重试。', '重试'] };
+  var L = 'ko'; try { L = localStorage.getItem('sudam.lang') || (navigator.language || 'ko').slice(0, 2); } catch (_) {} if (!M[L]) L = 'en';
+  function show(i) { var f = document.getElementById('fail'); if (!f || window.__rtsBooted) return; f.removeAttribute('data-t'); f.innerHTML = '<div style="max-width:560px;line-height:1.6">' + M[L][i] + '<br><button type="button" style="margin-top:14px;padding:8px 22px;font:inherit;border:1px solid currentColor;background:none;color:inherit;border-radius:6px" onclick="location.reload()">' + M[L][2] + '</button></div>'; f.style.display = 'flex'; }
+  var gl = false; try { var c = document.createElement('canvas'); gl = !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (_) {}
+  if (!gl) { var id = document.getElementById('ident'); if (id) id.style.display = 'none'; show(0); }
+  setTimeout(function () { show(0 + !!gl); }, 12000);
+})();</script>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>

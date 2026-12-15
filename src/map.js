@@ -12,7 +12,7 @@ export const TERRAIN_NAME = ['들', '산', '강', '다리', '돌밭', '숲', '�
 
 export const CFG = {
   // 300 soldiers a side: about the number of stones a full Go game puts on the board
-  cap: 400, maxBatch: 48, cooldown: 1.0, kiMax: 120, kiStart: 40, kiCost: 1, kiRegen: 1.2, kiTerr: 330, kiFlag: 0.25,
+  cap: 400, maxBatch: 48, cooldown: 1.0, kiMax: 120, kiStart: 40, kiCost: 1, kiRegen: 1.2, kiTerr: 330, kiEncl: 30, kiEnclMax: 1, kiFlag: 0.25,
   speed: 30, kingSpeed: 40, sepR: 9.5, contactR: 13, fightR: 40, aggro: 75, koBase: 0.2, encircleMul: 1.9,
   kingR: 70, kingHP: 100, eyeCells: 6, kingNoSeal: 280, kingDpsMax: 12, homeAtt: 0.75, homeDef: 0.8, foeDef: 1.25, cmdR: 260, march: 1, run: 1, lineGap: 14, reliefFar: 220, reliefInfl: 3.5, matchTime: 180, bpm: 100, riverHalf: 24, encMax: 160, unitScale: 0.66, groupMax: 90
 };
