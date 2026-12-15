@@ -23,7 +23,7 @@ const page = async (method, path, form) => { clock += 4000; const r = await fetc
 const claims = (sub, more = {}) => ({ iss: 'https://accounts.google.com', aud: 'web-client', sub, exp: Math.floor(clock / 1000) + 600, ...more });
 const nonce = async () => (await call('POST', '/auth/nonce', {})).nonce;
 const signIn = async (sub, more = {}, extra = {}) => { const n = await nonce(); return call('POST', '/auth/google', { idToken: idToken(claims(sub, { nonce: n, ...more })), nonce: n, platform: 'web', device: 'test', ...extra }); };
-const agree = (tok, more = {}) => call('POST', '/me/consent', { terms: '2026-12-15', privacy: '2026-12-15', age: 'over14', ...more }, tok);
+const agree = (tok, more = {}) => call('POST', '/me/consent', { terms: '2026-12-16', privacy: '2026-12-16', age: 'over14', ...more }, tok);
 const join = async (sub, nick) => { const s = await signIn(sub); assert.equal(s.status, 200, sub); if (s.player.state === 'consent') await agree(s.access); if (nick) assert.equal((await call('POST', '/me/nick', { nick }, s.access)).player.nick, nick); return s; };
 const me = async (tok) => (await call('GET', '/me', null, tok)).player;
 
@@ -51,7 +51,7 @@ const a = await signIn('user-a'); assert.equal(a.status, 200); assert.equal(a.co
 assert.equal((await call('POST', '/ticket', {}, a.access)).error, 'consent'); assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, a.access)).error, 'consent');
 assert.equal((await agree(a.access, { terms: 'old' })).error, 'version'); assert.equal((await agree(a.access, { age: '' })).error, 'age');
 assert.equal((await agree(a.access)).player.state, 'nick');
-assert.deepEqual(db.prepare('SELECT kind, version FROM consents WHERE player = ? ORDER BY id').all(a.player.id).map((c) => c.kind + '=' + c.version), ['terms=2026-12-15', 'privacy=2026-12-15', 'age=over14']);
+assert.deepEqual(db.prepare('SELECT kind, version FROM consents WHERE player = ? ORDER BY id').all(a.player.id).map((c) => c.kind + '=' + c.version), ['terms=2026-12-16', 'privacy=2026-12-16', 'age=over14']);
 assert.equal((await call('GET', '/me')).status, 401); assert.equal((await call('GET', '/me', null, 'wrong')).status, 401);
 assert.equal((await call('POST', '/ticket', {}, a.access)).error, 'nick');
 assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, a.access)).player.state, 'ok');
@@ -111,7 +111,7 @@ assert.equal((await signIn('child-d')).player.state, 'consent');
 const e = await signIn('child-e'); await agree(e.access, { age: 'under14', guardianEmail: 'dad@example.org' }); clock += T.guardian + MIN; app.tick();
 assert.equal((await call('POST', '/auth/refresh', { refresh: e.refresh })).status, 401); assert.equal(db.prepare('SELECT COUNT(*) n FROM guardians').get().n, 0);
 { // with no mail service the server takes no one under 14
-  const f = (await signIn('child-f')).player.id, ask = { terms: '2026-12-15', privacy: '2026-12-15', age: 'under14', guardianEmail: 'x@example.org' };
+  const f = (await signIn('child-f')).player.id, ask = { terms: '2026-12-16', privacy: '2026-12-16', age: 'under14', guardianEmail: 'x@example.org' };
   for (const env of [{ ...ENV, UNDER14: '1' }, ENV]) { // switched on but no mail; and not switched on (the default: 14 and over only)
     const app2 = startApp(env, { test: true, now, db, mail: env.UNDER14 ? { ready: false } : mail, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
     assert.equal((await app2.acc.consent(f, ask)).error, 'guardian_off'); await app2.close();
@@ -153,7 +153,7 @@ assert.throws(() => startApp({ FLY_APP_NAME: 'x', DEV_LOGIN: '1' }), /DEV_LOGIN/
 // ---- too many calls are slowed, and another site may not call
 { let last; for (let i = 0; i < 31; i++) { clock -= 4000; last = await call('POST', '/auth/nonce', {}); } assert.equal(last.status, 429); clock += 2 * MIN; }
 assert.equal((await call('GET', '/config', null, null, 'https://evil.example')).status, 403);
-const cfg = await call('GET', '/config'); assert.equal(cfg.guardian, true); assert.equal(cfg.net.min, 2); assert.equal(cfg.legal.terms, '2026-12-15');
+const cfg = await call('GET', '/config'); assert.equal(cfg.guardian, true); assert.equal(cfg.net.min, 2); assert.equal(cfg.legal.terms, '2026-12-16');
 assert.ok((await page('GET', '/delete')).text.includes('계정 삭제'));
 
 // ---- the relay lets in only ticket holders who may play, once each, not a player against himself, and not an old app
@@ -219,7 +219,32 @@ const ra = await next(wa), rb = await next(wb); assert.equal(ra.peer, 'Stone10')
   const q5 = await wsq('room=QUICK&quick=1&ticket=' + await tk(sc)); const j5 = await next(q5);
   const q6 = await wsq('room=QUICK&quick=1&ticket=' + await tk(sk)); const j6 = await next(q6); assert.notEqual(j5.code, j6.code);
   const mv = await until(q6, 'moved'); assert.equal(mv.code, j5.code); const r6 = await until(q6, 'ready'); assert.equal(r6.peerRating.r, 1600); await until(q5, 'ready');
-  q5.close(); q6.close();
+  q5.close(); q6.close(); await new Promise((r) => setTimeout(r, 50));
+  assert.equal(db.prepare('SELECT disputes FROM players WHERE id = ?').get(sc.player.id).disputes, 1);
+  // the drawing device flags an impossible board: no rating, and it counts against the 판주
+  const pair = async (x, y) => { const u = await wsq('room=QUICK&quick=1&ticket=' + await tk(x)); await next(u); const v = await wsq('room=QUICK&quick=1&ticket=' + await tk(y)); await next(v); const ru = await until(u, 'ready'); await until(v, 'ready'); return ru.role === 'host' ? [u, v, x, y] : [v, u, y, x]; };
+  const sd = await join('user-d2', '넷째기사'), se = await join('user-e2', '다섯째기사');
+  { const [h, gg, hp, gp] = await pair(sd, se);
+    gg.send(JSON.stringify({ s: 'flag', why: 'count' })); h.send(JSON.stringify({ s: 'flag', why: 'host-may-not' }));
+    clock += 30000; h.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); gg.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); await new Promise((r) => setTimeout(r, 80));
+    g = db.prepare('SELECT * FROM games ORDER BY id DESC').get(); assert.equal(g.rated, 0); assert.equal(g.flags, 'count');
+    const P = (id) => db.prepare('SELECT host_flags, flags_raised FROM players WHERE id = ?').get(id);
+    assert.deepEqual({ ...P(hp.player.id) }, { host_flags: 1, flags_raised: 0 }); assert.deepEqual({ ...P(gp.player.id) }, { host_flags: 0, flags_raised: 1 });
+    h.close(); gg.close(); await new Promise((r) => setTimeout(r, 50)); clock += 30000; }
+  // whoever was flagged twice is no longer made the 판주 against a trusted player, five times in a row
+  db.prepare('UPDATE players SET host_flags = 2 WHERE id = ?').run(sd.player.id); const badS = sd;
+  // (a fresh partner each time: the same two are not paired again within twenty seconds)
+  let sf;
+  for (let i = 0; i < 5; i++) {
+    sf = await join('user-f' + i, '기사' + i); db.prepare('UPDATE players SET rating = 1500, rd = 350, rated_at = ? WHERE id IN (?, ?)').run(clock, badS.player.id, sf.player.id);
+    const [h, gg, hp] = await pair(badS, sf); assert.equal(hp.player.id, sf.player.id); if (i < 4) { h.close(); gg.close(); await new Promise((r) => setTimeout(r, 30)); clock += 30000; } else { h.close(); gg.close(); await new Promise((r) => setTimeout(r, 30)); }
+  }
+  sf = await join('user-f9', '기사9'); db.prepare('UPDATE players SET rating = 1500, rd = 350, rated_at = ? WHERE id IN (?, ?)').run(clock, badS.player.id, sf.player.id);
+  // and when its report and a trusted player's disagree, the trusted one's stands
+  const [h7, g7, hp7] = await pair(badS, sf); clock += 30000;
+  h7.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); g7.send(JSON.stringify({ s: 'over', w: 1, how: 'score' })); await new Promise((r) => setTimeout(r, 80));
+  g = db.prepare('SELECT * FROM games ORDER BY id DESC').get(); assert.equal(g.result, 'a'); assert.equal(g.how, 'trusted'); assert.equal(g.rated, 1); assert.equal(g.a, hp7.player.id);
+  h7.close(); g7.close();
 }
 { const { reach } = await import('./relay.mjs'); assert.equal(reach(0, 50), 75); assert.equal(reach(10000, 50), 225); assert.equal(reach(0, 200), 112.5); assert.equal(reach(40000, 50), Infinity); }
 // a seat the server does not know is said to be gone (the server was restarted: the game is void, nobody lost)

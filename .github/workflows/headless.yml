@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node server/selftest.mjs
+      - run: node server/selftest.mjs && node server/fairtest.mjs
       - run: cd server && npm ci && node nettest.mjs && node --no-warnings apptest.mjs
       # the image that goes to Fly.io: build it, start it as in production, and ask it how it is
       - run: |

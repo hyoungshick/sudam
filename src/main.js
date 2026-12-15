@@ -8,6 +8,7 @@ import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
 import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeSnap, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
+import { makeFair } from './fair.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -1957,7 +1958,8 @@ function netClear() {
   NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false; NET.ev = []; NET.lead = []; NET.last = []; NET.sent = new Map(); NET.land = null; NET.full = false; NET.bytes = 0; NET.gotAt = 0;
 }
 function netStart(role, seed) {
-  netClear(); NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
+  if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
+  netClear(); NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
   mapChoice = null; mapForce = null; mapSeed = seed; // the same random board on both devices
   AU.init(); netSounds(); newGame('ai', false, { net: role }); AU.playerTeam = ME;
   toast(t(role === 'host' ? 'net.sideL' : 'net.sideR'));
@@ -2064,6 +2066,12 @@ function netApply(buf) {
     else if (e[0] === 'alarm') { AU.alarm(); if (e[1]) AU.say('king-danger', 9); }
     else if (e[0] === 'au' && NET_SOUNDS.includes(e[1])) AU[e[1]](...e[2]);
   }
+  // what the rules never allow, found in the boards sent: told to the server once each, never shown (see fair.js)
+  if (NET.fair) {
+    const cnt = [0, 0]; for (const sl of G.soldiers) cnt[sl.team]++; let land = null;
+    if (S.land || h.full) { land = [0, 0]; for (let c = 0; c < G.settled.length; c++) { const v = G.settled[c]; if (v === 0 || v === 1) land[v]++; } NET.landN = land; } else land = NET.landN || null;
+    for (const why of NET.fair.see(S, { dt: SNAP_DT, cap: [CFG.cap, CFG.cap], count: cnt, land, komi: G.komi })) netSend({ s: 'flag', why });
+  }
   if (h.over && !G.over) { showScreen(null); endGame(h.over.w, h.over.how); }
 }
 // the game's sounds made while the 판주 runs a step are noted and played on the other device too
@@ -2135,6 +2143,7 @@ function onlineShow(msg) {
     if (waiting) {
       $('nRoom').innerHTML = NET.how === 'quick' ? t('n.waitQuick') : NET.how === 'open' ? t('n.waitOpen') : t('n.room', { code: NET.code || '' });
       $('nCopy').style.display = NET.how === 'friend' && NET.code ? '' : 'none';
+      $('nPractice').style.display = NET.how === 'quick' ? '' : 'none'; $('nPractice').textContent = t('n.practice');
     }
   }
   if (box === 'nLobby' && !HIST && ACC && ACC.player) { HIST = { record: { rated: null, all: null }, games: [] }; loadHist(); }
@@ -2205,7 +2214,7 @@ async function openOnline() {
 // how: 'quick' (sit at any open table, or open one), 'open' (a table anyone may take), 'friend' (a private table with a code), 'join' (a given table)
 async function onlineJoin(code, how = 'join') {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length < 3) { onlineShow(t('n.code')); return; }
-  NET.how = how;
+  NET.how = how; NET.seekAt = performance.now();
   const ticket = await ACC.ticket(); if (!ticket) { onlineShow(ACC.player ? (ACC.player.state === 'ok' ? t('n.err.slow') : undefined) : t('n.err.login')); return; }
   NET.base = ACC.ws(); netJoin(code, null, ticket, how); onlineShow();
 }
@@ -2238,6 +2247,18 @@ $('nQuick').onclick = nDo(() => onlineJoin('QUICK', 'quick'));
 $('nMake').onclick = nDo(() => onlineJoin(newCode(), 'open'));
 $('nFriend').onclick = nDo(() => onlineJoin(newCode(), 'friend'));
 $('nCancel').onclick = () => { netLeave(); onlineShow(); };
+// waiting for a quick game, a practice game against the computer is played meanwhile (counts for nothing); when an
+// opponent is found the online game takes its place at once, and a small note at the top says the search goes on
+$('nPractice').onclick = () => { NET.practice = true; AU.init(); newGame('ai', false, { level: 2 }); seekShow(); };
+$('nSeekX').onclick = () => { netLeave(); NET.practice = false; seekShow(); toast(t('n.seekOff')); };
+function seekShow() {
+  const on = !!NET.practice && (NET.state === 'waiting' || NET.state === 'joining') && !NET.role;
+  if (!on && NET.practice && !NET.role) NET.practice = false; // the search ended (no server, cancelled): the practice goes on alone
+  $('nSeek').classList.toggle('on', on); clearTimeout(seekShow.t); if (!on) return;
+  const s = Math.floor((performance.now() - (NET.seekAt || performance.now())) / 1000);
+  $('nSeekT').textContent = t('n.seek', { t: Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') }); $('nSeekX').textContent = t('n.seekX');
+  seekShow.t = setTimeout(seekShow, 1000);
+}
 $('nAcctBtn').onclick = () => { acctOpen = !acctOpen; onlineShow(); };
 $('nMe').onclick = () => { profOpen = true; onlineShow(); loadHist(); };
 $('nProfBack').onclick = () => { profOpen = false; onlineShow(); };
@@ -2846,7 +2867,6 @@ function refreshTitle() {
   $('mPlaySub').textContent = t(beat ? 'title.playBeat' : 'title.play', { total: visible, beat });
   $('mScenSub').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
   // new players are pointed at 익히기 until they have cleared command and charge; then 혼자서 takes the lead
-  const learned = (SCEN['first-game'] || 0) > 0; $('mScen').classList.toggle('primary', !learned); $('mPlay').classList.toggle('primary', learned);
 }
 
 // title
@@ -3303,6 +3323,10 @@ $('pgNext').onclick = () => { if (page === pageEls.length - 1) showScreen(back.r
 // the mouse on a PC; a mostly vertical drag is left to scrolling
 let swipe = null;
 const swipeEnd = (x, y) => { if (!swipe) return; const dx = x - swipe.x, dy = y - swipe.y; swipe = null; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) setPage(page + (dx < 0 ? 1 : -1)); };
+// a menu button turns ink while the finger is on it (iOS gives :active to nothing unless asked)
+{ const off = () => { for (const b of document.querySelectorAll('.mbtn.pressed')) b.classList.remove('pressed'); };
+  addEventListener('pointerdown', (e) => { const b = e.target.closest && e.target.closest('.mbtn'); if (b && !b.disabled) b.classList.add('pressed'); }, true);
+  for (const k of ['pointerup', 'pointercancel', 'blur']) addEventListener(k, off, true); }
 $('pages').addEventListener('touchstart', (e) => { const t0 = e.changedTouches[0]; swipe = { x: t0.clientX, y: t0.clientY }; }, { passive: true });
 $('pages').addEventListener('touchend', (e) => { const t0 = e.changedTouches[0]; swipeEnd(t0.clientX, t0.clientY); }, { passive: true });
 $('pages').addEventListener('touchcancel', () => { swipe = null; }, { passive: true });
@@ -3322,7 +3346,7 @@ $('pResume').onclick = () => showScreen(null);
 $('pOpt').onclick = () => openOpts();
 $('pRules').onclick = () => openRules(0);
 $('pRestart').onclick = () => restart();
-$('pQuit').onclick = () => { if (NET.role && G && !G.over) { netResign(); return; } AU.hush(); clearGame(); showScreen('title'); };
+$('pQuit').onclick = () => { if (NET.role && G && !G.over) { netResign(); return; } if (NET.practice) { AU.hush(); clearGame(); NET.practice = false; seekShow(); openOnline(); return; } AU.hush(); clearGame(); showScreen('title'); };
 function restart(same) { if (!lastStart) return; if (!lastStart.opts.scenario && same !== 'same') rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario), true); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
 
 // result
@@ -3355,7 +3379,7 @@ $('rAgain').onclick = () => restart(lastStart && !lastStart.opts.scenario ? 'sam
 $('rNew').onclick = () => restart();
 $('rReplay').onclick = () => { if (TURN) playTurn(TURN); };
 $('rNext').onclick = () => { if (nextScen) nextScen.go(); };
-$('rQuit').onclick = () => { AU.hush(); clearGame(); if (NET.role) netLeave(); showScreen('title'); };
+$('rQuit').onclick = () => { AU.hush(); clearGame(); if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; } if (NET.role) netLeave(); showScreen('title'); };
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(e) {
   if (!world) return null;

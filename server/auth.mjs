@@ -89,7 +89,8 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
     lateG: P('SELECT player FROM guardians WHERE consented_at IS NULL AND expires_at < ?'), leaving: P('SELECT id FROM players WHERE delete_at IS NOT NULL AND delete_at < ? AND deleted_at IS NULL'),
     forget: P("UPDATE players SET nick = NULL, status = 'gone', delete_at = NULL, deleted_at = ? WHERE id = ?"), unsusp: P('UPDATE players SET suspended_until = NULL, suspend_why = NULL WHERE suspended_until IS NOT NULL AND suspended_until < ?'),
     newGame: P('INSERT INTO games (kind, a, b, started_at) VALUES (?, ?, ?, ?)'), game: P('SELECT * FROM games WHERE id = ?'),
-    endGame: P('UPDATE games SET ended_at = ?, result = ?, how = ?, rated = ?, a_before = ?, a_after = ?, b_before = ?, b_after = ? WHERE id = ? AND ended_at IS NULL'),
+    endGame: P('UPDATE games SET ended_at = ?, result = ?, how = ?, rated = ?, a_before = ?, a_after = ?, b_before = ?, b_after = ?, flags = ? WHERE id = ? AND ended_at IS NULL'),
+    bump: (col) => P('UPDATE players SET ' + col + ' = ' + col + ' + 1 WHERE id = ?'),
     setRating: P('UPDATE players SET rating = ?, rd = ?, vol = ?, rated_games = rated_games + 1, rated_at = ? WHERE id = ?'),
     pairToday: P('SELECT COUNT(*) n FROM games WHERE rated = 1 AND ended_at > ? AND ((a = ? AND b = ?) OR (a = ? AND b = ?))'),
     record: P(`SELECT SUM((a = ? AND result = 'a') OR (b = ? AND result = 'b')) w, SUM((a = ? AND result = 'b') OR (b = ? AND result = 'a')) l, SUM(result = 'draw') d
@@ -243,21 +244,33 @@ Your consent was recorded. You can take it back at any time at the link above; t
     // ---- games and ratings
     rating(id) { const p = q.byId.get(id); return p ? aged({ r: p.rating, rd: p.rd, vol: p.vol, at: p.rated_at }, now()) : null; },
     gameStart(kind, a, b) { return Number(q.newGame.run(kind, a || null, b || null, now()).lastInsertRowid); },
-    // result: 'a' | 'b' | 'draw' | 'void' | 'disputed'. A quick game counts for the rating unless it was void or disputed,
-    // ended within ten seconds, or the same two have already played five rated games today
-    gameEnd(id, result, how) {
+    // a player whose games often end in impossible boards or disagreeing reports is not trusted: such a player is never
+    // made the 판주 against a trusted one, and wins the argument in no dispute
+    suspect(id) { const p = q.byId.get(id); return !!p && (p.host_flags >= 2 || p.disputes >= 3 || p.flags_raised >= 3); },
+    // result: 'a' | 'b' | 'draw' | 'void' | 'disputed'; extra: { reports: { a, b } (what each device said), flags: [...] (what
+    // the drawing device b found impossible) }. A quick game counts for the rating unless it was void or disputed, was
+    // flagged, ended within ten seconds, or the same two have already played five rated games today
+    gameEnd(id, result, how, extra = {}) {
       const g = q.game.get(id); if (!g || g.ended_at) return null;
-      const t = now(), pa = g.a && q.byId.get(g.a), pb = g.b && q.byId.get(g.b);
-      let rated = g.kind === 'quick' && pa && pb && ['a', 'b', 'draw'].includes(result) && t - g.started_at >= 10000;
+      const t = now(), pa = g.a && q.byId.get(g.a), pb = g.b && q.byId.get(g.b), flags = (extra.flags || []).slice(0, 8), rp = extra.reports || {};
+      const susA = !!pa && (pa.host_flags >= 2 || pa.disputes >= 3 || pa.flags_raised >= 3), susB = !!pb && (pb.host_flags >= 2 || pb.disputes >= 3 || pb.flags_raised >= 3);
+      // two reports that disagree: if just one of the two is untrusted, the other one's report stands
+      if (result === 'disputed' && susA !== susB && (susA ? rp.b : rp.a)) { result = susA ? rp.b : rp.a; how = 'trusted'; }
+      if (result === 'disputed') { if (pa) q.bump('disputes').run(g.a); if (pb) q.bump('disputes').run(g.b); }
+      // a flag counts against the 판주 unless the one who raised it raises them all the time
+      const flagged = flags.length > 0 && !(pb && pb.flags_raised >= 3);
+      if (flags.length && pb) q.bump('flags_raised').run(g.b);
+      if (flagged && pa) { q.bump('host_flags').run(g.a); log(g.a, 'flagged', flags.join(',')); }
+      let rated = g.kind === 'quick' && pa && pb && ['a', 'b', 'draw'].includes(result) && !flagged && t - g.started_at >= 10000;
       if (rated && q.pairToday.get(t - DAY, g.a, g.b, g.b, g.a).n >= 5) rated = false;
-      if (!rated) { q.endGame.run(t, result, how || null, 0, null, null, null, null, id); return { rated: false }; }
+      if (!rated) { q.endGame.run(t, result, how || null, 0, null, null, null, null, flags.join(',') || null, id); return { rated: false, result, flagged }; }
       return tx(db, () => {
         const ra = aged({ r: pa.rating, rd: pa.rd, vol: pa.vol, at: pa.rated_at }, t), rb = aged({ r: pb.rating, rd: pb.rd, vol: pb.vol, at: pb.rated_at }, t);
         const sa = result === 'a' ? 1 : result === 'b' ? 0 : 0.5;
         const na = rate(ra, [{ opp: rb, score: sa }]), nb = rate(rb, [{ opp: ra, score: 1 - sa }]);
         q.setRating.run(na.r, na.rd, na.vol, t, g.a); q.setRating.run(nb.r, nb.rd, nb.vol, t, g.b);
-        q.endGame.run(t, result, how || null, 1, ra.r, na.r, rb.r, nb.r, id);
-        return { rated: true, a: { before: Math.round(ra.r), after: Math.round(na.r), rd: Math.round(na.rd) }, b: { before: Math.round(rb.r), after: Math.round(nb.r), rd: Math.round(nb.rd) } };
+        q.endGame.run(t, result, how || null, 1, ra.r, na.r, rb.r, nb.r, flags.join(',') || null, id);
+        return { rated: true, result, a: { before: Math.round(ra.r), after: Math.round(na.r), rd: Math.round(na.rd) }, b: { before: Math.round(rb.r), after: Math.round(nb.r), rd: Math.round(nb.rd) } };
       });
     },
     games(id, n = 20) {

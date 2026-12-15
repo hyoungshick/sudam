@@ -23,7 +23,8 @@ export const reach = (ms, rd) => (ms >= 40000 ? Infinity : (75 + 15 * ms / 1000)
 //   minV          the oldest link version let in
 //   ticket(t)     the player's id for a ticket from the lobby, or 0 (with it, only signed-in players get in)
 //   nameOf(id), ratingOf(id) -> { r, rd }
-//   onStart(kind, a, b) -> game id;  onEnd(id, result, how) -> { rated, a: {before, after, rd}, b: {...} }
+//   onStart(kind, a, b) -> game id;  onEnd(id, result, how, { reports, flags }) -> { rated, a: {before, after, rd}, b: {...} }
+//   suspect(id)   true for a player not to be made the 판주 against a trusted one
 //   ipOf(req)     the caller's address
 export function startRelay(opts = PORT) {
   const o = typeof opts === 'number' ? { port: opts } : opts;
@@ -35,8 +36,10 @@ export function startRelay(opts = PORT) {
   let draining = false;
 
   const begin = (room) => {
-    // the 판주 is drawn by lot, unless just one of the two says it is a weak device: then the other runs the game
-    const [a, b] = room.seats, host = a.weak !== b.weak ? (a.weak ? 1 : 0) : randomInt(2), seed = randomInt(1, 60000);
+    // the 판주 is drawn by lot, unless just one of the two is not trusted (see accounts.suspect), or failing that just
+    // one says it is a weak device: then the other runs the game
+    const [a, b] = room.seats, sa = !!(a.player && o.suspect && o.suspect(a.player)), sb = !!(b.player && o.suspect && o.suspect(b.player));
+    const host = sa !== sb ? (sa ? 1 : 0) : a.weak !== b.weak ? (a.weak ? 1 : 0) : randomInt(2), seed = randomInt(1, 60000);
     room.started = true; room.hostAt = Date.now(); room.startAt = Date.now();
     room.seats.forEach((s, i) => { s.role = i === host ? 'host' : 'guest'; });
     const H = room.seats[host], G = room.seats[1 - host];
@@ -61,7 +64,8 @@ export function startRelay(opts = PORT) {
     }
     room.result = result;
     if (!room.gameId || !o.onEnd) return;
-    const r = o.onEnd(room.gameId, result, how);
+    const side = (w) => (w === 0 ? 'a' : w === 1 ? 'b' : w === -1 ? 'draw' : undefined), rh = room.reports.host, rg = room.reports.guest;
+    const r = o.onEnd(room.gameId, result, how, { reports: { a: rh && side(rh.w), b: rg && side(rg.w) }, flags: [...room.flags] });
     if (r && r.rated) for (const s of room.seats) { const me = s.role === 'host' ? r.a : r.b; tell(s.ws, { s: 'rating', ...me }); s.rating = me; }
   };
   const finish = (room, loserSeat, why) => {
@@ -114,9 +118,9 @@ export function startRelay(opts = PORT) {
         // the closest waiting player within reach, or a new place in the queue
         const now = Date.now(), me = { seats: [seat], at: now }; let best = null, bd = Infinity;
         for (const r of waitingQuick()) { const d = fit(r, me, now); if (d < bd) { bd = d; best = r; } }
-        room = best || { code: newCode(), kind, seats: [], at: now, started: false, over: false, hostAt: 0, reports: {} };
+        room = best || { code: newCode(), kind, seats: [], at: now, started: false, over: false, hostAt: 0, reports: {}, flags: new Set() };
       } else {
-        room = rooms.get(code) || { code, kind, seats: [], at: Date.now(), started: false, over: false, hostAt: 0, reports: {}, nick: o.nameOf && player ? o.nameOf(player) : null, r: seat.r, rd: seat.rd };
+        room = rooms.get(code) || { code, kind, seats: [], at: Date.now(), started: false, over: false, hostAt: 0, reports: {}, flags: new Set(), nick: o.nameOf && player ? o.nameOf(player) : null, r: seat.r, rd: seat.rd };
         if (room.kind === 'quick') { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; } // a quick table is not joined by its code
         if (room.seats.length >= 2 || room.started) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
         if (room.seats.length && room.seats[0].v !== v) { tell(ws, { s: 'error', why: 'version', need: Math.max(v, room.seats[0].v) }); if (room.seats[0].v < v) tell(room.seats[0].ws, { s: 'old', need: v }); ws.close(); return; }
@@ -134,6 +138,8 @@ export function startRelay(opts = PORT) {
       else if (data.length < 96) {
         let m = null; try { m = JSON.parse(data.toString()); } catch (_) { return; }
         // a device reports how its game ended: { s: 'over', w: 0 | 1 | -1, how }
+        // the drawing device found something the rules do not allow in the boards it was sent: { s: 'flag', why }
+        if (m && m.s === 'flag') { if (room.started && seat.role === 'guest' && room.flags.size < 8) room.flags.add(String(m.why || '').slice(0, 12)); return; }
         if (m && m.s === 'over') {
           if (room.started && seat.role && !room.reports[seat.role]) room.reports[seat.role] = { w: m.w, how: String(m.how || '').slice(0, 12) };
           if (!room.over) { room.over = true; room.overAt = Date.now(); }

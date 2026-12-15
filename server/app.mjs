@@ -22,7 +22,7 @@ import { startRelay } from './relay.mjs';
 import { PAGE_HEADERS, guardianPage, withdrawPage, notePage, deletePage } from './pages.mjs';
 
 const list = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);
-const REPO = 'https://github.com/hyoungshick/sudam/blob/main/docs/legal/';
+const SITE = 'https://hyoungshick.github.io/sudam/';
 
 export function startApp(env = process.env, deps = {}) {
   const prod = !!env.FLY_APP_NAME || env.NODE_ENV === 'production', dev = env.DEV_LOGIN === '1';
@@ -35,7 +35,7 @@ export function startApp(env = process.env, deps = {}) {
   if (prod && !googleIds.length) throw new Error('GOOGLE_CLIENT_IDS is not set');
   const origins = list(env.ORIGINS || 'https://hyoungshick.github.io,https://localhost,capacitor://localhost' + (prod ? '' : ',http://localhost'));
   const now = deps.now || (() => Date.now());
-  const legal = { terms: env.TERMS_VERSION || '2026-12-15', privacy: env.PRIVACY_VERSION || '2026-12-15', termsUrl: env.TERMS_URL || REPO + 'TERMS.ko.md', privacyUrl: env.PRIVACY_URL || REPO + 'PRIVACY.ko.md' };
+  const legal = { terms: env.TERMS_VERSION || '2026-12-16', privacy: env.PRIVACY_VERSION || '2026-12-16', termsUrl: env.TERMS_URL || SITE + 'terms.html', privacyUrl: env.PRIVACY_URL || SITE + 'privacy.html' };
   const mail = deps.mail || makeMailer(env, { dev: dev || !!deps.test });
   const db = deps.db || openDb(env.SUDAM_DB);
   const under14 = env.UNDER14 === '1' && mail.ready;
@@ -126,7 +126,7 @@ export function startApp(env = process.env, deps = {}) {
     } catch (e) { console.error(e); return send(500, { error: 'server' }); }
   });
   const ipOf = (req) => (env.FLY_APP_NAME || env.TRUST_PROXY === 'fly') && req.headers['fly-client-ip'] || req.socket.remoteAddress || '';
-  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, ratingOf: (id) => acc.rating(id), onStart: (kind, a, b) => acc.gameStart(kind, a, b), onEnd: (id, result, how) => acc.gameEnd(id, result, how), nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
+  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, ratingOf: (id) => acc.rating(id), onStart: (kind, a, b) => acc.gameStart(kind, a, b), onEnd: (id, result, how, extra) => acc.gameEnd(id, result, how, extra), suspect: (id) => acc.suspect(id), nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
   // housekeeping once a minute; a copy of the database once a day
   let lastBackup = '';
   const backup = () => {
