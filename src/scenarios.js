@@ -35,6 +35,9 @@ export const SCENARIOS = [
   // asks for one: the king pressed, the rival ahead, ki left unused, a hand resting.
   {
     id: 'first-game', day: '첫째 날', title: '첫 대국', tag: '대국', coach: true, opp: 'dongi', map: 'lesson', time: 180, dead: true, seed: 1900, ki: [90, 40],
+    // 동이 earns ki a fifth slower in this first game: since walled-in ground counts in full (2026-12-15) his walls on his back
+    // ground took about 200 more land, and a first game should stay winnable for a newcomer
+    kiMul: [1, 0.8],
     goal: '3분 뒤 집과 포로로 앞서기',
     tip: '처음 1분은 강과 가장자리에 기대어 집을 넓히고, 상대가 왕에게 다가오면 왕 곁에 진한 낙관을 찍으세요.',
     // the opening is gentle: each new gesture stops the board until the player touches it, the spot to use is marked, and
@@ -43,7 +46,9 @@ export const SCENARIOS = [
     tick(A) {
       const S = A.state, G = A.G, st = A.stats, sd = G.sides[0], K = sd.king, t = A.t;
       const begin = (name, key, known) => {
-        if (known) { S.done[name] = 1; if (!S.once.known) { S.once.known = 1; A.say('tut.known'); } return; }
+        // made before it was asked for: counted as learnt, and the board goes back to full speed with the next step a moment
+        // away (the slow board of the opening used to stay on, so a quick player waited the longest)
+        if (known) { S.done[name] = 1; A.slow(false); S.cool = Math.min(S.cool, t + 2); if (!S.once.known) { S.once.known = 1; A.say('tut.known'); } return; }
         S.cur = name; S.real = performance.now(); A.say(key, { sticky: true, again: true }); A.slow(true); A.pause(); aim();
       };
       // the best open ground for a seal near our king, on the river side, away from the spots already used
