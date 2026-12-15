@@ -1866,7 +1866,7 @@ function endScenario(result, how) {
     // the last step of 익히기: a graduation, then straight on to the rivals
     for (let i = 0; i < 60; i++) setTimeout(() => { if (!G) return; splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 3, 5, 1.4); }, i * 25);
     fillResult({ big: '勝', small: t('learn.done'), reason: '', stars: null, note: t('learn.doneNote'), table: true,
-      next: SEEN.grad || Q.has('noscene') ? { label: t('learn.toSolo'), go: () => { clearGame(); renderRoster(); go('roster'); } } : { label: t('learn.next'), go: () => { clearGame(); showGraduation(() => { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); go('roster'); }); } } });
+      next: SEEN.grad || Q.has('noscene') ? { label: t('learn.toSolo'), go: () => { clearGame(); toSolo(); } } : { label: t('learn.next'), go: () => { clearGame(); showGraduation(toSolo); } } });
     setTimeout(() => showScreen('over'), 1800);
     return;
   }
@@ -2664,7 +2664,7 @@ function renderScen() {
   const done = SCENARIOS.every((sc) => (SCEN[sc.id] || 0) > 0 || SKIP[sc.id]), g = document.createElement('button');
   g.className = 'card leave' + (done ? '' : ' locked') + (done && !SEEN.grad ? ' next' : '');
   g.innerHTML = `<span class="tg">${t('grad.tag')}</span><span class="no">${t('grad.no')}</span><span class="nm">${t('grad.day')}</span><span class="gl">${t(done ? 'grad.card' : 'grad.locked')}</span><span class="st">${t('grad.count', { n: total })}</span>`;
-  if (!done) g.disabled = true; else g.onclick = () => showGraduation(() => { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); go('roster'); });
+  if (!done) g.disabled = true; else g.onclick = () => showGraduation(toSolo);
   box.appendChild(g);
   $('scenStars').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
 }
@@ -2715,6 +2715,9 @@ function dayScene(sc) {
   return { day: sn(sc, 'day'), cast: [o ? o.id : 'hunjang'], lines, go: t('scene.go') };
 }
 // the end of 익히기: 박 훈장 lets the player go, and the peak behind the school is still in its mist
+// out of the school and on to 혼자서. The rivals' list goes back to the title: going back to the screen it was opened from
+// showed the graduation scene again, stuck (its button had already been used), or the results of a game already cleared
+function toSolo() { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); back.roster = 'title'; showScreen('roster'); }
 function showGraduation(then) {
   showScene({ day: t('grad.day'), cast: ['hunjang'], go: t('learn.toSolo'),
     lines: [{ text: t('grad.1') }, { who: 'hunjang', text: tutorText('grad.1'), voice: ['tutor', `grad-1-${getLang()}.mp3`] }, { text: t('grad.2') }] }, then);
@@ -3139,4 +3142,4 @@ async function boot() {
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { grad: () => showGraduation(() => { renderRoster(); go('roster'); }), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
