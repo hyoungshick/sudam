@@ -17,7 +17,8 @@ export const OPPONENTS = [
     about: '힘이 장사인 나무꾼. 손이 생각보다 먼저 나가 왕을 향해 곧장 달려옵니다. 집 단속은 허술합니다.',
     hello: '도끼질이나 수담이나 세게 내리치면 그만이오.', win: '허허, 왕부터 잡으면 되는 것을.', lose: '집 짓는 것도 배워야겠소.',
     capture: '한 번에 쓸어 담았소!', kinghit: '왕 목덜미가 보이는구려!', danger: '이크, 우리 왕이!' },
-  { id: 'hunjang', name: '박 훈장', role: '서당 훈장', level: 3, think: [1.1, 1.9], style: 'builder',
+  // 박 훈장 reads his walls: six candidates, each against two of the rival's best replies
+  { id: 'hunjang', name: '박 훈장', role: '서당 훈장', level: 3, think: [1.1, 1.9], reads: 6, reply: 2, style: 'builder',
     sty: { guard: 28, reserve: 22, charge: 0.25, chargeMin: 70 },
     about: '서당에서 수담을 가르치는 훈장님. 강과 가장자리에 기대 단단한 집을 짓고 서두르지 않습니다.',
     hello: '집은 가장자리부터, 싸움은 두 눈을 만든 뒤에.', win: '기본이 단단해야 하느니라.', lose: '허, 제자에게 배우는구나.',
@@ -28,10 +29,11 @@ export const OPPONENTS = [
     hello: '수담이라, 손으로 나누는 이야기지.', win: '오늘은 내 이야기가 길었네.', lose: '좋은 이야기를 들었네.',
     capture: '한 무리를 거두었네.', kinghit: '왕을 지키는 손이 늦었군.', danger: '제법이로군.' },
   // the hidden last rival, shown only once the four above are beaten. He reads the most (three times the candidates,
-  // sixteen lines read ahead) and, unlike the cautious 국수, presses the king from the start like 돌쇠, but with reading:
-  // the quickest hand, deep seals on the far bank, charges from several sides, and little ki parked on guard duty.
-  { id: 'gisin', name: '기신', role: '수담의 신', level: 5, label: 6, think: [0.28, 0.55], deep: 3.0, reads: 16, hidden: true, map: 'cloud-peaks', realm: 'mist', style: 'balanced',
-    sty: { guard: 14, line: 1.2, charge: 0.8, chargeMin: 32, dtapMin: 70, cmd: 0.9, invade: 0.45, deep: 0.65, reserve: 12, relentless: true },
+  // sixteen lines read ahead, each against six of the rival's best replies) and, unlike the cautious 국수, presses the king
+  // from the start like 돌쇠, but with reading: the quickest hand, early and frequent deep squads on the far bank, charges from
+  // several sides, and little ki parked on guard duty (the all-out attack of the strategy tests, 2026-12-15).
+  { id: 'gisin', name: '기신', role: '수담의 신', level: 5, label: 6, think: [0.28, 0.55], deep: 3.0, reads: 16, reply: 6, hidden: true, map: 'cloud-peaks', realm: 'mist', style: 'balanced',
+    sty: { guard: 14, line: 0.6, charge: 1.0, chargeMin: 20, dtapMin: 40, cmd: 0.9, invade: 0.45, deep: 0.85, reserve: 12, relentless: true },
     lvx: { react: 1, keep: 16, charge: 1.1, deep: 1, invade: 0.9, guard: 1 },
     about: '수담의 신. 누구보다 많은 수를 읽고, 처음부터 왕의 숨통을 조여 옵니다.',
     hello: '네가 둘 수는 이미 다 읽었다.', win: '판은 넓으나 길은 하나뿐이다.', lose: '이토록 즐거운 수담은 오랜만이구나.',
