@@ -1,7 +1,7 @@
 // 둘이서 (online play): the link to the relay and the packing of a board for the wire. One of the two devices (the 판주)
 // runs the game; it sends the board 15 times a second and the other device draws it and sends its hand back.
 // docs/ONLINE_DESIGN.md has the whole plan.
-export const NET_VERSION = 1;
+export const NET_VERSION = 2;
 
 export function openLink(url, on) {
   const ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
@@ -10,25 +10,37 @@ export function openLink(url, on) {
   return { send: (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }, sendBin: (b) => { if (ws.readyState === 1) ws.send(b); }, close: () => ws.close(), get open() { return ws.readyState === 1; } };
 }
 
-// A board on the wire: [u32 length of head][head, JSON in UTF-8][u16 soldiers][8 bytes each][u8 has land][land, one byte a cell]
-// A soldier: number u16, x u16 (1/32 of a unit), y u16 (1/64), facing u8, flags u8 (team, fighting, in atari, flashing, on a line, and two bits of what it is doing)
+// A board on the wire: [u32 length of head][head, JSON in UTF-8][u16 soldiers][8 bytes each][u16 gone][u16 each][u8 has land][land]
+// Only soldiers that moved or changed since the last board are sent, and the numbers of those that are gone; the land is
+// sent run-length packed, and only when it changed. (The link keeps messages whole and in order, so nothing is lost
+// between boards; after a break in the link the 판주 sends everything again, marked full.)
+// A soldier: number u16, x u16 (1/32 of a unit), y u16 (1/64), facing u8, flags u8 (team, fighting, in atari, flashing,
+// on a line, and two bits of what it is doing)
 const enc = new TextEncoder(), dec = new TextDecoder();
-export function encodeSnap(head, soldiers, land) {
-  const hb = enc.encode(JSON.stringify(head)), n = Math.min(soldiers.length, 65535);
-  const buf = new ArrayBuffer(4 + hb.length + 2 + n * 8 + 1 + (land ? land.length : 0)), v = new DataView(buf), u8 = new Uint8Array(buf);
+export const qx = (s) => Math.max(0, Math.min(65535, Math.round(s.x * 32)));
+export const qy = (s) => Math.max(0, Math.min(65535, Math.round(s.y * 64)));
+export const qFlags = (s) => (s.team & 1) | (s.engaged > 0 ? 2 : 0) | (s.atari > 0 ? 4 : 0) | (s.flash > 0 ? 8 : 0) | (s.line ? 16 : 0) | ((s.mode === 'hold' ? 0 : s.mode === 'cmd' ? 1 : s.mode === 'wall' || s.mode === 'guard' ? 2 : 3) << 5);
+export function packLand(land) { // (value, run) pairs, a run up to 255
+  const out = []; let i = 0; const n = land.length;
+  while (i < n) { const v = land[i]; let r = 1; while (i + r < n && r < 255 && land[i + r] === v) r++; out.push(v & 255, r); i += r; }
+  return Uint8Array.from(out);
+}
+export function encodeSnap(head, soldiers, gone, land) {
+  const hb = enc.encode(JSON.stringify(head)), n = Math.min(soldiers.length, 65535), g = Math.min(gone.length, 65535);
+  const buf = new ArrayBuffer(4 + hb.length + 2 + n * 8 + 2 + g * 2 + 1 + (land ? land.length : 0)), v = new DataView(buf), u8 = new Uint8Array(buf);
   let o = 0; v.setUint32(o, hb.length); o += 4; u8.set(hb, o); o += hb.length; v.setUint16(o, n); o += 2;
   for (let i = 0; i < n; i++) {
     const s = soldiers[i];
-    v.setUint16(o, s.id & 0xffff); v.setUint16(o + 2, Math.max(0, Math.min(65535, Math.round(s.x * 32)))); v.setUint16(o + 4, Math.max(0, Math.min(65535, Math.round(s.y * 64))));
-    v.setUint8(o + 6, Math.round((((s.yaw % 6.2832) + 6.2832) % 6.2832) / 6.2832 * 255));
-    v.setUint8(o + 7, (s.team & 1) | (s.engaged > 0 ? 2 : 0) | (s.atari > 0 ? 4 : 0) | (s.flash > 0 ? 8 : 0) | (s.line ? 16 : 0) | ((s.mode === 'hold' ? 0 : s.mode === 'cmd' ? 1 : s.mode === 'wall' || s.mode === 'guard' ? 2 : 3) << 5));
+    v.setUint16(o, s.id & 0xffff); v.setUint16(o + 2, qx(s)); v.setUint16(o + 4, qy(s));
+    v.setUint8(o + 6, Math.round((((s.yaw % 6.2832) + 6.2832) % 6.2832) / 6.2832 * 255)); v.setUint8(o + 7, qFlags(s));
     o += 8;
   }
+  v.setUint16(o, g); o += 2; for (let i = 0; i < g; i++) { v.setUint16(o, gone[i] & 0xffff); o += 2; }
   v.setUint8(o, land ? 1 : 0); o += 1;
-  if (land) u8.set(new Uint8Array(land.buffer, land.byteOffset, land.length), o);
+  if (land) u8.set(land, o);
   return buf;
 }
-export function decodeSnap(buf) {
+export function decodeSnap(buf, landSize) {
   const v = new DataView(buf), u8 = new Uint8Array(buf);
   let o = 0; const hl = v.getUint32(o); o += 4; const head = JSON.parse(dec.decode(u8.subarray(o, o + hl))); o += hl;
   const n = v.getUint16(o); o += 2; const sol = new Array(n);
@@ -37,6 +49,8 @@ export function decodeSnap(buf) {
     sol[i] = { id: v.getUint16(o), x: v.getUint16(o + 2) / 32, y: v.getUint16(o + 4) / 64, yaw: v.getUint8(o + 6) / 255 * 6.2832, team: f & 1, eng: !!(f & 2), atari: !!(f & 4), flash: !!(f & 8), line: !!(f & 16), mode: ['hold', 'cmd', 'wall', 'free'][(f >> 5) & 3] };
     o += 8;
   }
-  const has = v.getUint8(o); o += 1;
-  return { head, sol, land: has ? new Int8Array(buf.slice(o)) : null };
+  const g = v.getUint16(o); o += 2; const gone = new Array(g); for (let i = 0; i < g; i++) { gone[i] = v.getUint16(o); o += 2; }
+  const has = v.getUint8(o); o += 1; let land = null;
+  if (has) { land = new Int8Array(landSize); let c = 0; for (; o + 1 < u8.length && c < landSize; o += 2) { const val = u8[o] > 127 ? u8[o] - 256 : u8[o]; for (let r = u8[o + 1]; r > 0 && c < landSize; r--) land[c++] = val; } }
+  return { head, sol, gone, land };
 }

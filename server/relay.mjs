@@ -1,35 +1,70 @@
 // The relay for 둘이서: two devices join a room by its code, the server names one of them the 판주 (the one that runs the
 // game) at random and hands every message from one to the other. It never looks inside a game.
-//   node server/relay.mjs            (PORT, default 8787)
+// A device that drops keeps its seat for a while and may come back with its seat key; a 판주 that stays connected but
+// sends no board for too long (its app left in the background) loses the game.
+//   node server/relay.mjs            (PORT, default 8787; DELAY_MS delays every message, for testing lag)
 import { WebSocketServer } from 'ws';
-import { randomInt } from 'node:crypto';
+import { randomInt, randomBytes } from 'node:crypto';
 
 const PORT = +process.env.PORT || 8787, MAX_MSG = 256 * 1024, ROOM_IDLE_MS = 10 * 60 * 1000;
-const rooms = new Map(); // code -> { peers: [ws, ws], at }
-const tell = (ws, o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); };
+const AWAY_MS = +process.env.AWAY_MS || 30000, STALL_MS = +process.env.STALL_MS || 20000, DELAY_MS = +process.env.DELAY_MS || 0;
+const rooms = new Map(); // code -> { seats: [{ key, ws, role, goneAt }], at, started, over, hostAt }
+const tell = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
+const later = (f) => { if (DELAY_MS) setTimeout(f, DELAY_MS); else f(); };
+
+function finish(code, room, loserSeat, why) {
+  if (room.over) return; room.over = true;
+  for (const s of room.seats) tell(s.ws, s === loserSeat ? { s: 'lost', why } : { s: 'left', why });
+}
 
 export function startRelay(port = PORT) {
   const wss = new WebSocketServer({ port, maxPayload: MAX_MSG });
   wss.on('connection', (ws, req) => {
-    const code = (new URL(req.url, 'http://x').searchParams.get('room') || '').slice(0, 16).toUpperCase();
+    const q = new URL(req.url, 'http://x').searchParams, code = (q.get('room') || '').slice(0, 16).toUpperCase(), key = q.get('seat') || '';
     if (!/^[A-Z0-9]{3,16}$/.test(code)) { tell(ws, { s: 'error', why: 'room' }); ws.close(); return; }
-    let room = rooms.get(code); if (!room) { room = { peers: [], at: Date.now() }; rooms.set(code, room); }
-    if (room.peers.length >= 2) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
-    room.peers.push(ws); ws.room = room; ws.code = code;
-    tell(ws, { s: 'joined', n: room.peers.length });
-    if (room.peers.length === 2) {
-      const host = randomInt(2), seed = randomInt(1, 60000);
-      room.peers.forEach((p, i) => tell(p, { s: 'ready', role: i === host ? 'host' : 'guest', seed }));
+    let room = rooms.get(code), seat = null;
+    if (key) {
+      // coming back to a seat
+      seat = room && !room.over ? room.seats.find((s) => s.key === key) : null;
+      if (!seat) { tell(ws, { s: 'error', why: 'gone' }); ws.close(); return; }
+      if (seat.ws && seat.ws !== ws) try { seat.ws.close(); } catch (_) { /* the old link */ }
+      seat.ws = ws; seat.goneAt = 0; if (seat.role === 'host') room.hostAt = Date.now();
+      tell(ws, { s: 'rejoined', role: seat.role }); for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'back' });
+    } else {
+      if (!room) { room = { seats: [], at: Date.now(), started: false, over: false, hostAt: 0 }; rooms.set(code, room); }
+      if (room.seats.length >= 2 || room.started) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
+      seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0 }; room.seats.push(seat);
+      tell(ws, { s: 'joined', n: room.seats.length, seat: seat.key });
+      if (room.seats.length === 2) {
+        const host = randomInt(2), seed = randomInt(1, 60000); room.started = true; room.hostAt = Date.now();
+        room.seats.forEach((s, i) => { s.role = i === host ? 'host' : 'guest'; tell(s.ws, { s: 'ready', role: s.role, seed }); });
+      }
     }
-    ws.on('message', (data, isBinary) => { room.at = Date.now(); const peer = room.peers.find((p) => p !== ws); if (peer && peer.readyState === 1) peer.send(data, { binary: isBinary }); });
+    ws.on('message', (data, isBinary) => {
+      if (seat.ws !== ws) return; room.at = Date.now();
+      if (isBinary) { if (seat.role === 'host') room.hostAt = Date.now(); }
+      else if (data.length < 64) { let m = null; try { m = JSON.parse(data.toString()); } catch (_) { return; } if (m && m.s === 'over') { room.over = true; return; } }
+      const peer = room.seats.find((s) => s !== seat);
+      if (peer && peer.ws && peer.ws.readyState === 1) later(() => { if (peer.ws && peer.ws.readyState === 1) peer.ws.send(data, { binary: isBinary }); });
+    });
     ws.on('close', () => {
-      room.peers = room.peers.filter((p) => p !== ws);
-      for (const p of room.peers) tell(p, { s: 'left' });
-      if (!room.peers.length) rooms.delete(code);
+      if (seat.ws !== ws) return; seat.ws = null; seat.goneAt = Date.now();
+      if (!room.started || room.over) { room.seats = room.seats.filter((s) => s !== seat); if (room.over) for (const s of room.seats) tell(s.ws, { s: 'gone' }); if (!room.seats.some((s) => s.ws)) rooms.delete(code); return; }
+      for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'away', ms: AWAY_MS });
     });
     ws.on('error', () => {});
   });
-  const sweep = setInterval(() => { const now = Date.now(); for (const [code, r] of rooms) if (now - r.at > ROOM_IDLE_MS) { for (const p of r.peers) p.close(); rooms.delete(code); } }, 60000);
+  const sweep = setInterval(() => {
+    const now = Date.now();
+    for (const [code, r] of rooms) {
+      if (r.started && !r.over) {
+        const gone = r.seats.find((s) => !s.ws && now - s.goneAt > AWAY_MS);
+        if (gone) finish(code, r, gone, 'away'); // did not come back in time
+        else { const h = r.seats.find((s) => s.role === 'host'); if (h && h.ws && r.seats.every((s) => s.ws) && now - r.hostAt > STALL_MS) finish(code, r, h, 'stall'); }
+      }
+      if (now - r.at > ROOM_IDLE_MS || !r.seats.some((s) => s.ws) && (r.over || !r.started || now - r.at > AWAY_MS * 2)) { for (const s of r.seats) if (s.ws) s.ws.close(); rooms.delete(code); }
+    }
+  }, 1000);
   sweep.unref();
   return wss;
 }

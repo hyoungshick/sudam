@@ -6,7 +6,7 @@ import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
 import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
-import { openLink, encodeSnap, decodeSnap, NET_VERSION } from './net.js';
+import { openLink, encodeSnap, decodeSnap, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -1901,25 +1901,38 @@ function playTurn(T) {
 // rival and sends the board 15 times a second; the other device shows what it is sent and sends back what its hand made
 // (a seal begun, a seal or a line finished). Moving bands and the charge on the king are not carried yet.
 const SNAP_DT = 1 / 15;
-function netJoin(code) {
-  const url = (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION;
-  NET.state = 'joining';
-  NET.link = openLink(url, {
+function netJoin(code, seat) {
+  const url = (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION + (seat ? '&seat=' + seat : '');
+  NET.code = code; if (!seat) NET.state = 'joining';
+  const link = openLink(url, {
     text: (m) => {
-      if (m.s === 'joined') { NET.state = 'waiting'; toast(t('net.wait')); }
+      if (NET.link !== link) return;
+      if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; toast(t('net.wait')); }
       else if (m.s === 'ready') netStart(m.role, m.seed);
-      else if (m.s === 'left') { NET.state = 'left'; if (G && !G.over && NET.role) { toast(t('net.left')); endGame(ME, 'left'); } }
-      else if (m.s === 'error') { NET.state = 'error'; toast(t(m.why === 'full' ? 'net.full' : 'net.fail')); }
-      else if (NET.role === 'host') { NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
+      else if (m.s === 'rejoined') { NET.state = 'playing'; NET.tries = 0; toast(t('net.back')); if (NET.role === 'host') NET.full = true; else netSend({ t: 'full' }); }
+      else if (m.s === 'away') { if (G && !G.over) toast(t('net.away')); }
+      else if (m.s === 'back') { if (G && !G.over) toast(t('net.peerBack')); if (NET.role === 'host') NET.full = true; }
+      else if (m.s === 'left' || m.s === 'lost') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(m.s === 'left' ? ME : 1 - ME, m.s === 'left' ? 'left' : 'lost'); } }
+      else if (m.s === 'error') { NET.state = 'error'; toast(t(m.why === 'full' ? 'net.full' : 'net.fail')); if (G && !G.over && NET.role) { showScreen(null); endGame(1 - ME, 'lost'); } }
+      else if (NET.role === 'host') { if (m.t === 'full') { NET.full = true; return; } NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
     },
-    bin: (b) => { if (NET.role === 'guest') netApply(b); },
-    close: () => { if (NET.state && NET.state !== 'left' && NET.state !== 'error') { NET.state = 'closed'; if (G && !G.over) toast(t('net.fail')); } },
+    bin: (b) => { if (NET.link === link && NET.role === 'guest') netApply(b); },
+    // the link broke: during a game the seat is kept for a while, so try to come back
+    close: () => {
+      if (NET.link !== link || !NET.state || NET.state === 'left' || NET.state === 'error') return;
+      if (NET.state === 'waiting' || NET.state === 'joining') { NET.state = 'closed'; toast(t('net.fail')); return; }
+      if (!G || G.over || !NET.seat) return;
+      NET.state = 're'; NET.tries = (NET.tries || 0) + 1; if (NET.tries === 1) toast(t('net.retry'));
+      if (NET.tries > 20) { NET.state = 'left'; showScreen(null); endGame(1 - ME, 'lost'); return; }
+      setTimeout(() => { if (NET.state === 're' && NET.link === link) netJoin(NET.code, NET.seat); }, 1500);
+    },
   });
+  NET.link = link;
 }
 function netClear() {
   for (const o of NET.bm.values()) { if (o.mesh) { scene.remove(o.mesh); o.mesh.material.dispose(); } if (o.stroke) { scene.remove(o.stroke); o.stroke.geometry.dispose(); } }
   for (const m of NET.fm.values()) { scene.remove(m); disposeGroup(m); }
-  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false; NET.ev = []; NET.lead = []; NET.last = [];
+  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false; NET.ev = []; NET.lead = []; NET.last = []; NET.sent = new Map(); NET.land = null; NET.full = false; NET.bytes = 0; NET.gotAt = 0;
 }
 function netStart(role, seed) {
   netClear(); NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
@@ -1929,8 +1942,9 @@ function netStart(role, seed) {
 }
 // ---- the 판주
 function netHostTick(dt) {
-  if (NET.overSent) return;
+  if (NET.overSent || !NET.link || !NET.link.open) return;
   NET.acc += dt; if (NET.acc < SNAP_DT && !G.over) return; NET.acc = 0; NET.n++;
+  const full = NET.full; if (full) { NET.full = false; NET.sent = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.land = null; }
   const r1 = (v) => Math.round(v * 10) / 10, bAdd = [], bDel = [], fAdd = [], fDel = [];
   const liveB = new Set(G.barracks), liveF = new Set(G.flags);
   for (const b of G.barracks) if (!NET.bSent.has(b)) { const id = ++NET.bN; NET.bSent.set(b, id); bAdd.push(b.anchors ? { id, tm: b.team, p: (b.path || []).map((q) => [r1(q[0]), r1(q[1])]) } : { id, tm: b.team, x: r1(b.x), y: r1(b.y) }); }
@@ -1938,10 +1952,21 @@ function netHostTick(dt) {
   for (const f of G.flags) if (!NET.fSent.has(f)) { const id = ++NET.bN; NET.fSent.set(f, id); fAdd.push({ id, tm: f.team, x: r1(f.x), y: r1(f.y) }); }
   for (const [f, id] of NET.fSent) if (!liveF.has(f)) { NET.fSent.delete(f); fDel.push(id); }
   const holds = {}; for (const [id, h] of G.holds) if (typeof id === 'string' && id[0] === 'r') holds[id.slice(1)] = h.count;
-  const S = G.sides, head = { n: NET.n, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
-    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
-  NET.link.sendBin(encodeSnap(head, G.soldiers, NET.n % 5 === 0 || G.over ? G.settled : null));
-  if (G.over) NET.overSent = true;
+  const oh = []; for (const [id, h] of G.holds) if (h.team === ME) { const e = h.path[h.path.length - 1]; oh.push([String(id).slice(0, 12), Math.round(h.line ? e[0] : h.x), Math.round(h.line ? e[1] : h.y), h.count]); }
+  // soldiers: only those that moved (a third of a unit or more) or changed since they were last sent, and those gone
+  const moved = [], gone = [], here = new Set();
+  for (const s of G.soldiers) {
+    here.add(s.id); const x = qx(s), y = qy(s), f = qFlags(s), p = NET.sent.get(s.id);
+    if (p && p.f === f && Math.abs(p.x - x) < 11 && Math.abs(p.y - y) < 22) continue;
+    if (p) { p.x = x; p.y = y; p.f = f; } else NET.sent.set(s.id, { x, y, f }); moved.push(s);
+  }
+  for (const id of NET.sent.keys()) if (!here.has(id)) { NET.sent.delete(id); gone.push(id); }
+  let land = null;
+  if (NET.n % 5 === 0 || G.over || full) { const L = packLand(G.settled); let same = NET.land && NET.land.length === L.length; if (same) for (let i = 0; i < L.length; i++) if (L[i] !== NET.land[i]) { same = false; break; } if (!same) { land = L; NET.land = L; } }
+  const S = G.sides, head = { n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
+    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
+  const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
+  if (G.over) { NET.overSent = true; NET.link.send({ s: 'over' }); }
 }
 // what the other device's hand made. Everything is checked here by the same rules as a hand on this device
 function netHostInput(m) {
@@ -1974,17 +1999,18 @@ function netHostInput(m) {
 }
 // ---- the other device
 function netApply(buf) {
-  if (!G) return; let S; try { S = decodeSnap(buf); } catch (_) { return; }
-  const h = S.head, seen = new Set();
+  if (!G) return; let S; try { S = decodeSnap(buf, G.settled.length); } catch (_) { return; }
+  const h = S.head; NET.gotAt = performance.now(); NET.bytes += buf.byteLength;
+  if (h.full) { const role = NET.role, code = NET.code, seat = NET.seat, link = NET.link, state = NET.state; G.soldiers = []; netClear(); Object.assign(NET, { role, code, seat, link, state }); } // everything again after a break
   for (const r of S.sol) {
     let s = NET.byId.get(r.id);
     if (!s) { s = { id: r.id, team: r.team, x: r.x, y: r.y, vx: 0, vy: 0, mode: 'hold', ax: r.x, ay: r.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: NET.n ? 0 : 1, flash: 0, rethink: 9, dodge: 1, engaged: 0, yaw: r.yaw, atari: 0 }; NET.byId.set(r.id, s); G.soldiers.push(s); }
-    s.px = s.x; s.py = s.y; s.nx = r.x; s.ny = r.y; s.lt = 0; s.yaw = r.yaw; s.engaged = r.eng ? 0.3 : 0; s.atari = r.atari ? 1 : 0; s.flash = r.flash ? 0.1 : 0; s.line = r.line; s.mode = r.mode; seen.add(r.id);
+    s.px = s.x; s.py = s.y; s.nx = r.x; s.ny = r.y; s.lt = 0; s.yaw = r.yaw; s.engaged = r.eng ? 0.3 : 0; s.atari = r.atari ? 1 : 0; s.flash = r.flash ? 0.1 : 0; s.line = r.line; s.mode = r.mode;
   }
-  if (G.soldiers.length !== seen.size) G.soldiers = G.soldiers.filter((s) => seen.has(s.id) || (NET.byId.delete(s.id), false));
+  if (S.gone.length) { const out = new Set(S.gone); G.soldiers = G.soldiers.filter((s) => !out.has(s.id) || (NET.byId.delete(s.id), false)); }
   NET.n = h.n; G.timeLeft = h.tl; G.score = h.score; G.terr = h.terr; G.prisoners = h.pri; G.captured = h.cap;
   for (const tm of [0, 1]) { const sd = G.sides[tm]; sd.ki = h.ki[tm]; sd.king.hp = h.hp[tm]; sd.pending = h.pend[tm]; sd.cool = h.cool[tm]; }
-  if (S.land && S.land.length === G.settled.length) G.settled.set(S.land);
+  if (S.land) G.settled.set(S.land);
   for (const b of h.bAdd) {
     if (NET.bm.has(b.id)) continue; const o = {};
     if (b.p) { if (b.p.length >= 2) { o.stroke = strokeMesh(b.tm, b.p, 1.6); scene.add(o.stroke); } }
@@ -1999,6 +2025,14 @@ function netApply(buf) {
     if (hh.team !== ME) continue; const c = h.holds[String(id)];
     if (c !== undefined) { hh.count = c; hh.net = true; if (hh.line) { fillLine(hh); coverStroke(hh); } }
     else if (hh.net || performance.now() - hh.at0 > 900) { G.holds.delete(id); scene.remove(hh.mesh); hh.mesh.material.dispose(); if (hh.stroke) scene.remove(hh.stroke); } // refused or already placed over there
+  }
+  { const on = new Set();
+    for (const o of h.oh || []) {
+      const key = 'o' + o[0]; on.add(key); let g = G.holds.get(key);
+      if (!g) { const mesh = sealMesh(1 - ME); scene.add(mesh); g = { team: 1 - ME, x: o[1], y: o[2], count: 0, mesh, path: [[o[1], o[2]]], line: false, len: 0, stroke: null, t: 0, mult: 1, at0: performance.now(), ghost: true }; G.holds.set(key, g); }
+      g.x = o[1]; g.y = o[2]; g.path[0] = [o[1], o[2]]; g.count = o[3]; g.mesh.position.set(toX(g.x), groundY(g.x, g.y) + 0.15, toZ(g.y));
+    }
+    for (const [key, g] of G.holds) if (g.ghost && !on.has(key)) { G.holds.delete(key); scene.remove(g.mesh); g.mesh.material.dispose(); }
   }
   for (const e of h.ev || []) {
     if (e[0] === 'splash') splash(e[1], e[2], new THREE.Color(e[3]), e[4], e[5], e[6]);
@@ -2015,15 +2049,17 @@ function netSounds() {
   for (const k of NET_SOUNDS) { const f = AU[k]; if (typeof f !== 'function') continue; AU[k] = function (...a) { if (NET.rec && NET.ev.length < 80 && a.every((v) => v === null || typeof v !== 'object')) NET.ev.push(['au', k, a]); return f.apply(AU, a); }; }
 }
 function netResign() { showScreen(null); if (NET.role === 'guest') { netSend({ t: 'rs' }); return; } endGame(1 - ME, 'resign'); netHostTick(1); }
-function netLeave() { if (NET.link) NET.link.close(); NET.link = null; NET.role = null; NET.state = null; ME = 0; netClear(); }
+function netLeave() { const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
 
 function netGuestTick(dt) {
   G.time += dt; if (G.over) return;
   for (const s of G.soldiers) {
     s.lt += dt; const a = Math.min(1, s.lt / SNAP_DT);
-    s.x = s.px + (s.nx - s.px) * a; s.y = s.py + (s.ny - s.py) * a; s.vx = (s.nx - s.px) / SNAP_DT; s.vy = (s.ny - s.py) / SNAP_DT;
+    s.x = s.px + (s.nx - s.px) * a; s.y = s.py + (s.ny - s.py) * a;
+    if (a < 1) { s.vx = (s.nx - s.px) / SNAP_DT; s.vy = (s.ny - s.py) / SNAP_DT; } else { s.vx = 0; s.vy = 0; s.px = s.nx; s.py = s.ny; }
     if (s.born < 1) s.born = Math.min(1, s.born + dt);
   }
+  if (NET.gotAt && NET.state === 'playing' && performance.now() - NET.gotAt > 4000 && performance.now() - (NET.stallAt || 0) > 6000) { NET.stallAt = performance.now(); toast(t('net.stall')); }
   updateHud();
 }
 function endGame(winner, how) {
@@ -2060,7 +2096,7 @@ function endGame(winner, how) {
   }
   fillResult({
     big: won0 === null ? '和' : won0 ? '勝' : '敗', small: won0 === null ? t('res.draw') : G.mode === '2p' ? t('res.win2p', { who }) : won0 ? t('res.win') : t('res.lose'),
-    reason: how === 'king' ? t('res.king', { who, loser }) : how === 'resign' ? t('res.resign', { loser }) : how === 'left' ? t('res.left', { loser }) : t('res.time'), table: true, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
+    reason: how === 'king' ? t('res.king', { who, loser }) : how === 'resign' ? t('res.resign', { loser }) : how === 'left' ? t('res.left', { loser }) : how === 'lost' ? t('res.lost') : t('res.time'), table: true, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
     stars: G.opp && !AUTOPLAY && !G.replay && winner === 0 ? G.oppStars : null, starRule: starNote, review: G.opp && !AUTOPLAY ? mindReview(1) : [],
     rival: !!(opp && !AUTOPLAY), turn: TURN && !AUTOPLAY ? turnText(TURN) : ''
   });
@@ -2451,7 +2487,7 @@ function drawFrame(dt) {
   for (const h of G.holds.values()) {
     const u = h.mesh.material.uniforms; u.total.value = Math.max(1, h.count); u.filled.value = h.count; u.t.value = t; u.alpha.value = h.line ? 0.5 : 1;
     h.mesh.scale.setScalar((2.4 + Math.sqrt(Math.max(1, h.count)) * 0.5) * (1 + Math.sin(t * 16) * 0.03));
-    if (!shown) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) / UIZ + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px'; lab.innerHTML = h.count + (h.lim ? `<small>${tr('hold.' + h.lim)}</small>` : ''); lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
+    if (!shown && (h.team === ME || G.mode === '2p')) { const last = h.path[h.path.length - 1]; p3.set(toX(last[0]), groundY(last[0], last[1]) + 2.5, toZ(last[1])).project(camera); lab.style.left = ((p3.x + 1) / 2 * innerWidth) / UIZ + 'px'; lab.style.top = ((1 - p3.y) / 2 * innerHeight) / UIZ + 'px'; lab.innerHTML = h.count + (h.lim ? `<small>${tr('hold.' + h.lim)}</small>` : ''); lab.style.color = TEAMS[h.team].css; lab.style.display = 'block'; shown = true; }
   }
   if (!shown) lab.style.display = 'none';
   for (const tm of [0, 1]) { const c = cmdOn[tm]; if (!c) continue; if (c.grow < 1) { c.grow = Math.min(1, c.grow + dt * 4); c.ring.scale.setScalar(c.r / 10 * 2.2 * (1 - (1 - c.grow) ** 2)); c.dot.scale.setScalar(2.8 / c.ring.scale.x); } c.ring.position.set(toX(c.x), groundY(c.x, c.y) + 0.3, toZ(c.y)); c.ring.material.uniforms.alpha.value = c.ai ? 0.28 : 0.55 + 0.25 * Math.sin(t * 6); }
