@@ -313,6 +313,8 @@ export default {
     "net.fail": "连接已断开",
     "net.sideL": "你在左侧阵营",
     "net.sideR": "你在右侧阵营",
+    "res.resign": "对局因认输而结束",
+    "res.left": "对手离开，对局结束",
     "rvw.head": "{name}的复盘",
     "star.next2": "下一颗星：领先30分以上获胜（本局领先{m}分）",
     "star.next3": "下一颗星：领先80分以上获胜或击倒王（本局领先{m}分）",

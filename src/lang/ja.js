@@ -313,6 +313,8 @@ export default {
     "net.fail": "接続が切れました",
     "net.sideL": "左の陣で打ちます",
     "net.sideR": "右の陣で打ちます",
+    "res.resign": "投了で対局が終わりました",
+    "res.left": "相手が退出して対局が終わりました",
     "rvw.head": "{name}の振り返り",
     "star.next2": "次の星: 30点差以上で勝つ (今回は{m}点差)",
     "star.next3": "次の星: 80点差以上で勝つか王を倒す (今回は{m}点差)",

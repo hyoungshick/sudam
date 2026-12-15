@@ -11,7 +11,7 @@ export function openLink(url, on) {
 }
 
 // A board on the wire: [u32 length of head][head, JSON in UTF-8][u16 soldiers][8 bytes each][u8 has land][land, one byte a cell]
-// A soldier: number u16, x u16 (1/32 of a unit), y u16 (1/64), facing u8, flags u8 (team, fighting, in atari, flashing, on a line)
+// A soldier: number u16, x u16 (1/32 of a unit), y u16 (1/64), facing u8, flags u8 (team, fighting, in atari, flashing, on a line, and two bits of what it is doing)
 const enc = new TextEncoder(), dec = new TextDecoder();
 export function encodeSnap(head, soldiers, land) {
   const hb = enc.encode(JSON.stringify(head)), n = Math.min(soldiers.length, 65535);
@@ -21,7 +21,7 @@ export function encodeSnap(head, soldiers, land) {
     const s = soldiers[i];
     v.setUint16(o, s.id & 0xffff); v.setUint16(o + 2, Math.max(0, Math.min(65535, Math.round(s.x * 32)))); v.setUint16(o + 4, Math.max(0, Math.min(65535, Math.round(s.y * 64))));
     v.setUint8(o + 6, Math.round((((s.yaw % 6.2832) + 6.2832) % 6.2832) / 6.2832 * 255));
-    v.setUint8(o + 7, (s.team & 1) | (s.engaged > 0 ? 2 : 0) | (s.atari > 0 ? 4 : 0) | (s.flash > 0 ? 8 : 0) | (s.line ? 16 : 0));
+    v.setUint8(o + 7, (s.team & 1) | (s.engaged > 0 ? 2 : 0) | (s.atari > 0 ? 4 : 0) | (s.flash > 0 ? 8 : 0) | (s.line ? 16 : 0) | ((s.mode === 'hold' ? 0 : s.mode === 'cmd' ? 1 : s.mode === 'wall' || s.mode === 'guard' ? 2 : 3) << 5));
     o += 8;
   }
   v.setUint8(o, land ? 1 : 0); o += 1;
@@ -34,7 +34,7 @@ export function decodeSnap(buf) {
   const n = v.getUint16(o); o += 2; const sol = new Array(n);
   for (let i = 0; i < n; i++) {
     const f = v.getUint8(o + 7);
-    sol[i] = { id: v.getUint16(o), x: v.getUint16(o + 2) / 32, y: v.getUint16(o + 4) / 64, yaw: v.getUint8(o + 6) / 255 * 6.2832, team: f & 1, eng: !!(f & 2), atari: !!(f & 4), flash: !!(f & 8), line: !!(f & 16) };
+    sol[i] = { id: v.getUint16(o), x: v.getUint16(o + 2) / 32, y: v.getUint16(o + 4) / 64, yaw: v.getUint8(o + 6) / 255 * 6.2832, team: f & 1, eng: !!(f & 2), atari: !!(f & 4), flash: !!(f & 8), line: !!(f & 16), mode: ['hold', 'cmd', 'wall', 'free'][(f >> 5) & 3] };
     o += 8;
   }
   const has = v.getUint8(o); o += 1;
