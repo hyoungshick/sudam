@@ -1904,14 +1904,14 @@ function playTurn(T) {
 const SNAP_DT = 1 / 15;
 // a device that says it is weak is not asked to run the game for both (the relay then names the other one 판주)
 const NET_WEAK = (navigator.deviceMemory || 4) <= 2 || (navigator.hardwareConcurrency || 4) <= 2;
-function netJoin(code, seat, ticket) {
+function netJoin(code, seat, ticket, how) {
   // through the account server when signed in (NET.base), else an open relay for trying things out
-  const url = (NET.base || (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/') + '?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION + (NET_WEAK ? '&pw=0' : '') + (seat ? '&seat=' + seat : '') + (ticket ? '&ticket=' + encodeURIComponent(ticket) : '');
+  const url = (NET.base || (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/') + '?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION + (NET_WEAK ? '&pw=0' : '') + (how === 'quick' ? '&quick=1' : how === 'open' ? '&pub=1' : '') + (seat ? '&seat=' + seat : '') + (ticket ? '&ticket=' + encodeURIComponent(ticket) : '');
   NET.code = code; if (!seat) NET.state = 'joining';
   const link = openLink(url, {
     text: (m) => {
       if (NET.link !== link) return;
-      if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; toast(t('net.wait')); }
+      if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; if (m.code) NET.code = m.code; toast(t('net.wait')); onlineShow(); }
       else if (m.s === 'ready') { netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer })), 1600); }
       else if (m.s === 'rejoined') { NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else netSend({ t: 'full' }); }
       else if (m.s === 'away') { if (G && !G.over) toast(t('net.away')); }
@@ -2082,7 +2082,7 @@ function netGuestTick(dt) {
 }
 // ---- the online screen: sign in, choose a name, make or join a room
 const ONLINE_API = (Q.get('api') || '').replace(/\/$/, '');
-let ACC = null, delArmed = 0, nickEdit = false;
+let ACC = null, delArmed = 0, nickEdit = false, acctOpen = false, listTimer = 0, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const N_BOXES = ['nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
 const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' });
 // what the server said no to, in the player's words
@@ -2094,7 +2094,7 @@ function onlineShow(msg) {
   const p = ACC && ACC.player, cfg = ACC && ACC.config, down = !cfg || cfg.status, old = !down && cfg.net && cfg.net.min > NET_VERSION;
   const box = !cfg ? '' : down ? 'nDown' : old ? '' : !p ? 'nSign' : p.state === 'consent' ? 'nConsent' : p.state === 'guardian' ? 'nGuard' : p.state === 'leaving' ? 'nLeaving' : p.state === 'suspended' ? 'nSusp' : p.state === 'nick' || nickEdit ? 'nNick' : 'nLobby';
   for (const id of N_BOXES) $(id).classList.toggle('on', id === box);
-  const T = { nTitle: 'n.title', nSignL: 'n.signL', nDev: 'n.dev', nNickL: 'n.nickL', nNickOk: 'n.ok', nMake: 'n.make', nJoin: 'n.join', nRename: 'n.rename', nOut: 'n.out', nOut2: 'n.out', nOut3: 'n.out', nDelete: 'n.delete', nOthers: 'n.others', nExport: 'n.export', nRetry: 'n.retry',
+  const T = { nTitle: 'n.title', nSignL: 'n.signL', nDev: 'n.dev', nNickL: 'n.nickL', nNickOk: 'n.ok', nMake: 'n.make', nJoin: 'n.join', nRename: 'n.rename', nOut: 'n.out', nOut2: 'n.out', nOut3: 'n.out', nDelete: 'n.delete', nOthers: 'n.others', nExport: 'n.export', nRetry: 'n.retry', nAcctBtn: 'n.acct', nQuickL: 'n.quick', nQuickS: 'n.quickS', nOpenH: 'n.openH', nFriendH: 'n.friendH', nFriend: 'n.friend', nCopy: 'n.copy', nCancel: 'n.cancel',
     nConL: 'n.conL', nTermsL: 'n.termsL', nPrivL: 'n.privL', nTermsA: 'n.see', nPrivA: 'n.see', nAgeOL: 'n.ageO', nAgeUL: 'n.ageU', nGMailL: 'n.gmailL', nConOk: 'n.conOk', nConNo: 'n.conNo', nGCheck: 'n.gCheck', nGAgain: 'n.gAgain', nGCancel: 'n.conNo', nRestore: 'n.restore' };
   for (const id in T) $(id).textContent = t(T[id]);
   $('nCode').placeholder = t('n.code');
@@ -2115,7 +2115,35 @@ function onlineShow(msg) {
   if (box === 'nGuard' && p.guardian) { $('nGuardL').textContent = t('n.guardL', { email: p.guardian.email, date: nDate(p.guardian.until) }); $('nGAgain').style.display = p.guardian.again ? '' : 'none'; }
   if (box === 'nLeaving') $('nLeaveL').textContent = t('n.leaveL', { date: nDate(p.deleteAt) });
   if (box === 'nSusp') $('nSuspL').textContent = t('n.suspL', { date: nDate(p.until), why: p.why || '' });
-  if (NET.state !== 'waiting') $('nRoom').textContent = '';
+  if (box === 'nLobby') {
+    const waiting = NET.state === 'waiting' || NET.state === 'joining';
+    $('nPlay').classList.toggle('on', !waiting); $('nWait').classList.toggle('on', waiting); $('nAcct').classList.toggle('on', acctOpen && !waiting);
+    $('nMake').textContent = t('n.make');
+    if (waiting) {
+      $('nRoom').innerHTML = NET.how === 'quick' ? t('n.waitQuick') : NET.how === 'open' ? t('n.waitOpen') : t('n.room', { code: NET.code || '' });
+      $('nCopy').style.display = NET.how === 'friend' && NET.code ? '' : 'none';
+    }
+  }
+  listPoll(box === 'nLobby' && NET.state !== 'waiting' && NET.state !== 'joining');
+}
+// the open tables, asked for every few seconds while the lobby is in view
+function listPoll(on) {
+  if (!on) { clearInterval(listTimer); listTimer = 0; return; }
+  if (listTimer) return;
+  const pull = async () => { if (curScreen !== 'online') { listPoll(false); return; } let r; try { r = await ACC.rooms(NET_VERSION); } catch (_) { return; } if (r && r.rooms) drawList(r.rooms); };
+  listTimer = setInterval(pull, 3000); pull();
+}
+function drawList(rooms) {
+  const el = $('nList'); el.textContent = '';
+  if (!rooms.length) { const d = document.createElement('div'); d.className = 'net-empty'; d.textContent = t('n.noOpen'); el.appendChild(d); return; }
+  const now = Date.now();
+  for (const r of rooms) {
+    const row = document.createElement('div'); row.className = 'net-item';
+    const name = document.createElement('span'); name.textContent = r.nick || '?';
+    const mins = Math.floor((now - r.since) / 60000), age = document.createElement('em'); age.textContent = mins < 1 ? t('n.justNow') : t('n.mins', { n: mins });
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = t('n.sit'); b.onclick = nDo(() => onlineJoin(r.code, 'join'));
+    row.append(name, age, b); el.appendChild(row);
+  }
 }
 // Google's button carries a nonce from our server; a nonce works once, so the button is drawn anew after each try
 async function drawGoogle() {
@@ -2131,13 +2159,18 @@ async function openOnline() {
   ACC.config = null; onlineShow();
   try { await ACC.load(); delete ACC.config.status; } catch (_) { ACC.config = { status: -1 }; }
   delete $('nGoogle').dataset.on; onlineShow();
+  if (PENDING_ROOM && ACC.player && ACC.player.state === 'ok' && !NET.state) { const c = PENDING_ROOM; PENDING_ROOM = ''; onlineJoin(c, 'join'); }
 }
-async function onlineJoin(code) {
+// how: 'quick' (sit at any open table, or open one), 'open' (a table anyone may take), 'friend' (a private table with a code), 'join' (a given table)
+async function onlineJoin(code, how = 'join') {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length < 3) { onlineShow(t('n.code')); return; }
+  NET.how = how;
   const ticket = await ACC.ticket(); if (!ticket) { onlineShow(ACC.player ? (ACC.player.state === 'ok' ? t('n.err.slow') : undefined) : t('n.err.login')); return; }
-  NET.base = ACC.ws(); netJoin(code, null, ticket);
-  $('nRoom').innerHTML = t('n.room', { code });
+  NET.base = ACC.ws(); netJoin(code, null, ticket, how); onlineShow();
 }
+const newCode = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += A[(Math.random() * A.length) | 0]; return c; };
+// the address a friend opens to sit at this table
+const roomLink = (code) => location.origin + location.pathname + '?' + (ONLINE_API ? 'api=' + encodeURIComponent(ONLINE_API) + '&' : '') + 'room=' + code;
 // a call to the server from a button: failures of the network are said plainly instead of leaving the screen stuck
 // (and one at a time: a second press while the first is on its way does nothing)
 let nBusy = false;
@@ -2156,12 +2189,20 @@ $('nConNo').onclick = $('nGCancel').onclick = nDo(async () => { const r = await 
 $('nGCheck').onclick = nDo(async () => { const r = await ACC.me(); if (nBad(r) && ACC.player) { onlineShow(nErr(r)); return; } onlineShow(ACC.player && ACC.player.state === 'guardian' ? t('n.gWait') : undefined); });
 $('nGAgain').onclick = nDo(async () => { const r = await ACC.resend(); onlineShow(nBad(r) ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent')); });
 $('nRestore').onclick = nDo(async () => { const r = await ACC.restore(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
-$('nNickOk').onclick = nDo(async () => { const r = await ACC.setNick($('nNickIn').value); if (r.player) nickEdit = false; onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
+$('nNickOk').onclick = nDo(async () => { const r = await ACC.setNick($('nNickIn').value); if (r.player) nickEdit = false; onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); if (PENDING_ROOM && ACC.player && ACC.player.state === 'ok') { const c = PENDING_ROOM; PENDING_ROOM = ''; onlineJoin(c, 'join'); } });
 $('nNickIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nNickOk').click(); e.stopPropagation(); });
 $('nGMail').addEventListener('keydown', (e) => { e.stopPropagation(); });
 $('nCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nJoin').click(); e.stopPropagation(); });
-$('nMake').onclick = nDo(() => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += A[(Math.random() * A.length) | 0]; return onlineJoin(c); });
-$('nJoin').onclick = nDo(() => onlineJoin($('nCode').value));
+$('nQuick').onclick = nDo(() => onlineJoin('QUICK', 'quick'));
+$('nMake').onclick = nDo(() => onlineJoin(newCode(), 'open'));
+$('nFriend').onclick = nDo(() => onlineJoin(newCode(), 'friend'));
+$('nCancel').onclick = () => { netLeave(); onlineShow(); };
+$('nAcctBtn').onclick = () => { acctOpen = !acctOpen; onlineShow(); };
+$('nCopy').onclick = async () => {
+  const url = roomLink(NET.code);
+  try { if (navigator.share && PLATFORM !== 'web') { await navigator.share({ title: t('n.title'), text: t('n.shareText', { code: NET.code }), url }); return; } await navigator.clipboard.writeText(url); toast(t('n.copied')); } catch (_) { window.prompt(t('n.copy'), url); }
+};
+$('nJoin').onclick = nDo(() => onlineJoin($('nCode').value, 'join'));
 $('nRename').onclick = () => { nickEdit = true; $('nNickIn').value = ACC.player.nick || ''; onlineShow(); };
 $('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async () => { await ACC.signOut(); nickEdit = false; onlineShow(); });
 $('nOthers').onclick = nDo(async () => { const r = await ACC.signOutOthers(); onlineShow(r.ok ? t('n.othersDone') : nErr(r)); });
@@ -2768,6 +2809,7 @@ $('mPlay').onclick = () => { renderRoster(); go('roster'); };
 $('m2P').onclick = () => { if (ONLINE_API) openOnline(); else openSetup('2p'); };
 // two players will come back as online play; until then the button is shown but cannot be pressed (?2p opens it for testing)
 if (!Q.has('2p') && !ONLINE_API) $('m2P').disabled = true;
+if (ONLINE_API) { const b = $('m2P'); b.dataset.t = 'k013on'; b.dataset.ko = '<b>둘이서</b><small>다른 기사와 온라인 대국</small>'; applyDom(); }
 // a brand-new player (no step cleared or skipped yet) goes straight into the first game; the list comes after
 $('mScen').onclick = () => { if (!SCENARIOS.some((sc) => SCEN[sc.id] > 0 || SKIP[sc.id])) { startScenario(0); return; } renderScen(); go('scen'); };
 $('mRules').onclick = () => openRules(0);
@@ -3544,7 +3586,7 @@ async function boot() {
   };
   requestAnimationFrame(frame);
   window.__rtsBooted = true;
-  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); });
+  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); if (PENDING_ROOM && ONLINE_API) openOnline(); });
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });

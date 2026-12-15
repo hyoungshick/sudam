@@ -169,10 +169,27 @@ assert.equal((await next(await ws('ROOM9&ticket=' + await tk(sb), 1))).why, 'ver
 { const t3 = await tk(sb); app.acc.suspend(bb.player.id, 1, 'x'); assert.equal((await next(await ws('ROOM9&ticket=' + t3))).why, 'login'); app.acc.unsuspend(bb.player.id); } // suspended after the ticket was given
 const wb = await ws('ROOM9&pw=0&ticket=' + tb), jb = await next(wb); assert.equal(jb.s, 'joined');
 const ra = await next(wa), rb = await next(wb); assert.equal(ra.peer, 'Stone10'); assert.equal(rb.peer, '삼단기사'); assert.equal(ra.role, 'host'); assert.equal(rb.role, 'guest'); // the weak device does not run the game
+// open tables and quick play: a public table shows in the list (not to its owner), quick play sits at it; a private one never shows
+{
+  const wsq = (q) => new Promise((res) => { const w = new WebSocket(`ws://localhost:${port}/play?v=2&${q}`); w.got = []; w.wait = []; w.onmessage = (ev) => { const m = JSON.parse(ev.data); const f = w.wait.shift(); if (f) f(m); else w.got.push(m); }; w.onopen = () => res(w); });
+  const sa2 = await signIn('user-a'), sb2 = await signIn('user-b'), sk = await join('user-q', '빠른손');
+  const priv = await wsq('room=SECRET1&ticket=' + await tk(sa2)); assert.equal((await next(priv)).s, 'joined');
+  assert.equal((await call('GET', '/rooms?v=2', null, sb2.access)).rooms.length, 0);
+  const pubA = await wsq('room=TABLE1&pub=1&ticket=' + await tk(sa2)); assert.equal((await next(pubA)).code, 'TABLE1');
+  const listB = (await call('GET', '/rooms?v=2', null, sb2.access)).rooms; assert.deepEqual(listB.map((r) => r.code + ':' + r.nick), ['TABLE1:삼단기사']);
+  assert.equal((await call('GET', '/rooms?v=2', null, sa2.access)).rooms.length, 0); // not one's own
+  assert.equal((await call('GET', '/rooms?v=1', null, sb2.access)).rooms.length, 0); // nor for another version
+  const qB = await wsq('room=QUICK&quick=1&ticket=' + await tk(sb2)); const jq = await next(qB); assert.equal(jq.code, 'TABLE1');
+  assert.equal((await next(qB)).s, 'ready'); assert.equal((await next(pubA)).s, 'ready');
+  assert.equal((await call('GET', '/rooms?v=2', null, sk.access)).rooms.length, 0); // a started table is gone from the list
+  const qK = await wsq('room=QUICK&quick=1&ticket=' + await tk(sk)); const jk = await next(qK); assert.match(jk.code, /^[A-Z2-9]{6}$/); // nobody waiting: a new table
+  assert.equal((await call('GET', '/rooms?v=2', null, sb2.access)).rooms[0].code, jk.code);
+  for (const w of [priv, pubA, qB, qK]) w.close();
+}
 // a seat the server does not know is said to be gone (the server was restarted: the game is void, nobody lost)
 assert.equal((await next(await ws('ROOM9&seat=nonsense'))).why, 'gone');
 // about to restart: games being played are waited for, new ones are turned away
-assert.equal(app.relay.playing(), 1); const drained = app.relay.drain(500); await new Promise((r) => setTimeout(r, 30));
+assert.ok(app.relay.playing() >= 1); const drained = app.relay.drain(500); await new Promise((r) => setTimeout(r, 30));
 assert.equal((await next(await ws('ROOM7&ticket=' + await tk(sa)))).why, 'restart'); await drained;
 // a device that comes back after the game ended without it learns that, instead of being left guessing
 wb.close(); wa.send(JSON.stringify({ s: 'over' })); await new Promise((r) => setTimeout(r, 50)); assert.equal((await next(await ws('ROOM9&seat=' + jb.seat))).s, 'over'); wa.close();

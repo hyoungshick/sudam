@@ -119,6 +119,7 @@ export function startApp(env = process.env, deps = {}) {
       if (route === 'DELETE /me') return send(200, acc.remove(me.id, ip));
       if (route === 'POST /me/restore') { const r = acc.restore(me.id); return send(r.error ? 409 : 200, r); }
       if (route === 'GET /me/export') { if (over('export', me.id, 5, 3600000)) return send(429, { error: 'slow' }); return send(200, acc.export(me.id)); }
+      if (route === 'GET /rooms') { if (over('rooms', me.id, 60)) return send(429, { error: 'slow' }); return send(200, { rooms: relay.openRooms(me.id, +url.searchParams.get('v') || 0) }); }
       if (route === 'POST /ticket') { const why = acc.canPlay(me.id); if (why) return send(409, { error: why }); if (over('ticket', me.id, 30)) return send(429, { error: 'slow' }); return send(200, { ticket: ticketFor(me.id) }); }
       return send(404, { error: 'none' });
     } catch (e) { console.error(e); return send(500, { error: 'server' }); }
