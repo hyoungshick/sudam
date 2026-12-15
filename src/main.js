@@ -2869,11 +2869,11 @@ function captureFx(cap, n, x, y, d0, d1) {
   if (!G) return;
   const two = G.mode === '2p' && !NET.role, mine = two || cap === ME;
   if (n < 20) toast(t('captured', { team: TEAMS[cap].name, n }));
-  if (n >= 4) {
+  if (n >= 4) for (let i = 0; i < Math.min(14, n); i++) splash(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60, INK, 3, 3, 1.2);
+  if (n >= 4 && n < 20) { // (twenty and more: the banner says it)
     const [sx, sy] = scr(x, y), el = document.createElement('div');
     el.className = 'capfx brush' + (n >= 10 ? ' big' : ''); el.style.left = sx + 'px'; el.style.top = sy + 'px'; el.style.color = TEAMS[cap].css;
     el.textContent = t(n >= 10 ? 'cap.big' : 'cap.n', { n }); document.body.appendChild(el); setTimeout(() => el.remove(), 1600);
-    for (let i = 0; i < Math.min(14, n); i++) splash(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60, INK, 3, 3, 1.2);
   }
   if (n >= 10) AU.bigCapture(n);
   if (!two && cap !== ME) (G.lostLog || (G.lostLog = [])).push({ left: G.timeLeft, n, x, y }); // for the reasons after a loss (lossWhy)
