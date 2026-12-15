@@ -215,6 +215,8 @@
   table.tally td.n { text-align: right; font-variant-numeric: tabular-nums; }
   table.tally tr.sum td { font-family: var(--fb); font-size: 22px; border-bottom: 0; }
   #rNote { font-size: 12px; color: var(--seal); margin-top: 4px; min-height: 1em; }
+  .panel.result { max-height: calc(100vh - 12px); overflow-y: auto; } .panel.result.has-review #rBig { font-size: clamp(52px, 11vh, 84px); line-height: 1.05; } .panel.result.has-review #rReason { margin: 2px 0 4px; } .panel.result.has-review #rSmall { font-size: 19px; } .panel.result.has-review .tally th, .panel.result.has-review .tally td { padding-top: 1px; padding-bottom: 1px; }
+  #rReview { font-size: 11px; line-height: 1.45; opacity: .85; margin-top: 4px; max-width: 34em; text-align: left; } #rReview:empty { display: none; } #rReview b { font-weight: 700; }
   .result .actions { justify-content: center; }
 
   /* ---------- pause */
@@ -784,6 +786,7 @@
     <div id="rStars"></div><div id="rStarRule"></div>
     <table class="tally" id="rTable"></table>
     <div id="rNote"></div>
+    <div id="rReview"></div>
     <div class="actions"><button data-t="k163" class="btn ghost" id="rQuit">처음 화면</button><button data-t="k164" class="btn ghost" id="rAgain">다시 두기</button><button data-t="k165" class="btn" id="rNext">다음</button></div>
   </div>
 </div>

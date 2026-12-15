@@ -6,6 +6,7 @@ import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
 import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
+import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
 // PC or touch: the last input decides; before any input, a coarse pointer means touch
@@ -607,6 +608,7 @@ function newGame(mode, keepMap, opts) {
     // a lesson's opponent can be tuned the same way: its own thinking time and a few level traits
     else if (tm === 1 && sc && sc.ai && (sc.ai.think || sc.ai.lvx)) a.lv = Object.assign({}, a.lv, sc.ai.think ? { think: sc.ai.think } : {}, sc.ai.lvx || {});
     if (Q.has('nosq' + tm)) a.lv = Object.assign({}, a.lv, { squads: false });
+    a.who = o ? o.id : null; a.mind = o && o.mind && !Q.has('nomind' + tm) ? o.mind : null; a.focusY = null; a.seenAt = null;
   });
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
@@ -619,6 +621,7 @@ function newGame(mode, keepMap, opts) {
     G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow(); if (sc.puzzle || sc.mission) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
     if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
     $('studyNote').textContent = t(sc.puzzle || sc.mission ? 'study.pz' : 'study.ls'); }
+  mindStart();
   if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc) setTimeout(() => oppSays('hello'), 900); }
   if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
   if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
@@ -1000,7 +1003,8 @@ function aiThink(tm, dt) {
       did('release');
     }
   }
-  if (!st.sty.passive && near.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6 && Math.random() < lv.react) {
+  const seen = mindNotice(tm, near); // a rival that looks at one area at a time sees a threat elsewhere late
+  if (!st.sty.passive && seen.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6 && Math.random() < lv.react) {
     const cx = near.reduce((a, s) => a + s.x, 0) / near.length, cy = near.reduce((a, s) => a + s.y, 0) / near.length;
     const p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
     if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, Math.round(near.length * 1.4 + 6)), true); did('defend'); return; }
@@ -1016,7 +1020,9 @@ function aiThink(tm, dt) {
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
     else if (lead > 40 && !sty.relentless) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 }); // 기신 never sits on a lead
   }
+  sty = mindStyle(tm, sty); // the rival's plan of the moment (see mind.js)
   const spare = Math.min(Math.floor(Math.max(0, sd.ki - Math.max(sty.reserve || 0, threat ? lv.keep : 0)) / CFG.kiCost), left, CFG.maxBatch);
+  if (mindThink(tm, { spare, canN, foes, mine, did })) return;
   // stronger players never sit on a full purse of ki
   const flush = lv.eager && sd.ki > CFG.kiMax * 0.8;
   if (guards < sty.guard && canN >= 12) { const p = findSpot(tm, K.x + (tm ? -60 : 60), K.y, 90); if (p && dist(p.x, p.y, K.x, K.y) < 190) { placePoint(tm, p.x, p.y, Math.min(canN, 14), true); did('guard'); return; } }
@@ -1055,7 +1061,7 @@ function aiThink(tm, dt) {
     st.cmdT = (full ? 3 + Math.random() * 3 : 6 + Math.random() * 5) * sty.cmd;
     const ek = G.sides[1 - tm].king; let best = null, bs = -1e9;
     for (let i = 0; i < tries(24); i++) {
-      const by = 60 + Math.random() * (H - 120), rx = riverX(MAP, by), tx = tm ? rx - 60 - Math.random() * (rx - 120) : rx + 60 + Math.random() * (W - rx - 120);
+      const by = mindY(tm, 60, H - 60), rx = riverX(MAP, by), tx = tm ? rx - 60 - Math.random() * (rx - 120) : rx + 60 + Math.random() * (W - rx - 120);
       if (!walkable(tx, by) || sideOf(tx, by) === tm) continue;
       let ready = 0, foe = 0; for (const s of mine) if (s.mode !== 'guard' && dist(s.x, s.y, tx, by) < CFG.cmdR) ready++; for (const s of foes) if (dist(s.x, s.y, tx, by) < 120) foe++;
       if (ready < 12) continue;
@@ -1074,7 +1080,7 @@ function aiThink(tm, dt) {
   if (spare >= 12 && mine.length > 30 && Math.random() < sty.invade) {
     let best = null, bs = -1e9;
     for (let i = 0; i < tries(30); i++) {
-      const y = 70 + Math.random() * (H - 140), rx = riverX(MAP, y), x = tm ? 90 + Math.random() * (rx - 150) : rx + 60 + Math.random() * (W - rx - 150);
+      const y = mindY(tm, 70, H - 70), rx = riverX(MAP, y), x = tm ? 90 + Math.random() * (rx - 150) : rx + 60 + Math.random() * (W - rx - 150);
       if (!canPlace(tm, x, y)) continue;
       const tx = (x / TC) | 0, ty = (y / TC) | 0; let foeLand = 0;
       for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const X = tx + dx, Y = ty + dy; if (X >= 0 && Y >= 0 && X < TW && Y < TH && G.settled[Y * TW + X] === 1 - tm) foeLand++; }
@@ -1509,7 +1515,7 @@ fetch('./assets/voice/opp/index.json').then((r) => r.ok ? r.json() : []).then((a
 function loadOppVoice(opp) {
   for (const k in OPPV) delete OPPV[k];
   if (!opp || !AU.ctx || !voiceIndex) return;
-  for (const line of ['hello', 'win', 'lose', 'capture', 'kinghit', 'danger']) {
+  for (const line of ['hello', 'win', 'lose', 'capture', 'kinghit', 'danger', 'plan', 'read', 'pincer', 'last', 'remember']) {
     const f = `${opp.id}-${line}-${getLang()}.mp3`; if (!voiceIndex.has(f)) continue;
     fetch('./assets/voice/opp/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { OPPV[line] = buf; }).catch(() => {});
   }
@@ -1568,7 +1574,7 @@ function update(dt) {
   G.threatT -= dt; if (G.threatT <= 0) { G.threatT = 0.4; rebuildThreat(); }
   G.terrT -= dt; if (G.terrT <= 0) { G.terrT = 0.25; computeTerritory(); buildReserve(); }
   G.groupT -= dt; if (G.groupT <= 0) { G.groupT = 0.5; checkGroups(); rebuildHash(); }
-  updateSquads(dt);
+  updateSquads(dt); mindSample(dt);
 
   // finger command: soldiers within reach of the finger gather there; far ones carry on
   // (the computer only gathers soldiers already across the river, so its home walls stay put)
@@ -1793,7 +1799,7 @@ function endGame(winner, how) {
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
   const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === 0;
   let note = '', next = null;
-  const opp = G.opp;
+  const opp = G.opp; mindEnd();
   if (opp && !AUTOPLAY) {
     const r = OPP[opp.id] || (OPP[opp.id] = { w: 0, l: 0 }), firstWin = winner === 0 && r.w === 0;
     if (winner === 0) r.w++; else if (winner === 1) r.l++;
@@ -1810,7 +1816,7 @@ function endGame(winner, how) {
   fillResult({
     big: won0 === null ? '和' : won0 ? '勝' : '敗', small: won0 === null ? t('res.draw') : G.mode === '2p' ? t('res.win2p', { who }) : won0 ? t('res.win') : t('res.lose'),
     reason: how === 'king' ? t('res.king', { who, loser }) : t('res.time'), table: true, note, next,
-    stars: G.opp && !AUTOPLAY && winner === 0 ? G.oppStars : null, starRule: t('opp.starRule')
+    stars: G.opp && !AUTOPLAY && winner === 0 ? G.oppStars : null, starRule: t('opp.starRule'), review: G.opp && !AUTOPLAY ? mindReview(1) : []
   });
   setTimeout(() => showScreen('over'), 1600);
 }
@@ -2855,6 +2861,8 @@ function fillResult(o) {
     tb.style.display = '';
   } else tb.style.display = 'none';
   $('rNote').textContent = o.note || '';
+  // the rival's own review of the game: what it saw and decided, in its order (see mind.js)
+  const rv = o.review || []; $('rReview').parentNode.classList.toggle('has-review', rv.length > 0); $('rReview').innerHTML = rv.length ? `<b>${t('rvw.head', { name: G.opp ? on(G.opp, 'name') : '' })}</b><br>` + rv.map((e) => t('rvw.' + e.key, { t: fmtTime(Math.max(0, e.tl)), def: e.def ?? '' })).join('<br>') : '';
   nextScen = o.next; $('rNext').style.display = o.next ? '' : 'none'; $('rNext').className = 'btn'; if (o.next) $('rNext').textContent = o.next.label;
   $('rAgain').className = o.next ? 'btn ghost' : 'btn';
 }
@@ -3130,4 +3138,5 @@ async function boot() {
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
+initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
 window.__rts = { grad: () => showGraduation(() => { renderRoster(); go('roster'); }), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
