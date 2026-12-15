@@ -111,7 +111,7 @@ export function mindThink(tm, c) {
   // a word that it remembers the player, after the greeting
   if (S.remembered && !M.said[tm].remember && G.time > 22) { M.said[tm].remember = true; say(tm, 'remember'); }
   // the last gamble: behind near the end, everything goes at the king
-  if (sp.last && G.timeLeft < 45 && G.score[tm] < G.score[foe] - 30 && !(P && P.kind === 'last')) { setPlan(tm, 'last', 60); say(tm, 'last'); }
+  if (sp.last && G.timeLeft < 45 && G.score[tm] < G.score[foe] - 30 && !(P && P.kind === 'last')) { setPlan(tm, 'last', 60, 'last'); say(tm, 'last'); }
   // reading the player (국수, 기신): after the opening, and again every 30 s
   if (sp.counter && G.time > 35 && G.time - (S.readAt || 0) > 30 && !(P && P.kind === 'last')) {
     S.readAt = G.time;

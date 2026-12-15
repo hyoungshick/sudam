@@ -1,38 +1,95 @@
-// The relay for 둘이서: two devices join a room by its code, the server names one of them the 판주 (the one that runs the
-// game) at random and hands every message from one to the other. It never looks inside a game.
+// The relay for 둘이서: two devices meet at a table, the server names one of them the 판주 (the one that runs the game)
+// at random and hands every message from one to the other. It never looks inside a game.
+// Tables are of three kinds: quick (rated; a queue that pairs players of like strength, not listed), open (listed for
+// anyone to take, not rated) and friend (by code or link only, not rated). Without accounts (tests) a table is free.
 // A device that drops keeps its seat for a while and may come back with its seat key; a 판주 that stays connected but
-// sends no board for too long (its app left in the background) loses the game.
+// sends no board for too long (its app left in the background) loses the game. When a game ends both devices report
+// the result; the server compares the two reports and records the game (and, for a quick game, the new ratings).
 //   node server/relay.mjs            (PORT, default 8787; DELAY_MS delays every message, for testing lag)
 import { WebSocketServer } from 'ws';
 import { randomInt, randomBytes } from 'node:crypto';
 
 const PORT = +process.env.PORT || 8787, MAX_MSG = 256 * 1024, ROOM_IDLE_MS = 10 * 60 * 1000;
 const OVER_KEEP_MS = 120000, AWAY_MS = +process.env.AWAY_MS || 30000, STALL_MS = +process.env.STALL_MS || 20000, DELAY_MS = +process.env.DELAY_MS || 0;
-const rooms = new Map();
+const REPORT_MS = 10000, REMATCH_MS = 20000;
 const CODE_ABC = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const newCode = () => { let c; do { c = ''; for (let i = 0; i < 6; i++) c += CODE_ABC[randomInt(CODE_ABC.length)]; } while (rooms.has(c)); return c; }; // code -> { seats: [{ key, ws, role, goneAt }], at, started, over, hostAt }
 const tell = (ws, o) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const later = (f) => { if (DELAY_MS) setTimeout(f, DELAY_MS); else f(); };
+// how far apart two ratings may be, for a player who has waited ms: 75 points, 15 more each second, no limit after 40 s;
+// half as wide again while the rating is still provisional
+export const reach = (ms, rd) => (ms >= 40000 ? Infinity : (75 + 15 * ms / 1000) * (rd > 110 ? 1.5 : 1));
 
-function finish(code, room, loserSeat, why) {
-  if (room.over) return; room.over = true; room.overAt = Date.now(); room.loser = loserSeat; room.why = why;
-  for (const s of room.seats) tell(s.ws, s === loserSeat ? { s: 'lost', why } : { s: 'left', why });
-}
-
-// opts: a port number, or { server, path } to share an HTTP server, { minV } the oldest link version let in, and { ticket } to let in only signed-in players:
-// ticket(t) gives the player's id for a ticket from the lobby, or null
+// opts: a port number, or { server, path } to share an HTTP server, and these, all optional:
+//   minV          the oldest link version let in
+//   ticket(t)     the player's id for a ticket from the lobby, or 0 (with it, only signed-in players get in)
+//   nameOf(id), ratingOf(id) -> { r, rd }
+//   onStart(kind, a, b) -> game id;  onEnd(id, result, how, { reports, flags }) -> { rated, a: {before, after, rd}, b: {...} }
+//   suspect(id)   true for a player not to be made the 판주 against a trusted one
+//   ipOf(req)     the caller's address
 export function startRelay(opts = PORT) {
   const o = typeof opts === 'number' ? { port: opts } : opts;
+  const rooms = new Map(), lastOpp = new Map(); // code -> room; player -> { id, at }
+  const newCode = () => { let c; do { c = ''; for (let i = 0; i < 6; i++) c += CODE_ABC[randomInt(CODE_ABC.length)]; } while (rooms.has(c)); return c; };
   const wss = new WebSocketServer(o.server ? { server: o.server, path: o.path || '/play', maxPayload: MAX_MSG } : { port: o.port, maxPayload: MAX_MSG });
   // per address: how many links at once; per link: how many messages a second (a game sends about twenty)
   const perIp = new Map(), MAX_LINKS = +process.env.MAX_LINKS || 20, MAX_RATE = 300;
   let draining = false;
+
+  const begin = (room) => {
+    // the 판주 is drawn by lot, unless just one of the two is not trusted (see accounts.suspect), or failing that just
+    // one says it is a weak device: then the other runs the game
+    const [a, b] = room.seats, sa = !!(a.player && o.suspect && o.suspect(a.player)), sb = !!(b.player && o.suspect && o.suspect(b.player));
+    const host = sa !== sb ? (sa ? 1 : 0) : a.weak !== b.weak ? (a.weak ? 1 : 0) : randomInt(2), seed = randomInt(1, 60000);
+    room.started = true; room.hostAt = Date.now(); room.startAt = Date.now();
+    room.seats.forEach((s, i) => { s.role = i === host ? 'host' : 'guest'; });
+    const H = room.seats[host], G = room.seats[1 - host];
+    if (room.kind === 'quick' && H.player && G.player) { lastOpp.set(H.player, { id: G.player, at: Date.now() }); lastOpp.set(G.player, { id: H.player, at: Date.now() }); }
+    if (o.onStart && room.kind !== 'free') room.gameId = o.onStart(room.kind, H.player, G.player);
+    for (const s of room.seats) {
+      const other = s === H ? G : H, rk = other.player && o.ratingOf ? o.ratingOf(other.player) : null;
+      tell(s.ws, { s: 'ready', role: s.role, seed, kind: room.kind, peer: o.nameOf && other.player ? o.nameOf(other.player) : null, peerRating: rk ? { r: Math.round(rk.r), rd: Math.round(rk.rd) } : null });
+    }
+  };
+  // the game is over: work out the result from what the relay saw and what the devices reported, and record it once
+  const record = (room) => {
+    if (room.recorded) return; room.recorded = true;
+    let result, how;
+    if (room.loser) { result = room.loser.role === 'host' ? 'b' : 'a'; how = room.why; }
+    else {
+      const side = (w) => (w === 0 ? 'a' : w === 1 ? 'b' : w === -1 ? 'draw' : null);
+      const h = room.reports.host, g = room.reports.guest, rh = h && side(h.w), rg = g && side(g.w);
+      if (rh && rg) { result = rh === rg ? rh : 'disputed'; how = rh === rg ? h.how : 'disputed'; }
+      else if (rh || rg) { result = rh || rg; how = (h || g).how; }
+      else { result = 'void'; how = 'none'; }
+    }
+    room.result = result;
+    if (!room.gameId || !o.onEnd) return;
+    const side = (w) => (w === 0 ? 'a' : w === 1 ? 'b' : w === -1 ? 'draw' : undefined), rh = room.reports.host, rg = room.reports.guest;
+    const r = o.onEnd(room.gameId, result, how, { reports: { a: rh && side(rh.w), b: rg && side(rg.w) }, flags: [...room.flags] });
+    if (r && r.rated) for (const s of room.seats) { const me = s.role === 'host' ? r.a : r.b; tell(s.ws, { s: 'rating', ...me }); s.rating = me; }
+  };
+  const finish = (room, loserSeat, why) => {
+    if (room.over) return; room.over = true; room.overAt = Date.now(); room.loser = loserSeat; room.why = why;
+    for (const s of room.seats) tell(s.ws, s === loserSeat ? { s: 'lost', why } : { s: 'left', why });
+    record(room);
+  };
+  // two quick players may meet: same app version, not the same person, not the opponent of the last game a moment ago,
+  // and close enough in rating for both of them; the closer the better (Infinity: no)
+  const fit = (x, y, now) => {
+    const a = x.seats[0], b = y.seats[0];
+    if (!a || !b || !a.ws || !b.ws || a.v !== b.v || a.player && a.player === b.player) return Infinity;
+    const la = lastOpp.get(a.player); if (la && la.id === b.player && now - la.at < REMATCH_MS) return Infinity;
+    const d = Math.abs((a.r || 1500) - (b.r || 1500));
+    return d <= reach(now - x.at, a.rd || 350) && d <= reach(now - y.at, b.rd || 350) ? d : Infinity;
+  };
+  const waitingQuick = () => [...rooms.values()].filter((r) => r.kind === 'quick' && !r.started && !r.over && r.seats.length === 1 && r.seats[0].ws);
+
   wss.on('connection', (ws, req) => {
     const ip = o.ipOf ? o.ipOf(req) : req.socket.remoteAddress || '', n = (perIp.get(ip) || 0) + 1; perIp.set(ip, n);
     ws.on('close', () => { const k = perIp.get(ip) - 1; if (k > 0) perIp.set(ip, k); else perIp.delete(ip); });
     if (n > MAX_LINKS) { tell(ws, { s: 'error', why: 'busy' }); ws.close(); return; }
     let rateAt = 0, rateN = 0;
-    const q = new URL(req.url, 'http://x').searchParams, key = q.get('seat') || '', quick = q.get('quick') === '1', pub = quick || q.get('pub') === '1';
+    const q = new URL(req.url, 'http://x').searchParams, key = q.get('seat') || '';
     let code = (q.get('room') || '').slice(0, 16).toUpperCase();
     if (!/^[A-Z0-9]{3,16}$/.test(code)) { tell(ws, { s: 'error', why: 'room' }); ws.close(); return; }
     // every kind of device (web, Android, iOS) speaks the same link; what must match is its version. An app too old for
@@ -41,70 +98,104 @@ export function startRelay(opts = PORT) {
     if (o.minV && v < o.minV) { tell(ws, { s: 'error', why: 'version', need: o.minV }); ws.close(); return; }
     let player = 0;
     if (o.ticket && !key) { player = o.ticket(q.get('ticket') || ''); if (!player) { tell(ws, { s: 'error', why: 'login' }); ws.close(); return; } }
-    // quick play: sit at the open table that has waited longest (not one's own), or open a new one for the next comer
-    if (quick && !key) {
-      let best = null;
-      for (const [c, r] of rooms) if (r.pub && !r.started && !r.over && r.seats.length === 1 && r.seats[0].ws && r.seats[0].v === v && r.seats[0].player !== player && (!best || r.at < best[1].at)) best = [c, r];
-      code = best ? best[0] : newCode();
-    }
-    let room = rooms.get(code), seat = null;
+    const kind = !o.ticket ? 'free' : q.get('quick') === '1' ? 'quick' : q.get('pub') === '1' ? 'open' : 'friend';
+    let seat = null;
+
     if (key) {
       // coming back to a seat
-      seat = room ? room.seats.find((s) => s.key === key) : null;
+      const room = rooms.get(code); seat = room ? room.seats.find((s) => s.key === key) : null;
       if (!seat) { tell(ws, { s: 'error', why: 'gone' }); ws.close(); return; } // the room is not known (any more): the server was restarted, or too long has passed
-      if (room.over) { tell(ws, room.loser ? { s: room.loser === seat ? 'lost' : 'left', why: room.why } : { s: 'over' }); ws.close(); return; } // came back too late: the game was decided meanwhile
+      if (room.over) { tell(ws, room.loser ? { s: room.loser === seat ? 'lost' : 'left', why: room.why } : { s: 'over', result: room.result }); if (seat.rating) tell(ws, { s: 'rating', ...seat.rating }); ws.close(); return; } // came back too late
       if (seat.ws && seat.ws !== ws) try { seat.ws.close(); } catch (_) { /* the old link */ }
       seat.ws = ws; seat.goneAt = 0; if (seat.role === 'host') room.hostAt = Date.now();
       tell(ws, { s: 'rejoined', role: seat.role }); for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'back' });
     } else {
       if (draining) { tell(ws, { s: 'error', why: 'restart' }); ws.close(); return; } // being restarted: no new games for a moment
-      if (!room) { room = { seats: [], at: Date.now(), started: false, over: false, hostAt: 0, pub, nick: o.nameOf && player ? o.nameOf(player) : null }; rooms.set(code, room); }
-      if (room.seats.length >= 2 || room.started) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
-      if (room.seats.length && room.seats[0].v !== v) { tell(ws, { s: 'error', why: 'version', need: Math.max(v, room.seats[0].v) }); if (room.seats[0].v < v) tell(room.seats[0].ws, { s: 'old', need: v }); ws.close(); return; }
-      if (player && room.seats.some((s) => s.player === player)) { tell(ws, { s: 'error', why: 'self' }); ws.close(); return; } // not against oneself
-      seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0, player, v, weak }; room.seats.push(seat);
-      tell(ws, { s: 'joined', n: room.seats.length, seat: seat.key, code });
-      if (room.seats.length === 2) {
-        // the 판주 is drawn by lot, unless just one of the two says it is a weak device: then the other runs the game
-        const [a, b] = room.seats, host = a.weak !== b.weak ? (a.weak ? 1 : 0) : randomInt(2), seed = randomInt(1, 60000); room.started = true; room.hostAt = Date.now();
-        room.seats.forEach((s, i) => { s.role = i === host ? 'host' : 'guest'; const other = room.seats[1 - i]; tell(s.ws, { s: 'ready', role: s.role, seed, peer: o.nameOf && other.player ? o.nameOf(other.player) : null }); });
+      const rk = player && o.ratingOf ? o.ratingOf(player) : null;
+      seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0, player, v, weak, r: rk ? rk.r : 1500, rd: rk ? rk.rd : 350, room: null };
+      let room;
+      if (kind === 'quick') {
+        // the closest waiting player within reach, or a new place in the queue
+        const now = Date.now(), me = { seats: [seat], at: now }; let best = null, bd = Infinity;
+        for (const r of waitingQuick()) { const d = fit(r, me, now); if (d < bd) { bd = d; best = r; } }
+        room = best || { code: newCode(), kind, seats: [], at: now, started: false, over: false, hostAt: 0, reports: {}, flags: new Set() };
+      } else {
+        room = rooms.get(code) || { code, kind, seats: [], at: Date.now(), started: false, over: false, hostAt: 0, reports: {}, flags: new Set(), nick: o.nameOf && player ? o.nameOf(player) : null, r: seat.r, rd: seat.rd };
+        if (room.kind === 'quick') { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; } // a quick table is not joined by its code
+        if (room.seats.length >= 2 || room.started) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
+        if (room.seats.length && room.seats[0].v !== v) { tell(ws, { s: 'error', why: 'version', need: Math.max(v, room.seats[0].v) }); if (room.seats[0].v < v) tell(room.seats[0].ws, { s: 'old', need: v }); ws.close(); return; }
+        if (player && room.seats.some((s) => s.player === player)) { tell(ws, { s: 'error', why: 'self' }); ws.close(); return; } // not against oneself
       }
+      rooms.set(room.code, room); seat.room = room; room.seats.push(seat);
+      tell(ws, { s: 'joined', n: room.seats.length, seat: seat.key, code: room.code, kind: room.kind });
+      if (room.seats.length === 2) begin(room);
     }
+
     ws.on('message', (data, isBinary) => {
-      if (seat.ws !== ws) return; room.at = Date.now();
+      const room = seat.room; if (seat.ws !== ws) return; room.at = Date.now();
       const sec = (room.at / 1000) | 0; if (sec !== rateAt) { rateAt = sec; rateN = 0; } if (++rateN > MAX_RATE) { ws.close(); return; }
       if (isBinary) { if (seat.role === 'host') room.hostAt = Date.now(); }
-      else if (data.length < 64) { let m = null; try { m = JSON.parse(data.toString()); } catch (_) { return; } if (m && m.s === 'over') { room.over = true; room.overAt = Date.now(); return; } }
+      else if (data.length < 96) {
+        let m = null; try { m = JSON.parse(data.toString()); } catch (_) { return; }
+        // a device reports how its game ended: { s: 'over', w: 0 | 1 | -1, how }
+        // the drawing device found something the rules do not allow in the boards it was sent: { s: 'flag', why }
+        if (m && m.s === 'flag') { if (room.started && seat.role === 'guest' && room.flags.size < 8) room.flags.add(String(m.why || '').slice(0, 12)); return; }
+        if (m && m.s === 'over') {
+          if (room.started && seat.role && !room.reports[seat.role]) room.reports[seat.role] = { w: m.w, how: String(m.how || '').slice(0, 12) };
+          if (!room.over) { room.over = true; room.overAt = Date.now(); }
+          if (room.reports.host && room.reports.guest) record(room);
+          return;
+        }
+      }
       const peer = room.seats.find((s) => s !== seat);
       if (peer && peer.ws && peer.ws.readyState === 1) later(() => { if (peer.ws && peer.ws.readyState === 1) peer.ws.send(data, { binary: isBinary }); });
     });
     ws.on('close', () => {
-      if (seat.ws !== ws) return; seat.ws = null; seat.goneAt = Date.now();
-      if (room.over) { for (const s of room.seats) tell(s.ws, { s: 'gone' }); return; } // (the room itself is kept a little longer, for a device that comes back late to learn how it ended)
-      if (!room.started) { room.seats = room.seats.filter((s) => s !== seat); if (!room.seats.length) rooms.delete(code); return; }
+      const room = seat.room; if (!room || seat.ws !== ws) return; seat.ws = null; seat.goneAt = Date.now();
+      if (room.over) { for (const s of room.seats) tell(s.ws, { s: 'gone' }); return; } // (the room is kept a little longer, for a device that comes back late to learn how it ended)
+      if (!room.started) { room.seats = room.seats.filter((s) => s !== seat); if (!room.seats.length) rooms.delete(room.code); return; }
       for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'away', ms: AWAY_MS });
     });
     ws.on('error', () => {});
     ws.on('pong', () => { ws.alive = true; });
   });
+
   const sweep = setInterval(() => {
     const now = Date.now();
+    // the queue: as the waits grow, pairs come within reach. The later of the two moves to the earlier one's table
+    const wq = waitingQuick().sort((a, b) => a.at - b.at);
+    const pairs = [];
+    for (let i = 0; i < wq.length; i++) for (let j = i + 1; j < wq.length; j++) { const d = fit(wq[i], wq[j], now); if (d < Infinity) pairs.push([d, wq[i], wq[j]]); }
+    pairs.sort((x, y) => x[0] - y[0]);
+    const used = new Set();
+    for (const [, x, y] of pairs) {
+      if (used.has(x) || used.has(y)) continue; used.add(x); used.add(y);
+      const s = y.seats[0]; rooms.delete(y.code); y.seats = []; s.room = x; x.seats.push(s);
+      tell(s.ws, { s: 'moved', code: x.code }); begin(x);
+    }
     for (const [code, r] of rooms) {
       if (r.started && !r.over) {
         const gone = r.seats.find((s) => !s.ws && now - s.goneAt > AWAY_MS);
-        if (gone) finish(code, r, gone, 'away'); // did not come back in time
-        else { const h = r.seats.find((s) => s.role === 'host'); if (h && h.ws && r.seats.every((s) => s.ws) && now - r.hostAt > STALL_MS) finish(code, r, h, 'stall'); }
+        if (gone) finish(r, gone, 'away'); // did not come back in time
+        else { const h = r.seats.find((s) => s.role === 'host'); if (h && h.ws && r.seats.every((s) => s.ws) && now - r.hostAt > STALL_MS) finish(r, h, 'stall'); }
       }
-      if (now - r.at > ROOM_IDLE_MS || (r.over ? now - (r.overAt || r.at) > OVER_KEEP_MS && !r.seats.some((s) => s.ws) : !r.seats.some((s) => s.ws) && (!r.started || now - r.at > AWAY_MS * 2))) { for (const s of r.seats) if (s.ws) s.ws.close(); rooms.delete(code); }
+      if (r.over && !r.recorded && now - r.overAt > REPORT_MS) record(r); // one report never came
+      if (now - r.at > ROOM_IDLE_MS || (r.over ? now - (r.overAt || r.at) > OVER_KEEP_MS && !r.seats.some((s) => s.ws) : !r.seats.some((s) => s.ws) && (!r.started || now - r.at > AWAY_MS * 2))) {
+        if (r.started && !r.over) { r.over = true; record(r); }
+        for (const s of r.seats) if (s.ws) s.ws.close(); rooms.delete(code);
+      }
     }
+    for (const [p, l] of lastOpp) if (now - l.at > REMATCH_MS) lastOpp.delete(p);
   }, 1000);
   // a ping every 25 s keeps phone networks and proxies from dropping a quiet link, and finds links that died without a word
   const beat = setInterval(() => { for (const ws of wss.clients) { if (ws.alive === false) { ws.terminate(); continue; } ws.alive = false; try { ws.ping(); } catch (_) { /* closing */ } } }, 25000);
   sweep.unref(); beat.unref(); wss.on('close', () => { clearInterval(sweep); clearInterval(beat); });
-  // games being played now; and, before a restart: take no new games and wait (up to ms) for those to end
-  // the open tables anyone may sit at: one player waiting, newest last
-  wss.openRooms = (player, v) => { const out = []; for (const [code, r] of rooms) if (r.pub && !r.started && !r.over && r.seats.length === 1 && r.seats[0].ws && r.seats[0].player !== player && (!v || r.seats[0].v === v)) out.push({ code, nick: r.nick, since: r.at }); return out.sort((a, b) => a.since - b.since).slice(0, 30); };
-  wss.playing = () => { let n = 0; for (const r of rooms.values()) if (r.started && !r.over) n++; return n; };
+  // the open tables anyone may sit at: one player waiting, the longest wait first
+  wss.openRooms = (player, v) => { const out = []; for (const [code, r] of rooms) if (r.kind === 'open' && !r.started && !r.over && r.seats.length === 1 && r.seats[0].ws && r.seats[0].player !== player && (!v || r.seats[0].v === v)) out.push({ code, nick: r.nick, since: r.at, r: Math.round(r.r), rd: Math.round(r.rd) }); return out.sort((a, b) => a.since - b.since).slice(0, 30); };
+  // how many are waiting for a quick game, and how many games are being played (shown in the lobby)
+  wss.counts = () => ({ waiting: waitingQuick().length, playing: wss.playing() });
+  wss.playing = () => { let k = 0; for (const r of rooms.values()) if (r.started && !r.over) k++; return k; };
+  // before a restart: take no new games and wait (up to ms) for those being played to end
   wss.drain = (ms) => new Promise((res) => { draining = true; const until = Date.now() + ms, t = setInterval(() => { if (!wss.playing() || Date.now() > until) { clearInterval(t); for (const r of rooms.values()) for (const s of r.seats) tell(s.ws, { s: 'error', why: 'restart' }); res(); } }, 250); });
   return wss;
 }

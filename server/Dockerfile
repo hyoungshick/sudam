@@ -4,6 +4,6 @@ FROM node:22-alpine
 WORKDIR /app
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev
-COPY server/app.mjs server/auth.mjs server/db.mjs server/mail.mjs server/pages.mjs server/relay.mjs server/admin.mjs ./
+COPY server/app.mjs server/glicko.mjs server/auth.mjs server/db.mjs server/mail.mjs server/pages.mjs server/relay.mjs server/admin.mjs ./
 EXPOSE 8080
 CMD ["node", "--no-warnings", "app.mjs"]

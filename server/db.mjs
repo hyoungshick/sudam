@@ -43,6 +43,27 @@ const STEPS = [
    CREATE TABLE tombstones (hash TEXT PRIMARY KEY, until INTEGER NOT NULL, why TEXT); -- an identity that may not sign up again yet
    CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, player INTEGER, what TEXT NOT NULL, detail TEXT, ip TEXT);
    CREATE INDEX audit_player ON audit(player); CREATE INDEX audit_at ON audit(at);`,
+  // 3: ratings (Glicko-2) and the record of games
+  `ALTER TABLE players ADD COLUMN rating REAL NOT NULL DEFAULT 1500;
+   ALTER TABLE players ADD COLUMN rd REAL NOT NULL DEFAULT 350;
+   ALTER TABLE players ADD COLUMN vol REAL NOT NULL DEFAULT 0.06;
+   ALTER TABLE players ADD COLUMN rated_games INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE players ADD COLUMN rated_at INTEGER;
+   ALTER TABLE players ADD COLUMN host_flags INTEGER NOT NULL DEFAULT 0;   -- games this player ran that the other device found impossible
+   ALTER TABLE players ADD COLUMN flags_raised INTEGER NOT NULL DEFAULT 0; -- games in which this player's device raised such a flag
+   ALTER TABLE players ADD COLUMN disputes INTEGER NOT NULL DEFAULT 0;     -- games whose two reports disagreed
+   CREATE TABLE games (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL,                  -- quick (rated) | open | friend
+     a INTEGER, b INTEGER,                -- the players: a ran the game (판주), b drew it
+     started_at INTEGER NOT NULL, ended_at INTEGER,
+     result TEXT,                         -- a | b | draw | void | disputed
+     how TEXT, rated INTEGER NOT NULL DEFAULT 0,
+     a_before REAL, a_after REAL, b_before REAL, b_after REAL,
+     flags TEXT,                          -- what the drawing device found impossible, if anything
+     season INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE INDEX games_a ON games(a, ended_at); CREATE INDEX games_b ON games(b, ended_at);`,
 ];
 export const DB_VERSION = STEPS.length;
 

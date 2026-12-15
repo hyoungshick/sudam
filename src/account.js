@@ -39,6 +39,7 @@ export function makeAccount(api) {
   A.resend = () => call('POST', '/me/guardian/resend', {});
   A.setNick = (nick) => call('POST', '/me/nick', { nick });
   A.rooms = (v) => call('GET', '/rooms?v=' + v);
+  A.games = () => call('GET', '/me/games');
   A.ticket = async () => (await call('POST', '/ticket', {})).ticket || null;
   A.signOut = async () => { try { await call('POST', '/auth/logout', {}); } catch (_) { /* offline: the keys go from this device all the same */ } clear(); };
   A.signOutOthers = () => call('POST', '/auth/logout-others', {});
@@ -54,4 +55,11 @@ export function googleButton(el, clientId, nonce, onToken, onFail) {
   const draw = () => { el.textContent = ''; window.google.accounts.id.initialize({ client_id: clientId, nonce, callback: (r) => onToken(r.credential), ux_mode: 'popup' }); window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill' }); };
   if (window.google && window.google.accounts) { draw(); return; }
   const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = draw; s.onerror = () => { s.remove(); if (onFail) onFail(); }; document.head.appendChild(s);
+}
+// a rating as the 급 and 단 of 바둑: under 1100 is 18급, then a 급 every 50 points up to 1급 (1900-1949), then 초단 from
+// 1950 and a 단 every 75 points up to 9단 (2550 and over). While the rating is still settling (RD over 110) a ? follows
+export function rankOf(r, rd, t) {
+  const n = r < 1100 ? 18 : r < 1950 ? 17 - Math.floor((r - 1100) / 50) : 0;
+  const s = n ? t('rank.kyu', { n }) : (() => { const d = Math.min(9, 1 + Math.floor((r - 1950) / 75)); return d === 1 ? t('rank.dan1') : t('rank.dan', { n: d }); })();
+  return rd > 110 ? s + '?' : s;
 }
