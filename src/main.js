@@ -6,6 +6,7 @@ import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
 import { t, tx, getLang, setLang, applyDom, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
+import { makeAccount, googleButton } from './account.js';
 import { openLink, encodeSnap, decodeSnap, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
@@ -1901,19 +1902,20 @@ function playTurn(T) {
 // rival and sends the board 15 times a second; the other device shows what it is sent and sends back what its hand made
 // (a seal begun, a seal or a line finished). Moving bands and the charge on the king are not carried yet.
 const SNAP_DT = 1 / 15;
-function netJoin(code, seat) {
-  const url = (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION + (seat ? '&seat=' + seat : '');
+function netJoin(code, seat, ticket) {
+  // through the account server when signed in (NET.base), else an open relay for trying things out
+  const url = (NET.base || (Q.get('relay') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.hostname + ':8787')) + '/') + '?room=' + encodeURIComponent(code) + '&v=' + NET_VERSION + (seat ? '&seat=' + seat : '') + (ticket ? '&ticket=' + encodeURIComponent(ticket) : '');
   NET.code = code; if (!seat) NET.state = 'joining';
   const link = openLink(url, {
     text: (m) => {
       if (NET.link !== link) return;
       if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; toast(t('net.wait')); }
-      else if (m.s === 'ready') netStart(m.role, m.seed);
+      else if (m.s === 'ready') { netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer })), 1600); }
       else if (m.s === 'rejoined') { NET.state = 'playing'; NET.tries = 0; toast(t('net.back')); if (NET.role === 'host') NET.full = true; else netSend({ t: 'full' }); }
       else if (m.s === 'away') { if (G && !G.over) toast(t('net.away')); }
       else if (m.s === 'back') { if (G && !G.over) toast(t('net.peerBack')); if (NET.role === 'host') NET.full = true; }
       else if (m.s === 'left' || m.s === 'lost') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(m.s === 'left' ? ME : 1 - ME, m.s === 'left' ? 'left' : 'lost'); } }
-      else if (m.s === 'error') { NET.state = 'error'; toast(t(m.why === 'full' ? 'net.full' : 'net.fail')); if (G && !G.over && NET.role) { showScreen(null); endGame(1 - ME, 'lost'); } }
+      else if (m.s === 'error') { NET.state = 'error'; toast(t(m.why === 'full' ? 'net.full' : m.why === 'login' ? 'n.err.login' : m.why === 'self' ? 'n.err.self' : 'net.fail')); onlineShow(); if (G && !G.over && NET.role) { showScreen(null); endGame(1 - ME, 'lost'); } }
       else if (NET.role === 'host') { if (m.t === 'full') { NET.full = true; return; } NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
     },
     bin: (b) => { if (NET.link === link && NET.role === 'guest') netApply(b); },
@@ -2049,7 +2051,7 @@ function netSounds() {
   for (const k of NET_SOUNDS) { const f = AU[k]; if (typeof f !== 'function') continue; AU[k] = function (...a) { if (NET.rec && NET.ev.length < 80 && a.every((v) => v === null || typeof v !== 'object')) NET.ev.push(['au', k, a]); return f.apply(AU, a); }; }
 }
 function netResign() { showScreen(null); if (NET.role === 'guest') { netSend({ t: 'rs' }); return; } endGame(1 - ME, 'resign'); netHostTick(1); }
-function netLeave() { const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
+function netLeave() { NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
 
 function netGuestTick(dt) {
   G.time += dt; if (G.over) return;
@@ -2062,6 +2064,48 @@ function netGuestTick(dt) {
   if (NET.gotAt && NET.state === 'playing' && performance.now() - NET.gotAt > 4000 && performance.now() - (NET.stallAt || 0) > 6000) { NET.stallAt = performance.now(); toast(t('net.stall')); }
   updateHud();
 }
+// ---- the online screen: sign in, choose a name, make or join a room
+const ONLINE_API = (Q.get('api') || '').replace(/\/$/, '');
+let ACC = null, delArmed = 0, nickEdit = false;
+function onlineShow(msg) {
+  if (curScreen !== 'online') return;
+  const p = ACC && ACC.player, box = !ACC || !ACC.config || ACC.config.status ? '' : !p ? 'nSign' : !p.nick || nickEdit ? 'nNick' : 'nLobby';
+  for (const id of ['nSign', 'nNick', 'nLobby']) $(id).classList.toggle('on', id === box);
+  $('nTitle').textContent = t('n.title'); $('nSignL').textContent = t('n.signL'); $('nDev').textContent = t('n.dev'); $('nNickL').textContent = t('n.nickL'); $('nNickOk').textContent = t('n.ok');
+  $('nMake').textContent = t('n.make'); $('nJoin').textContent = t('n.join'); $('nCode').placeholder = t('n.code'); $('nRename').textContent = t('n.rename'); $('nOut').textContent = t('n.out'); $('nDelete').textContent = t('n.delete');
+  $('nMsg').textContent = msg !== undefined ? msg : !ACC || !ACC.config ? t('n.loading') : ACC.config.status ? t('n.noServer') : '';
+  if (p) { $('nWho').textContent = t('n.who', { nick: p.nick || '' }); $('nRename').style.display = p.nickFree ? '' : 'none'; }
+  if (box === 'nSign') {
+    $('nDev').style.display = ACC.config.dev ? '' : 'none';
+    const native = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    if (native) $('nGoogle').textContent = t('n.appSoon');
+    else if (ACC.config.googleClientId && !$('nGoogle').dataset.on) { $('nGoogle').dataset.on = '1'; googleButton($('nGoogle'), ACC.config.googleClientId, async (tok) => { const r = await ACC.google(tok); onlineShow(r.token ? '' : t('n.err.token')); }); }
+  }
+  if (NET.state !== 'waiting') $('nRoom').textContent = '';
+}
+async function openOnline() {
+  go('online'); onlineShow();
+  if (!ACC) ACC = makeAccount(ONLINE_API);
+  try { await ACC.load(); } catch (_) { ACC.config = { status: 0 }; }
+  if (ACC.config && ACC.config.status === 200) delete ACC.config.status;
+  onlineShow();
+}
+async function onlineJoin(code) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length < 3) { onlineShow(t('n.code')); return; }
+  const ticket = await ACC.ticket(); if (!ticket) { onlineShow(t('n.err.login')); return; }
+  NET.base = ACC.ws(); netJoin(code, null, ticket);
+  $('nRoom').innerHTML = t('n.room', { code });
+}
+$('nDev').onclick = async () => { let id = null; try { id = localStorage.getItem('sudam.devid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); localStorage.setItem('sudam.devid', id); } } catch (_) { id = 'dev-' + Math.random().toString(36).slice(2, 10); } const r = await ACC.dev(id); onlineShow(r.token ? '' : t('n.err.token')); };
+$('nNickOk').onclick = async () => { const r = await ACC.setNick($('nNickIn').value); if (r.player) nickEdit = false; onlineShow(r.error ? t('n.err.' + r.error) : ''); };
+$('nNickIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nNickOk').click(); e.stopPropagation(); });
+$('nCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nJoin').click(); e.stopPropagation(); });
+$('nMake').onclick = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += A[(Math.random() * A.length) | 0]; onlineJoin(c); };
+$('nJoin').onclick = () => onlineJoin($('nCode').value);
+$('nRename').onclick = () => { nickEdit = true; $('nNickIn').value = ACC.player.nick || ''; onlineShow(); };
+$('nOut').onclick = async () => { await ACC.signOut(); onlineShow(); };
+$('online').querySelector('[data-back]').addEventListener('click', () => { if (NET.state === 'waiting' || NET.state === 'joining') netLeave(); });
+$('nDelete').onclick = async () => { if (performance.now() - delArmed > 5000 || !delArmed) { delArmed = performance.now(); onlineShow(t('n.deleteAsk')); return; } delArmed = 0; await ACC.remove(); onlineShow(t('n.deleted')); };
 function endGame(winner, how) {
   if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
   G.over = { winner, how };
@@ -2633,7 +2677,7 @@ function hintOnce(key, text, times) { if ((HINTS[key] || 0) >= (times || 1)) ret
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
-const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue'];
+const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
 const back = {};
 let curScreen = null, lastStart = null, nextScen = null;
 function showScreen(id) {
@@ -2659,9 +2703,9 @@ function refreshTitle() {
 
 // title
 $('mPlay').onclick = () => { renderRoster(); go('roster'); };
-$('m2P').onclick = () => openSetup('2p');
+$('m2P').onclick = () => { if (ONLINE_API) openOnline(); else openSetup('2p'); };
 // two players will come back as online play; until then the button is shown but cannot be pressed (?2p opens it for testing)
-if (!Q.has('2p')) $('m2P').disabled = true;
+if (!Q.has('2p') && !ONLINE_API) $('m2P').disabled = true;
 // a brand-new player (no step cleared or skipped yet) goes straight into the first game; the list comes after
 $('mScen').onclick = () => { if (!SCENARIOS.some((sc) => SCEN[sc.id] > 0 || SKIP[sc.id])) { startScenario(0); return; } renderScen(); go('scen'); };
 $('mRules').onclick = () => openRules(0);

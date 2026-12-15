@@ -345,6 +345,11 @@
   .opt-h { font-weight: 400; font-size: 15px; margin: 14px 0 4px; color: var(--ink2); letter-spacing: 0.1em; }
   .opt-p { font-size: 12px; line-height: 1.6; margin: 4px 0; color: var(--ink2); } .opt-p a { color: var(--ink2); }
   #opts .sheet { max-height: calc(100vh - 24px); overflow-y: auto; }
+  #online .sheet { max-height: calc(100vh - 24px); overflow-y: auto; }
+  .net-msg { min-height: 1.4em; font-size: 13px; color: var(--ink2); margin: 2px 0 8px; } .net-box { display: none; flex-direction: column; gap: 10px; } .net-box.on { display: flex; }
+  .net-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; } .net-row.small .btn { min-height: 34px; font-size: 13px; padding: 0 12px; }
+  .net-row input { flex: 1; min-width: 0; min-height: 42px; padding: 0 12px; font: inherit; font-size: 16px; border: 1px solid var(--ink3); border-radius: 8px; background: rgba(255,255,255,0.5); color: inherit; }
+  .net-room { font-size: 14px; } .net-room b { font-size: 22px; letter-spacing: 0.12em; } #nWho { font-size: 15px; }
   .en-art { position: absolute; inset: 0; }
   #ending .en-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; filter: saturate(0.6);
     -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 62%, #000 var(--spread), transparent calc(var(--spread) + 28%)); mask-image: radial-gradient(ellipse 70% 80% at 50% 62%, #000 var(--spread), transparent calc(var(--spread) + 28%)); }
@@ -760,6 +765,22 @@
 </div>
 
 <!-- ======================= settings and about -->
+<div class="screen hidden scrim" id="online">
+  <div class="panel sheet" style="width:min(520px,100%)">
+    <button class="x" data-back aria-label="×">×</button>
+    <div class="sheet-head"><h2 class="sheet-title brush" id="nTitle"></h2></div>
+    <div id="nMsg" class="net-msg"></div>
+    <div id="nSign" class="net-box"><div id="nSignL"></div><div id="nGoogle"></div><button class="btn ghost" id="nDev"></button></div>
+    <div id="nNick" class="net-box"><label id="nNickL" for="nNickIn"></label><div class="net-row"><input id="nNickIn" maxlength="12" autocomplete="off" spellcheck="false"><button class="btn" id="nNickOk"></button></div></div>
+    <div id="nLobby" class="net-box">
+      <div id="nWho"></div>
+      <div class="net-row"><button class="btn" id="nMake"></button></div>
+      <div class="net-row"><input id="nCode" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn ghost" id="nJoin"></button></div>
+      <div id="nRoom" class="net-room"></div>
+      <div class="net-row small"><button class="btn ghost" id="nRename"></button><button class="btn ghost" id="nOut"></button><button class="btn ghost" id="nDelete"></button></div>
+    </div>
+  </div>
+</div>
 <div class="screen hidden scrim" id="opts">
   <div class="panel sheet" style="width:min(560px,100%)">
     <button class="x" data-back aria-label="×">×</button>
