@@ -25,11 +25,11 @@
 ```sh
 # flyctl 설치 뒤
 fly auth login
-fly apps create sudam                 # 이름이 이미 있으면 다른 이름으로 만들고 fly.toml의 app도 고친다
+fly apps create hersoft-sudam                 # 이름이 이미 있으면 다른 이름으로 만들고 fly.toml의 app도 고친다
 fly volumes create sudam_data --region nrt --size 1
 fly secrets set SUDAM_SECRET="k1:$(openssl rand -base64 48)"
 fly secrets set GOOGLE_CLIENT_IDS="<웹 클라이언트 ID>,<안드로이드 클라이언트 ID>"
-fly secrets set PUBLIC_URL="https://sudam.fly.dev" CONTACT="<문의 전자우편>"
+fly secrets set PUBLIC_URL="https://hersoft-sudam.fly.dev" CONTACT="<문의 전자우편>"
 fly deploy
 ```
 

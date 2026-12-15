@@ -8,7 +8,7 @@ on:
     inputs:
       app:
         description: Fly app name (must match "app" in fly.toml)
-        default: sudam
+        default: hersoft-sudam
       region:
         description: Fly region
         default: nrt

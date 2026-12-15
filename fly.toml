@@ -1,6 +1,6 @@
 # The server of 둘이서 on Fly.io: one small machine in Tokyo with a 1 GB disk for the database.
 # One machine only: rooms live in memory and the database is a file, so do not scale the count up.
-app = "sudam"                 # must be a name free at Fly; change it here if "sudam" is taken
+app = "hersoft-sudam"        # must be a name free at Fly; it is also the address: https://hersoft-sudam.fly.dev
 primary_region = "nrt"
 kill_signal = "SIGTERM"
 kill_timeout = "5m"         # on a new deploy the server lets running games (three minutes) finish before it stops
@@ -17,7 +17,7 @@ kill_timeout = "5m"         # on a new deploy the server lets running games (thr
   # owned by hersoftproduct@gmail.com. Add the Android and iOS ids after the web one, comma separated.
   GOOGLE_CLIENT_IDS = "246337430561-agcd709rp3lsu3dlkjooppidlgp3ndqa.apps.googleusercontent.com"
   CONTACT = "hersoftproduct@gmail.com"
-  PUBLIC_URL = "https://sudam.fly.dev"
+  PUBLIC_URL = "https://hersoft-sudam.fly.dev"
   # secrets (fly secrets set ...): SUDAM_SECRET; later ORIGINS once there is a domain
 
 [mounts]
