@@ -262,5 +262,17 @@
   "en": "You have soldiers to spare. Double-click a band of ours to pick it, then double-click where it should go over the river. It fights whatever it meets on the way.",
   "ja": "兵に余裕があるの。味方の一団をダブルクリックして選び、川向こうの行き先をダブルクリックしなされ。途中で出会う敵と戦いながら渡っていくぞ。",
   "zh": "士兵很充足。双击我方队伍选中它，再双击河对岸的目的地。队伍会一路与遇到的敌人交战着过河。"
+ },
+ "tut-invade2": {
+  "ko": "또 한 무리가 들어왔네. 이번엔 어디를 막아야 할지 자네가 찾아보게.",
+  "en": "Another band has come in. This time, find for yourself which side to close.",
+  "ja": "また一群が入ってきたぞ。今度はどこをふさぐか、そなたが見つけてみなされ。",
+  "zh": "又有一队人闯进来了。这次自己找找该堵哪一边。"
+ },
+ "tut-capture2_ok": {
+  "ko": "스스로 해냈구먼. 이제 포위가 무엇인지 아는 걸세.",
+  "en": "You did it on your own. Now you know what encircling is.",
+  "ja": "自分でやってのけたな。これで包囲がわかったじゃろう。",
+  "zh": "你自己做到了。现在你明白包围是怎么回事了。"
  }
 }

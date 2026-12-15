@@ -245,6 +245,15 @@ const ra = await next(wa), rb = await next(wb); assert.equal(ra.peer, 'Stone10')
   h7.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); g7.send(JSON.stringify({ s: 'over', w: 1, how: 'score' })); await new Promise((r) => setTimeout(r, 80));
   g = db.prepare('SELECT * FROM games ORDER BY id DESC').get(); assert.equal(g.result, 'a'); assert.equal(g.how, 'trusted'); assert.equal(g.rated, 1); assert.equal(g.a, hp7.player.id);
   h7.close(); g7.close();
+  // one more game at a friend's table: the other is told, and when both have asked the table starts again
+  const sx = await join('user-x1', '일번기사'), sy = await join('user-y1', '이번기사');
+  const fa = await wsq('room=FRND1&ticket=' + await tk(sx)); await next(fa); const fb = await wsq('room=FRND1&ticket=' + await tk(sy)); await next(fb);
+  await until(fa, 'ready'); await until(fb, 'ready'); const nGames = db.prepare("SELECT COUNT(*) n FROM games WHERE kind = 'friend'").get().n;
+  clock += 30000; fa.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); fb.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); await new Promise((r) => setTimeout(r, 60));
+  fa.send(JSON.stringify({ s: 'again' })); assert.equal((await until(fb, 'again')).s, 'again');
+  fb.send(JSON.stringify({ s: 'again' })); const ra2 = await until(fa, 'ready'), rb2 = await until(fb, 'ready'); assert.ok(ra2.seed > 0 && ra2.seed === rb2.seed && ra2.role !== rb2.role);
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM games WHERE kind = 'friend'").get().n, nGames + 1);
+  fa.close(); assert.equal((await until(fb, 'away')).s, 'away'); fb.close();
 }
 { const { reach } = await import('./relay.mjs'); assert.equal(reach(0, 50), 75); assert.equal(reach(10000, 50), 225); assert.equal(reach(0, 200), 112.5); assert.equal(reach(40000, 50), Infinity); }
 // a seat the server does not know is said to be gone (the server was restarted: the game is void, nobody lost)
