@@ -14,3 +14,10 @@ jobs:
           node-version: 22
       - run: node server/selftest.mjs
       - run: cd server && npm ci && node nettest.mjs && node --no-warnings apptest.mjs
+      # the image that goes to Fly.io: build it, start it as in production, and ask it how it is
+      - run: |
+          docker build -q -f server/Dockerfile -t sudam-server .
+          docker run -d --name sudam -p 8080:8080 -e NODE_ENV=production -e PORT=8080 -e SUDAM_DB=/data/sudam.db -e BACKUP_DIR=/data/backup -e SUDAM_SECRET="k1:$(openssl rand -base64 48)" -e GOOGLE_CLIENT_IDS=test.apps.example --tmpfs /data sudam-server
+          sleep 3; docker logs sudam; curl -sf localhost:8080/health; curl -sf localhost:8080/config | grep -q '"guardian":false'
+          docker exec sudam node --no-warnings admin.mjs stats
+          docker stop -t 10 sudam; docker logs sudam | grep -q stopping

@@ -1,25 +1,63 @@
-// The server's records: players, their sessions (and, from step 4, ratings and games). One SQLite file.
+// The server's records, in one SQLite file. The file carries its own version number (PRAGMA user_version); each step
+// below takes it one version on, inside a transaction, so a newer server can open an older file and never the reverse.
 import { DatabaseSync } from 'node:sqlite';
+
+const STEPS = [
+  // 1: players and sessions as first shipped
+  `CREATE TABLE IF NOT EXISTS players (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     gsub TEXT UNIQUE,                 -- (version 1 only; identities took its place)
+     nick TEXT UNIQUE COLLATE NOCASE,  -- null until chosen
+     created_at INTEGER NOT NULL,
+     nick_at INTEGER,                  -- when the name was last changed
+     deleted_at INTEGER
+   );
+   CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player INTEGER NOT NULL REFERENCES players(id), expires_at INTEGER NOT NULL, device TEXT);`,
+  // 2: more than one way to sign in, rotating session keys, consent, guardians, leaving with a wait, sanctions, a log
+  `ALTER TABLE players ADD COLUMN status TEXT NOT NULL DEFAULT 'new';   -- new (no consent yet) | pending (waiting for a guardian) | active | gone
+   ALTER TABLE players ADD COLUMN minor INTEGER NOT NULL DEFAULT 0;     -- under 14 when signing up
+   ALTER TABLE players ADD COLUMN delete_at INTEGER;                    -- asked to leave: forgotten at this time unless taken back
+   ALTER TABLE players ADD COLUMN suspended_until INTEGER;
+   ALTER TABLE players ADD COLUMN suspend_why TEXT;
+   ALTER TABLE players ADD COLUMN rename INTEGER NOT NULL DEFAULT 0;    -- the name was taken away; a new one must be chosen
+   CREATE TABLE identities (hash TEXT PRIMARY KEY, provider TEXT NOT NULL, player INTEGER NOT NULL REFERENCES players(id)); -- keyed hash of the provider's id
+   CREATE INDEX identities_player ON identities(player);
+   INSERT INTO identities SELECT 'k1$' || gsub, 'google', id FROM players WHERE gsub IS NOT NULL;
+   UPDATE players SET gsub = NULL;
+   DROP TABLE sessions;
+   CREATE TABLE sessions (
+     id INTEGER PRIMARY KEY AUTOINCREMENT, player INTEGER NOT NULL REFERENCES players(id),
+     refresh TEXT NOT NULL UNIQUE,      -- hash of the long-lived key, replaced at every use
+     prev TEXT, prev_at INTEGER,        -- hash of the key it replaced: seen again after a moment, it means the key was copied
+     access TEXT NOT NULL UNIQUE, access_until INTEGER NOT NULL,  -- hash of the short-lived key sent with each call
+     expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL, seen_at INTEGER NOT NULL, device TEXT, platform TEXT
+   );
+   CREATE INDEX sessions_player ON sessions(player); CREATE INDEX sessions_prev ON sessions(prev);
+   CREATE TABLE consents (id INTEGER PRIMARY KEY AUTOINCREMENT, player INTEGER NOT NULL, kind TEXT NOT NULL, version TEXT, at INTEGER NOT NULL);
+   CREATE INDEX consents_player ON consents(player);
+   CREATE TABLE guardians (
+     player INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT,          -- both sealed (AES-GCM)
+     token TEXT UNIQUE, sent_at INTEGER, sends INTEGER NOT NULL DEFAULT 1, expires_at INTEGER, -- the link in the e-mail, as a hash
+     consented_at INTEGER, withdraw TEXT UNIQUE                           -- the link that takes the consent back, as a hash
+   );
+   CREATE TABLE tombstones (hash TEXT PRIMARY KEY, until INTEGER NOT NULL, why TEXT); -- an identity that may not sign up again yet
+   CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, player INTEGER, what TEXT NOT NULL, detail TEXT, ip TEXT);
+   CREATE INDEX audit_player ON audit(player); CREATE INDEX audit_at ON audit(at);`,
+];
+export const DB_VERSION = STEPS.length;
 
 export function openDb(file = process.env.SUDAM_DB || ':memory:') {
   const db = new DatabaseSync(file);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS players (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      gsub TEXT UNIQUE,                 -- the Google account, as a keyed hash (never the account itself)
-      nick TEXT UNIQUE COLLATE NOCASE,  -- null until chosen
-      created_at INTEGER NOT NULL,
-      nick_at INTEGER,                  -- when the name was last changed
-      deleted_at INTEGER
-    );
-    CREATE TABLE IF NOT EXISTS sessions (
-      token TEXT PRIMARY KEY,           -- a hash of the session key
-      player INTEGER NOT NULL REFERENCES players(id),
-      expires_at INTEGER NOT NULL,
-      device TEXT
-    );
-    CREATE INDEX IF NOT EXISTS sessions_player ON sessions(player);
-  `);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000;');
+  const v = db.prepare('PRAGMA user_version').get().user_version;
+  if (v > STEPS.length) throw new Error('the database (version ' + v + ') is newer than this server');
+  for (let i = v; i < STEPS.length; i++) {
+    db.exec('BEGIN');
+    try { db.exec(STEPS[i]); db.exec('PRAGMA user_version = ' + (i + 1)); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
+  }
   return db;
 }
+// run f inside a transaction
+export function tx(db, f) { db.exec('BEGIN IMMEDIATE'); try { const r = f(); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } }
+// a whole copy of the file, safe while the server runs
+export function backupTo(db, file) { db.exec("VACUUM INTO '" + file.replace(/'/g, "''") + "'"); }

@@ -1,0 +1,39 @@
+name: Server setup (run once)
+# Makes the Fly.io app, its disk and the server's secret, then deploys. Run by hand from the Actions tab after putting
+#   secret FLY_API_TOKEN   an organization token from the Fly.io dashboard (Tokens)
+# into the repository settings. The rest of the settings are in fly.toml. The server's own secret is made here, inside the runner, and is never printed.
+# Safe to run again: what already exists is left as it is.
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Fly app name (must match "app" in fly.toml)
+        default: hersoft-sudam
+      region:
+        description: Fly region
+        default: nrt
+concurrency: server-deploy
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      APP: ${{ inputs.app }}
+      REGION: ${{ inputs.region }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          test -n "$FLY_API_TOKEN" || { echo "::error::the FLY_API_TOKEN secret is not set"; exit 1; }
+          grep -q "^app = \"$APP\"" fly.toml || { echo "::error::fly.toml names another app; change it to $APP first"; exit 1; }
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: App, disk, secret
+        run: |
+          flyctl status -a "$APP" >/dev/null 2>&1 || flyctl apps create "$APP"
+          flyctl volumes list -a "$APP" 2>/dev/null | grep -q sudam_data || flyctl volumes create sudam_data -a "$APP" --region "$REGION" --size 1 --yes
+          if ! flyctl secrets list -a "$APP" | grep -q SUDAM_SECRET; then
+            S="k1:$(openssl rand -base64 48 | tr -d '\n')"; echo "::add-mask::$S"
+            flyctl secrets set -a "$APP" --stage SUDAM_SECRET="$S"
+          fi
+      - run: flyctl deploy --remote-only
+      - run: sleep 10; curl -sf "https://$APP.fly.dev/health"

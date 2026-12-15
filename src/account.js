@@ -1,30 +1,56 @@
-// 둘이서: the player's account on the server. Signing in is by Google; the server gives back a session key that is kept
-// on this device, and the player's chosen name. No e-mail, name or picture is asked for.
-const KEY = 'sudam.session';
+// 둘이서: the player's account on the server, the same on the web, in the Android app and in the iOS app.
+// Signing in gives two keys: a short one sent with every call (kept in memory only) and a long one that buys the next
+// pair and is replaced each time (kept on this device). No e-mail, name or picture of the player is asked for.
+const KEY = 'sudam.session', OPEN = /^\/(auth\/(google|apple|dev|refresh|nonce)|config)$/;
+export const PLATFORM = (() => { try { const c = window.Capacitor; return c && c.isNativePlatform && c.isNativePlatform() ? c.getPlatform() : 'web'; } catch (_) { return 'web'; } })();
 export function makeAccount(api) {
-  const A = { api, token: null, player: null, config: null };
-  try { A.token = localStorage.getItem(KEY) || null; } catch (_) { /* no storage */ }
-  const keep = () => { try { if (A.token) localStorage.setItem(KEY, A.token); else localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
-  const call = async (method, path, body) => {
-    const r = await fetch(api + path, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(A.token ? { authorization: 'Bearer ' + A.token } : {}) }, body: body ? JSON.stringify(body) : undefined });
-    let j = {}; try { j = await r.json(); } catch (_) { /* not JSON */ }
-    if (r.status === 401 && path !== '/auth/google' && path !== '/auth/dev') { A.token = null; A.player = null; keep(); }
-    return { status: r.status, ...j };
+  const A = { api, access: null, refresh: null, player: null, config: null };
+  try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && j.refresh) A.refresh = j.refresh; } catch (_) { /* no storage, or the older form */ }
+  const keep = () => { try { if (A.refresh) localStorage.setItem(KEY, JSON.stringify({ refresh: A.refresh })); else localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
+  const clear = () => { A.access = null; A.refresh = null; A.player = null; keep(); };
+  const raw = async (method, path, body) => {
+    // ten seconds, then the call is given up: a server that takes the connection and never answers must not hang the screen
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 10000);
+    let r; try { r = await fetch(api + path, { signal: stop.signal, method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(A.access && !OPEN.test(path) ? { authorization: 'Bearer ' + A.access } : {}) }, body: body ? JSON.stringify(body) : undefined }); } finally { clearTimeout(timer); }
+    let j = {}; try { j = await r.json(); } catch (_) { /* not JSON: a gateway's error page, or a Wi-Fi sign-in page answering in our place */ }
+    return { ...(j && typeof j === 'object' && !Array.isArray(j) ? j : {}), status: r.status };
   };
-  const took = (r) => { if (r.token) { A.token = r.token; A.player = r.player; keep(); } return r; };
-  A.load = async () => { A.config = await call('GET', '/config'); if (A.token) { const r = await call('GET', '/me'); A.player = r.player || null; } return A; };
-  A.google = async (idToken) => took(await call('POST', '/auth/google', { idToken, device: navigator.userAgent.slice(0, 40) }));
-  A.dev = async (id) => took(await call('POST', '/auth/dev', { id }));
-  A.setNick = async (nick) => { const r = await call('POST', '/me/nick', { nick }); if (r.player) A.player = r.player; return r; };
+  const took = (r) => { if (r.access) { A.access = r.access; A.refresh = r.refresh; A.player = r.player; keep(); } return r; };
+  // one renewal at a time: two calls that find the short key run out share the same new pair
+  let turning = null;
+  const renew = () => turning || (turning = (async () => { try { const r = took(await raw('POST', '/auth/refresh', { refresh: A.refresh })); if (r.status === 401) clear(); return !!r.access; } catch (_) { return false; } finally { turning = null; } })());
+  const call = async (method, path, body) => {
+    if (OPEN.test(path)) return raw(method, path, body);
+    // renewing can fail in two ways: the server says no (then the keys are gone and the player signs in again), or the
+    // network fails (then the keys are kept and the call is reported as failed, to be tried again)
+    if (!A.access && A.refresh && !(await renew()) && A.refresh) throw new Error('network');
+    let r = await raw(method, path, body);
+    if (r.status === 401 && A.refresh) { if (await renew()) r = await raw(method, path, body); else if (A.refresh) throw new Error('network'); }
+    if (r.status === 401) clear(); else if (r.player) A.player = r.player;
+    return r;
+  };
+  // (a page that is not our server, such as a Wi-Fi sign-in page, answers without our fields: that counts as no server)
+  A.load = async () => { const c = await call('GET', '/config'); if (!c.v || !c.legal) throw new Error('not the server'); A.config = c; if (A.refresh) await call('GET', '/me'); return A; };
+  A.nonce = async () => (await call('POST', '/auth/nonce', {})).nonce || '';
+  A.google = async (idToken, nonce) => took(await call('POST', '/auth/google', { idToken, nonce, platform: PLATFORM, device: navigator.userAgent.replace(/^Mozilla\/5\.0 \(([^)]*)\).*$/, '$1').slice(0, 60) }));
+  A.dev = async (id) => took(await call('POST', '/auth/dev', { id, platform: PLATFORM }));
+  A.me = () => call('GET', '/me');
+  A.consent = (b) => call('POST', '/me/consent', b);
+  A.resend = () => call('POST', '/me/guardian/resend', {});
+  A.setNick = (nick) => call('POST', '/me/nick', { nick });
   A.ticket = async () => (await call('POST', '/ticket', {})).ticket || null;
-  A.signOut = async () => { await call('POST', '/auth/logout', {}); A.token = null; A.player = null; keep(); };
-  A.remove = async () => { const r = await call('DELETE', '/me'); if (r.ok) { A.token = null; A.player = null; keep(); } return r; };
+  A.signOut = async () => { try { await call('POST', '/auth/logout', {}); } catch (_) { /* offline: the keys go from this device all the same */ } clear(); };
+  A.signOutOthers = () => call('POST', '/auth/logout-others', {});
+  A.remove = async () => { const r = await call('DELETE', '/me'); if (r.gone) clear(); return r; };
+  A.restore = () => call('POST', '/me/restore', {});
+  A.export = () => call('GET', '/me/export');
   A.ws = () => api.replace(/^http/, 'ws') + '/play';
   return A;
 }
-// Google's own button on the web (the Android app will use the system's account picker through a plugin, once its keys exist)
-export function googleButton(el, clientId, onToken) {
-  const draw = () => { window.google.accounts.id.initialize({ client_id: clientId, callback: (r) => onToken(r.credential), ux_mode: 'popup' }); window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill' }); };
+// Google's own button on the web (the apps will use the system's account picker through a plugin, once their keys exist).
+// The nonce comes from our server and comes back inside the token, so a token made for another request is refused.
+export function googleButton(el, clientId, nonce, onToken, onFail) {
+  const draw = () => { el.textContent = ''; window.google.accounts.id.initialize({ client_id: clientId, nonce, callback: (r) => onToken(r.credential), ux_mode: 'popup' }); window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill' }); };
   if (window.google && window.google.accounts) { draw(); return; }
-  const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = draw; s.onerror = () => { el.textContent = '—'; }; document.head.appendChild(s);
+  const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = draw; s.onerror = () => { s.remove(); if (onFail) onFail(); }; document.head.appendChild(s);
 }
