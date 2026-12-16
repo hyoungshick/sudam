@@ -198,7 +198,7 @@ export const SCENARIOS = [
   {
     id: 'pz-river', pz: 'river', mission: true, opp: 'dongi', day: '둘째 날', title: '강가의 무리',
     scene1: '동이는 아침부터 판을 펴 놓고 기다리고 있었다.', scene2: '서두르던 동이의 무리 둘이 강을 건너와 자리를 잡았다.', tag: '잡기',
-    goal: '강을 건너온 동이 무리 둘을 잡기', fail: '시간 안에 동이 무리를 다 잡지 못했습니다.',
+    goal: '시간이 다 됐을 때 집과 포로로 앞서기', fail: '시간 안에 동이 무리를 다 잡지 못했습니다.',
     tip: '강도 담장입니다. 강을 등진 무리는 반원 하나로 갇힙니다. 기가 모자라면 찰 때까지 기다리세요.',
     time: 100, dead: true, map: 'lesson', ki: [40, 40],
     setup(A) {
@@ -251,7 +251,7 @@ export const SCENARIOS = [
   {
     id: 'pz-eye', pz: 'eye', mission: true, opp: 'dongi', day: '셋째 날', title: '갇힌 무리',
     scene1: '강가에서 한 무리를 잃은 동이는 밤새 궁리를 한 모양이었다.', scene2: '이번에는 동이가 먼저 그물을 쳐 왔다.', tag: '살리기',
-    goal: '갇힌 무리를 끝까지 살려 두기', fail: '갇힌 무리를 지키지 못했습니다.',
+    goal: '시간이 다 됐을 때 집과 포로로 앞서기', fail: '갇힌 무리를 지키지 못했습니다.',
     tip: '열린 쪽으로 무리를 골라 빼내거나, 무리에 붙여 넉넉한 원을 그어 빈 집을 만드세요.',
     time: 90, dead: true, map: 'lesson', ki: [50, 40],
     setup(A) {
@@ -302,7 +302,7 @@ export const SCENARIOS = [
   {
     id: 'pz-ford', pz: 'ford', mission: true, noAI: true, opp: 'dolsoe', day: '넷째 날', title: '다리목',
     scene1: '나뭇짐을 지고 지나가던 돌쇠가 마루 끝에 걸터앉았다.', scene2: '구경만 하겠다던 그가 어느새 동이 자리에 앉아 있었다.', sceneSay: 'hello', tag: '수비',
-    goal: '왕 기력을 절반 넘게 지키기', fail: '왕 기력이 절반 아래로 떨어졌습니다.',
+    goal: '시간이 다 됐을 때 집과 포로로 앞서기', fail: '왕 기력이 절반 아래로 떨어졌습니다.',
     tip: '적이 어느 다리로 오는지 보고 다리 끝을 선으로 막으세요. 왕 곁에는 진한 낙관을 찍으세요.',
     time: 80, dead: true, map: 'lesson', ki: [50, 60],
     setup(A) {
@@ -348,7 +348,7 @@ export const SCENARIOS = [
   {
     id: 'pz-counter', pz: 'counter', mission: true, noAI: true, opp: 'dolsoe', day: '닷새째', title: '역습',
     scene1: '어제 왕을 못 잡은 돌쇠는 나무하러 갈 생각도 잊고 다시 왔다.', scene2: '이번에는 가진 군사를 모두 몰아 왕에게 달려든다.', tag: '반격',
-    goal: '내 왕을 지키며 돌쇠 왕을 무너뜨리기', fail: '시간 안에 돌쇠 왕을 무너뜨리지 못했습니다.',
+    goal: '시간이 다 됐을 때 집과 포로로 앞서기', fail: '시간 안에 돌쇠 왕을 무너뜨리지 못했습니다.',
     tip: '쉬는 무리를 골라 왕 앞을 막고, 강 건너 무리를 골라 돌쇠 왕을 누르세요.',
     time: 90, dead: true, map: 'lesson', ki: [30, 30],
     setup(A) {
