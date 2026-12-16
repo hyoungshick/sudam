@@ -79,9 +79,9 @@ export const SCENARIOS = [
       if (S.cur) {
         const gave = performance.now() - S.real > 24000;
         aim();
-        if (S.cur === 'seal') { if (st.dark > 0 || gave) { finish(st.dark > 0 ? 'tut.seal_ok' : null); S.cool = t + (st.dark > 0 ? 5 : 0.5); } }
+        if (S.cur === 'seal') { if (st.dark > 0 || gave) { finish(st.dark > 0 ? 'tut.seal_ok' : null); S.cool = t + (st.dark > 0 ? 2.5 : 0.5); } }
         else if (S.cur === 'seal2') { if (st.dark > 1 || gave) finish(); }
-        else if (S.cur === 'line') { const drew = st.line > (S.line0 || 0); if (drew || gave) finish(drew ? 'tut.line_ok' : null); }
+        else if (S.cur === 'line') { const drew = st.line > (S.line0 || 0); if (drew || gave) { finish(drew ? 'tut.line_ok' : null); S.cool = t + 2; } }
         else if (S.cur === 'guard') { if (st.dark > S.dark0 || gave) { finish(st.dark > S.dark0 ? 'tut.guard_ok' : null); S.cool = t + 15; } } // no reminder of the same thing right after
         else if (S.cur === 'move') {
           // moved, and a band now stands over the river: on to the charge
@@ -110,16 +110,16 @@ export const SCENARIOS = [
       // first what the game is for (the board runs slowly while he says it), then the basic gestures: two seals and a line
       if (!S.goal) { S.goal = performance.now(); A.say('tut.goal', { sticky: true, again: true }); A.slow(true); return; }
       // he finishes the whole explanation first (or at least a reading time, without sound); a seal made meanwhile moves on
-      if (!S.done.seal && ((performance.now() - S.goal > 5000 && !A.speaking()) || st.dark > 0)) return begin('seal', 'tut.open', st.dark > 0);
+      if (!S.done.seal && ((performance.now() - S.goal > 3000 && !A.speaking()) || performance.now() - S.goal > 6000 || st.dark > 0)) return begin('seal', 'tut.open', st.dark > 0);
       if (S.done.seal && !S.done.seal2 && t >= S.cool) return begin('seal2', 'tut.seal2', st.dark > 1);
       if (S.done.seal2 && !S.done.line) return begin('line', 'tut.line', st.line > 0);
       // the opening is over: 동이 wakes up, and a few seconds later a band of his walks in
-      if (S.done.line && !S.ready && t >= S.cool) { S.ready = t; A.calm(1); A.say('tut.ready', { again: true }); S.cool = t + 6; return; }
+      if (S.done.line && !S.ready && t >= S.cool) { S.ready = t; A.calm(1); A.say('tut.ready', { again: true }); S.cool = t + 3; return; }
       // 동이 greets the player when he wakes, once 박 훈장 has finished saying he will come
-      if (S.ready && !S.once.hello && (!A.speaking() || t >= S.ready + 10)) { S.once.hello = 1; A.oppSay('hello'); }
+      if (S.ready && !S.once.hello && (!A.speaking() || t >= S.ready + 4)) { S.once.hello = 1; A.oppSay('hello'); }
       // his band walks in after his greeting has been heard (or a while later if it could not be), and the ring to close it
       // is marked: the capture, once the gestures are known
-      if (S.ready && !S.inv && t >= S.ready + 6 && ((!A.speaking() && A.G.oppSaid && A.G.oppSaid.hello) || t >= S.ready + 18)) { S.inv = invade('inv'); A.say('tut.invade', { sticky: true, again: true }); A.slow(true); S.cool = t + 4; }
+      if (S.ready && !S.inv && t >= S.ready + 3 && ((!A.speaking() && A.G.oppSaid && A.G.oppSaid.hello) || t >= S.ready + 7)) { S.inv = invade('inv'); A.say('tut.invade', { sticky: true, again: true }); A.slow(true); S.cool = t + 4; }
       // the ring to draw: the board waits with the ring marked, then the band is taken at full speed
       if (S.inv && !S.inv.over) {
         const left = A.tagged('inv');
@@ -140,7 +140,7 @@ export const SCENARIOS = [
       }
       // a while after the first capture a second band walks in, and this time nothing marks the ring: the player closes it
       // on his own, the moment the capture is understood
-      if (S.inv && S.inv.over && !S.inv2 && !S.cur && ((t >= (S.inv.end || S.inv.t) + 20 && !A.speaking()) || t >= (S.inv.end || S.inv.t) + 35)) { S.inv2 = invade('inv2'); A.say('tut.invade2', { again: true }); }
+      if (S.inv && S.inv.over && !S.inv2 && !S.cur && ((t >= (S.inv.end || S.inv.t) + 5 && !A.speaking()) || t >= (S.inv.end || S.inv.t) + 10)) { S.inv2 = invade('inv2'); A.say('tut.invade2', { again: true }); }
       if (S.inv2 && !S.inv2.over) {
         if (A.tagged('inv2') === 0) { S.inv2.over = true; if (A.G.prisoners[0] > S.inv2.n0) A.say('tut.capture2_ok', { again: true }); }
         else if (t - S.inv2.t > 35) S.inv2.over = true;
