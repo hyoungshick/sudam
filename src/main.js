@@ -549,7 +549,21 @@ let G = null;
 // 둘이서: which side this device plays (the 판주, who runs the game, is 0; the other device is 1) and the link between them
 let ME = 0;
 const NET = { role: null, link: null, acc: 0, n: 0, bN: 0, bSent: new Map(), fSent: new Map(), bm: new Map(), fm: new Map(), byId: new Map(), overSent: false, ev: [], lead: [], last: [] };
-const netSend = (o) => { if (NET.link) NET.link.send(o); };
+const netSend = (o) => { if (!NET.link) return; if (o && o.id !== undefined && /^h[bpec]$/.test(o.t)) o = { ...o, id: o.id + '~' + (NET.epoch || 0) }; NET.link.send(o); };
+// this device came back (rejoined), or the other one went away or came back
+function netPeer(m) {
+  if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else netSend({ t: 'full' }); }
+  else if (m.s === 'away') { if (G && !G.over) { toast(t('net.away')); netDropHolds(1); } }
+  else if (m.s === 'back') { if (G && !G.over) { toast(t('net.peerBack')); netDropHolds(1); } if (NET.role === 'host') NET.full = true; }
+}
+// a lost link leaves strokes half made: the other device drops its own (they would never be finished), and the 판주 takes
+// back the other side's with their ki returned (netDropHolds), when the other device goes away, comes back, or the 판주's
+// own link comes back (messages may have been lost on the way)
+function netDropHolds(tm) {
+  if (!G) return;
+  for (const [id, h] of [...G.holds]) if (h.team === tm) { if (NET.role === 'host') G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; endHold(id, false, true); }
+  if (NET.role === 'host') { endCmd(tm); NET.lead = []; NET.last = []; }
+}
 const sid = () => (G.sidN = ((G.sidN || 0) + 1) & 0xffff);
 let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
 // which board to play on: null means a random map from mapSeed; a spec (from maps/ or the editor) means that exact map.
@@ -681,7 +695,8 @@ function clearGame() {
 // ki the side earns each second: the base, its settled land, its banners (the same sum the clock adds)
 // walled-in open ground (a house in the Go sense) pays more, up to one ki a second: a closed square of 64 soldiers used to earn
 // less than four loose lines (without the cap, a rival walling a big field against the rim ran away with the first game)
-const kiRate = (sd) => CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / CFG.kiTerr + Math.min(CFG.kiEnclMax, (G.enc ? G.enc[sd.team] : 0) / CFG.kiEncl) + sd.flagsN * CFG.kiFlag;
+// (on the other device of a net game, the 판주's own figure: the land enclosed and the flags are not all known here)
+const kiRate = (sd) => NET.role === 'guest' && G.kiR ? G.kiR[sd.team] : CFG.kiRegen + (G.terr ? G.terr[sd.team] : 0) / CFG.kiTerr + Math.min(CFG.kiEnclMax, (G.enc ? G.enc[sd.team] : 0) / CFG.kiEncl) + sd.flagsN * CFG.kiFlag;
 // 교대 (relief): when the army is full, a new seal is manned by soldiers who stand idle far behind the front, where our
 // ground is held several times over. G.resv lists them in an order of leaving that never costs land (see buildReserve).
 const RELIEF = Q.get('relief') !== '0';
@@ -1765,7 +1780,9 @@ function updateGame(dt) {
     if (Math.abs(s.vx) + Math.abs(s.vy) > 3) s.yaw = Math.atan2(s.vx, s.vy);
   }
 
-  // kings lose HP to enemy soldiers touching them; the more sides are covered, the faster
+  // kings lose HP to enemy soldiers touching them; the more sides are covered, the faster. Both kings take their harm
+  // before either fall is judged, so neither side wins by being looked at first
+  const fallen = [];
   for (const sd of G.sides) {
     const k = sd.king; let att = 0, def = 0;
     // pressure: enemies inside the ring outnumbering the defenders; touching soldiers count double
@@ -1779,8 +1796,13 @@ function updateGame(dt) {
       if (Math.random() < dt * 6) splash(k.x, k.y, TEAMS[sd.team].col, 1, 2, 0.6);
       if (G.time - k.alarmAt > 2.5) { k.alarmAt = G.time; if (sd.team === ME || G.mode === '2p') { AU.alarm(); if (k.hp < 70) AU.say('king-danger', 9); } else if (NET.role === 'host') NET.ev.push(['alarm', k.hp < 70 ? 1 : 0]); }
     }
-    if (k.hp <= 0 && !G.over) endGame(1 - sd.team, 'king');
+    if (k.hp <= 0) fallen.push(sd.team);
   }
+  // one king down: its side has lost. Both in the same moment: neither king decides it, the board does (land and
+  // prisoners, dead stones taken off, as when the time runs out; a tie is a draw). A fallen king also goes before the
+  // clock running out in the same moment
+  if (!G.over && fallen.length === 1) endGame(1 - fallen[0], 'king');
+  else if (!G.over && fallen.length === 2) endByCount('kings');
   if (kos.length) {
     const gone = new Set(kos);
     // the first time our own soldiers fall in numbers inside the rival's land, say why
@@ -1809,17 +1831,9 @@ function updateGame(dt) {
   G.barracks = G.barracks.filter((b) => { if (b.fade < 2.5) return true; scene.remove(b.mesh); disposeGroup(b.mesh); if (b.stroke) { scene.remove(b.stroke); disposeGroup(b.stroke); } return false; });
   for (const fl of G.flags) { if (fl.dying) fl.rise -= dt * 1.5; else fl.rise = Math.min(1, fl.rise + dt * 1.6); }
   G.flags = G.flags.filter((fl) => { if (!fl.dying || fl.rise > 0) return true; scene.remove(fl.mesh); disposeGroup(fl.mesh); return false; });
-  if (G.timeLeft <= 0 && !G.over) {
-    // removing dead stones, as at the end of a Go game: soldiers left inside the opponent's territory are their prisoners
-    G.dead = [0, 0];
-    if (!G.scen || G.scen.dead) for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { G.dead[1 - s.team]++; G.prisoners[1 - s.team]++; splash(s.x, s.y, INK, 3, 2, 0.8); }
-    if (!G.scen || G.scen.dead) G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
-    G.score = scoreNow();
-    AU.countEnd(); $('vign').classList.remove('beat');
-    if (G.scen) { const A = scenarioAPI(); if (G.scen.mission && !G.scState.ms && G.scen.kept && G.scen.kept(A)) G.scState.ms = 'win'; endScenario(G.scen.timeout(A)); }
-    else endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'score');
-  }
+  if (G.timeLeft <= 0 && !G.over) endByCount('score');
   updateHud();
+
 }
 // commanded soldiers far from the finger walk the cheapest way there using a quick local steer
 // steer soldier s toward (tx, ty), writing the direction (and a slow-down near the end, if slowR) into MV
@@ -1872,7 +1886,10 @@ function findTurn(how) {
   let pick = null, kind = '', m = 0;
   if (how === 'king') { for (let i = SNAPS.length - 1; i >= 0; i--) if (SNAPS[i].khp >= 99 && ok(SNAPS[i])) { pick = SNAPS[i]; kind = 'king'; break; } }
   else {
-    for (let i = SNAPS.length - 1; i >= 0; i--) { const s = SNAPS[i]; if (s.diff >= 10 && ok(s) && end - s.t <= 120) { pick = s; kind = 'lead'; m = s.diff; break; } }
+    // the biggest band of ours taken (ten and more): from a few seconds before it was closed in
+    const L = bigLoss();
+    if (L && L.n >= 10 && L.at !== undefined) { let best = 1e9; for (const s of SNAPS) { const d = L.at - s.t; if (d >= 5 && d <= 20 && s.t >= 8 && Math.abs(d - 9) < best) { best = Math.abs(d - 9); pick = s; } } if (pick) { kind = 'cap'; m = L.n; } }
+    if (!pick) for (let i = SNAPS.length - 1; i >= 0; i--) { const s = SNAPS[i]; if (s.diff >= 10 && ok(s) && end - s.t <= 120) { pick = s; kind = 'lead'; m = s.diff; break; } }
     // otherwise the biggest swing against us within 20 seconds, looked for first while the game was still close
     for (const close of [true, false]) {
       if (pick) break; let best = 0;
@@ -1886,7 +1903,7 @@ function findTurn(how) {
 function turnText(T) {
   const tl = fmtTime(Math.max(0, T.left));
   if (T.kind === 'king') return t(T.lead > 0 ? 'dm.kingLead' : 'dm.king', { lead: T.lead, dir: t('dm.dir.' + T.dir), t: tl });
-  return t(T.kind === 'lead' ? 'dm.lead' : 'dm.swing', { t: tl, m: T.m });
+  return t(T.kind === 'cap' ? 'dm.cap' : T.kind === 'lead' ? 'dm.lead' : 'dm.swing', { t: tl, m: T.m });
 }
 function playTurn(T) {
   const opts = lastStart && !lastStart.opts.scenario ? lastStart.opts : G && G.opp ? { opp: G.opp } : null; if (!opts) return;
@@ -1920,9 +1937,7 @@ function netJoin(code, seat, ticket, how) {
       else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')), 1600); }
       else if (m.s === 'moved') NET.code = m.code;
       else if (m.s === 'rating') netRating(m);
-      else if (m.s === 'rejoined') { NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else netSend({ t: 'full' }); }
-      else if (m.s === 'away') { if (G && !G.over) toast(t('net.away')); }
-      else if (m.s === 'back') { if (G && !G.over) toast(t('net.peerBack')); if (NET.role === 'host') NET.full = true; }
+      else if (m.s === 'rejoined' || m.s === 'away' || m.s === 'back') netPeer(m);
       else if (m.s === 'left' || m.s === 'lost') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(m.s === 'left' ? ME : 1 - ME, m.s === 'left' ? 'left' : 'lost'); } }
       else if (m.s === 'old') toast(t('n.err.version'));
       else if (m.s === 'again') { if (NET.again !== 'me') { NET.again = 'peer'; toast(t('res.peerAgain')); } if (G && G.over && curScreen === 'over') resultOnline(); }
@@ -1945,7 +1960,7 @@ function netJoin(code, seat, ticket, how) {
       if (!G || G.over || !NET.seat) return;
       // try to come back for as long as the server keeps the seat (30 s) and a little more; after that the game cannot be
       // finished from here. Whether it counts as lost is the server's to say (it does, if the server was up all along)
-      const now = performance.now(); if (NET.state !== 're') { NET.reAt = now; toast(t('net.retry')); } NET.state = 're';
+      const now = performance.now(); if (NET.state !== 're') { NET.reAt = now; toast(t('net.retry')); if (NET.role === 'guest' && G && !G.over) netDropHolds(ME); } NET.state = 're';
       if (now - NET.reAt > 36000) { NET.state = 'left'; showScreen(null); endGame(-1, 'cut'); return; }
       setTimeout(() => { if (NET.state === 're' && NET.link === link) netJoin(NET.code, NET.seat); }, 1500);
     },
@@ -1996,14 +2011,14 @@ function netHostTick(dt) {
   let land = null;
   if (NET.n % 5 === 0 || G.over || full) { const L = packLand(G.settled); let same = NET.land && NET.land.length === L.length; if (same) for (let i = 0; i < L.length; i++) if (L[i] !== NET.land[i]) { same = false; break; } if (!same) { land = L; NET.land = L; } }
   const S = G.sides, head = { n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
-    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, kp: [r1(S[0].king.x), r1(S[0].king.y), r1(S[1].king.x), r1(S[1].king.y)], sw: r1(G.sweepX || 0), sh: G.sweepHold > 0 ? 1 : 0, st: G.sente, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how } : null };
+    score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, kp: [r1(S[0].king.x), r1(S[0].king.y), r1(S[1].king.x), r1(S[1].king.y)], kg: [S[0].king.mask || 0, S[0].king.blocked || 0, r1(S[0].king.dps || 0), S[1].king.mask || 0, S[1].king.blocked || 0, r1(S[1].king.dps || 0)], kr: [Math.round(kiRate(S[0]) * 100) / 100, Math.round(kiRate(S[1]) * 100) / 100], sw: r1(G.sweepX || 0), sh: G.sweepHold > 0 ? 1 : 0, st: G.sente, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how, dead: G.dead || null } : null };
   const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
   if (G.over) { NET.overSent = true; NET.link.send({ s: 'over', w: G.over.winner, how: G.over.how }); }
 }
 // what the other device's hand made. Everything is checked here by the same rules as a hand on this device
 function netHostInput(m) {
   if (!G || G.over || !m || typeof m.t !== 'string') return;
-  const tm = 1, id = 'r' + String(m.id).slice(0, 12);
+  const tm = 1, id = 'r' + String(m.id).slice(0, 20);
   if (m.t === 'rs') { endGame(0, 'resign'); return; }
   const band = (ids) => { if (!Array.isArray(ids)) return []; const set = new Set(ids.slice(0, 400)); return G.soldiers.filter((s) => s.team === tm && set.has(s.id) && s.mode !== 'wall' && !s.line && s.mode !== 'guard'); };
   const X = clamp(+m.x || 0, 0, W), Y = clamp(+m.y || 0, 0, H);
@@ -2013,7 +2028,7 @@ function netHostInput(m) {
   if (m.t === 'atk') { for (const s of NET.last) if (s.team === tm && s.mode === 'hold') { s.atk = true; s.march = true; } return; }
   if (m.t === 'undo') { for (const s of NET.last) if (s.team === tm && s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } NET.last = []; return; }
   if (m.t === 'chg') { if (!chargeKing(tm, m.ids ? band(m.ids) : undefined)) NET.ev.push(['toast', 'charge.none']); return; }
-  if (m.t === 'hb') { let n = 0; for (const h of G.holds.values()) if (h.team === tm) n++; if (n < 5 && Number.isFinite(m.x) && Number.isFinite(m.y) && !G.holds.has(id)) beginHold(id, tm, clamp(m.x, 0, W), clamp(m.y, 0, H)); return; }
+  if (m.t === 'hb') { const old = G.holds.get(id); if (old && old.team === tm) { G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + old.count * CFG.kiCost * (old.mult || 1)); old.count = 0; endHold(id, false, true); } let n = 0; for (const h of G.holds.values()) if (h.team === tm) n++; if (n < 5 && Number.isFinite(m.x) && Number.isFinite(m.y) && !G.holds.has(id)) beginHold(id, tm, clamp(m.x, 0, W), clamp(m.y, 0, H)); return; }
   const h = G.holds.get(id); if (!h || h.team !== tm) return;
   const back = () => { G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; };
   if (m.t === 'hc') { back(); endHold(id, false, true); return; }
@@ -2073,9 +2088,15 @@ function netApply(buf) {
   for (const id of h.fDel) { const m = NET.fm.get(id); if (m) { scene.remove(m); disposeGroup(m); NET.fm.delete(id); } }
   // our own seals and lines in the making: the 판주 counts their soldiers
   for (const [id, hh] of G.holds) {
-    if (hh.team !== ME) continue; const c = h.holds[String(id)];
-    if (c !== undefined) { hh.count = c; hh.net = true; if (hh.line) { fillLine(hh); coverStroke(hh); } }
-    else if (hh.net || performance.now() - hh.at0 > 900) { G.holds.delete(id); scene.remove(hh.mesh); hh.mesh.material.dispose(); if (hh.stroke) scene.remove(hh.stroke); } // refused or already placed over there
+    if (hh.team !== ME) continue; const c = h.holds[String(id) + '~' + (NET.epoch || 0)]; // (the 판주 knows our strokes by their link, netSend)
+    // how long the 판주 takes to answer a stroke, learnt from the strokes it has answered: on a slow link a stroke is not
+    // taken for refused before its answer could have come back
+    if (c !== undefined) { if (!hh.net) { const rt = performance.now() - hh.at0; NET.rtt = NET.rtt ? NET.rtt * 0.8 + rt * 0.2 : rt; } hh.count = c; hh.net = true; if (hh.line) { fillLine(hh); coverStroke(hh); } }
+    else if (hh.net || performance.now() - hh.at0 > (NET.rtt ? Math.min(4000, Math.max(900, 400 + NET.rtt * 2)) : 1800)) {
+      // refused, or already placed over there. One the 판주 never answered is cancelled there too, in case it is only late
+      if (!hh.net) netSend({ t: 'hc', id });
+      G.holds.delete(id); scene.remove(hh.mesh); hh.mesh.material.dispose(); if (hh.stroke) scene.remove(hh.stroke);
+    }
   }
   { const on = new Set();
     for (const o of h.oh || []) {
@@ -2098,7 +2119,9 @@ function netApply(buf) {
     if (S.land || h.full) { land = [0, 0]; for (let c = 0; c < G.settled.length; c++) { const v = G.settled[c]; if (v === 0 || v === 1) land[v]++; } NET.landN = land; } else land = NET.landN || null;
     for (const why of NET.fair.see(S, { dt: SNAP_DT, cap: [CFG.cap, CFG.cap], count: cnt, land, komi: G.komi })) netSend({ s: 'flag', why });
   }
-  if (h.over && !G.over) { showScreen(null); endGame(h.over.w, h.over.how); }
+  if (h.kg) for (const tm of [0, 1]) { const k = G.sides[tm].king; k.mask = h.kg[tm * 3]; k.blocked = h.kg[tm * 3 + 1]; k.dps = h.kg[tm * 3 + 2]; k.sectors = bits(k.mask); }
+  if (h.kr) G.kiR = h.kr;
+  if (h.over && !G.over) { showScreen(null); if (h.over.dead) G.dead = h.over.dead; endGame(h.over.w, h.over.how); }
 }
 // the game's sounds made while the 판주 runs a step are noted and played on the other device too
 const NET_SOUNDS = ['stamp', 'spawn', 'die', 'clash', 'capture', 'atari', 'kingHit', 'leadChange', 'flagUp', 'flagDown', 'charge', 'settle', 'bloom', 'sting', 'battleOpen', 'stone', 'pop', 'fade'];
@@ -2342,11 +2365,11 @@ function endGame(winner, how) {
   }
   fillResult({
     big: how === 'void' ? '無' : how === 'cut' ? '斷' : won0 === null ? '和' : won0 ? '勝' : '敗', small: how === 'void' || how === 'cut' ? '' : won0 === null ? t('res.draw') : G.mode === '2p' ? t('res.win2p', { who }) : won0 ? t('res.win') : t('res.lose'),
-    reason: how === 'king' ? t('res.king', { who, loser }) : how === 'resign' ? t('res.resign', { loser }) : how === 'left' ? t('res.left', { loser }) : how === 'lost' ? t('res.lost') : how === 'void' ? t('res.void') : how === 'cut' ? t('res.cut') : t('res.time'), table: true, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
+    reason: how === 'king' ? t('res.king', { who, loser }) : how === 'resign' ? t('res.resign', { loser }) : how === 'left' ? t('res.left', { loser }) : how === 'lost' ? t('res.lost') : how === 'void' ? t('res.void') : how === 'cut' ? t('res.cut') : how === 'kings' ? t('res.kings') : t('res.time'), table: true, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
     stars: G.opp && !AUTOPLAY && !G.replay && winner === 0 ? G.oppStars : null, starRule: starNote, review: G.opp && !AUTOPLAY ? mindReview(1) : [],
     rival: !!(opp && !AUTOPLAY), turn: TURN && !AUTOPLAY ? turnText(TURN) : '', why: winner >= 0 && winner !== ME && G.mode === 'ai' && !AUTOPLAY ? lossWhy() : ''
   });
-  setTimeout(() => showScreen('over'), 1600);
+  showOverIn(1600);
 }
 function endScenario(result, how) {
   if (G.over) return;
@@ -2366,7 +2389,7 @@ function endScenario(result, how) {
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
     fillResult({ big: '敗', small: t('sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: tutorText('pz.fail') + ' ' + tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint') + (nf >= 2 ? ' ' + t('pz.autoHint') : ''), next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; // trying again stays the first choice; skipping is offered quietly
-    setTimeout(() => showScreen('over'), 900);
+    showOverIn(900);
     return;
   }
   if (sc.puzzle && win) { tutorHide(true); setTimeout(() => tutorVoice('pz.ok'), 300); }
@@ -2377,7 +2400,7 @@ function endScenario(result, how) {
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
     fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('sc.fail', { title: sn(sc, 'title') }), reason: '', stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost';
-    setTimeout(() => showScreen('over'), 1200);
+    showOverIn(1200);
     return;
   }
 
@@ -2387,7 +2410,7 @@ function endScenario(result, how) {
     fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: '', stars: null, note: tutorText(line), table: true,
       next: win && next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : !win && FAILS[sc.id] >= 3 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null });
     if (!win) { $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; }
-    setTimeout(() => showScreen('over'), 1400);
+    showOverIn(1400);
     return;
   }
   if (win && idx === SCENARIOS.length - 1) {
@@ -2395,12 +2418,12 @@ function endScenario(result, how) {
     for (let i = 0; i < 60; i++) setTimeout(() => { if (!G) return; splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 3, 5, 1.4); }, i * 25);
     fillResult({ big: '勝', small: t('learn.done'), reason: '', stars: null, note: t('learn.doneNote'), table: true,
       next: SEEN.grad || Q.has('noscene') ? { label: t('learn.toSolo'), go: () => { clearGame(); toSolo(); } } : { label: t('learn.next'), go: () => { clearGame(); showGraduation(toSolo); } } });
-    setTimeout(() => showScreen('over'), 1800);
+    showOverIn(1800);
     return;
   }
   if (win && next) { for (let i = 0; i < 24; i++) setTimeout(() => { if (G) splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2); }, i * 30); setTimeout(() => cheerNext(SCENARIOS.indexOf(next)), 500); return; }
   fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
-  setTimeout(() => showScreen('over'), 1400);
+  showOverIn(1400);
 }
 
 // the day's key move made or missed (nothing on screen names it; 박 훈장's opening words and his hint point at it): the
@@ -2859,6 +2882,17 @@ function updateHud() {
   if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
   updateLead();
 }
+// the count at the end: dead stones taken off, as at the end of a Go game (soldiers left inside the opponent's territory
+// become its prisoners), then land and prisoners decide; 'score' when the time runs out, 'kings' when both kings fell at once
+function endByCount(how) {
+  G.dead = [0, 0];
+  if (!G.scen || G.scen.dead) for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { G.dead[1 - s.team]++; G.prisoners[1 - s.team]++; splash(s.x, s.y, INK, 3, 2, 0.8); }
+  if (!G.scen || G.scen.dead) G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
+  G.score = scoreNow();
+  AU.countEnd(); $('vign').classList.remove('beat');
+  if (G.scen) { const A = scenarioAPI(); if (G.scen.mission && !G.scState.ms && G.scen.kept && G.scen.kept(A)) G.scState.ms = 'win'; endScenario(G.scen.timeout(A)); }
+  else endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, how);
+}
 // ===================================================================== captures, shown by their size
 // a few stones: the clatter and a line at the bottom; four or more: the count stamped where they stood; ten or more: 대포획
 // in a big brush with the drum; twenty or more: 대포위 across the board with what it did to the game (and in a game against
@@ -2876,7 +2910,10 @@ function captureFx(cap, n, x, y, d0, d1) {
     el.textContent = t(n >= 10 ? 'cap.big' : 'cap.n', { n }); document.body.appendChild(el); setTimeout(() => el.remove(), 1600);
   }
   if (n >= 10) AU.bigCapture(n);
-  if (!two && cap !== ME) (G.lostLog || (G.lostLog = [])).push({ left: G.timeLeft, n, x, y }); // for the reasons after a loss (lossWhy)
+  if (!two && cap !== ME) { // for the reasons after a loss (lossWhy): when, where, the ki in hand, and where the rest of ours stood
+    const band = [0, 0, 0]; for (const s of G.soldiers) if (s.team === ME) band[thirdOf(s.y)]++;
+    (G.lostLog || (G.lostLog = [])).push({ left: G.timeLeft, at: G.time, n, x, y, ki: Math.round(G.sides[ME].ki), band, moving: !!G.cmds[ME] });
+  }
   if (n >= 20) {
     const me = two ? cap : ME, sign = me === 0 ? 1 : -1, a = d0 * sign, b = d1 * sign, word = (v) => v > 0 ? t('lead.ahead', { n: v }) : v < 0 ? t('lead.behind', { n: -v }) : t('lead.even');
     let best = false;
@@ -2892,9 +2929,21 @@ function captureFx(cap, n, x, y, d0, d1) {
 }
 // after a loss, in plain words, what cost the game: the biggest band of ours taken (when and on which side), and ki left
 // full for a long time; shown under the turning point, whose moment can be played again
+// the result comes up a moment after the end; not if the game was left in the meantime (back to the lobby, say)
+function showOverIn(ms) { const g = G; setTimeout(() => { if (G && G === g && g.over) showScreen('over'); }, ms); }
+const THIRDS = ['top', 'mid', 'bot'], thirdOf = (y) => y < H / 3 ? 0 : y > H * 2 / 3 ? 2 : 1;
+const bigLoss = () => (G.lostLog || []).slice().sort((a, b) => b.n - a.n)[0];
 function lossWhy() {
-  const out = [], L = (G.lostLog || []).slice().sort((a, b) => b.n - a.n)[0];
-  if (L && L.n >= 6) { const side = L.y < H / 3 ? 'top' : L.y > H * 2 / 3 ? 'bot' : 'mid'; out.push(t('why.lost', { t: fmtTime(Math.max(0, Math.ceil(L.left))), n: L.n, side: t('why.' + side) })); }
+  const out = [], L = bigLoss();
+  if (L && L.n >= 6) {
+    const i = thirdOf(L.y), side = t('why.' + THIRDS[i]);
+    out.push(t('why.lost', { t: fmtTime(Math.max(0, Math.ceil(L.left))), n: L.n, side }) + (L.ki !== undefined ? ' ' + t('why.kiThen', { k: L.ki }) : ''));
+    // what to try: with ki in hand, a line across the ring; with ours massed elsewhere, a pause there first
+    const b = L.band || [0, 0, 0]; let o = -1; for (let j = 0; j < 3; j++) if (j !== i && b[j] >= 12 && b[j] > b[i] * 1.5 && (o < 0 || b[j] > b[o])) o = j;
+    if (o >= 0 && L.ki >= 25) out.push(t(L.moving ? 'why.fixBusy' : 'why.fixMass', { other: t('why.' + THIRDS[o]), side }));
+    else if (L.ki >= 25) out.push(t('why.fixKi', { side }));
+    else out.push(t('why.fixLow', { side }));
+  }
   if ((G.kiIdle || 0) >= 20) out.push(t('why.ki', { s: Math.round(G.kiIdle) }));
   return out.join('\n');
 }
@@ -3789,4 +3838,4 @@ async function boot() {
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { NET, get ACC() { return ACC; }, netStart, netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { NET, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };

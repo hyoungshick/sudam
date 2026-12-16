@@ -6,14 +6,14 @@ on:
 jobs:
   selftest:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: node server/selftest.mjs && node server/fairtest.mjs && node server/swaptest.mjs
-      - run: cd server && npm ci && node nettest.mjs && node --no-warnings apptest.mjs
+      - run: cd server && npm ci && node nettest.mjs && node --no-warnings apptest.mjs && node robusttest.mjs
       # the image that goes to Fly.io: build it, start it as in production, and ask it how it is
       - run: |
           docker build -q -f server/Dockerfile -t sudam-server .
