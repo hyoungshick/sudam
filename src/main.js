@@ -598,7 +598,9 @@ function newGame(mode, keepMap, opts) {
   // The relay's board belongs to this match only. Keep the local map
   // selection intact for the next offline game, including across rematches.
   else if (opts.net) { MAP = genMap(opts.seed); MAP.key = 'seed:' + opts.seed; buildWorld(); }
-  else if (!keepMap || !MAP || MAP.key !== mapKey()) { MAP = makeMap(); buildWorld(); }
+  // 'Same terrain' and turning-point replays belong to the finished board,
+  // even when a different map was selected in the next rival's setup.
+  else if (!keepMap || !MAP || (!opts.sameTerrain && !opts.replay && MAP.key !== mapKey())) { MAP = makeMap(); buildWorld(); }
   clearGame();
   setTeams(); buildTeamTextures();
   const sides = [0, 1].map((tm) => {
@@ -652,9 +654,11 @@ function newGame(mode, keepMap, opts) {
     if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
     $('studyNote').textContent = t(sc.puzzle || sc.mission ? 'study.pz' : 'study.ls'); }
   mindStart();
-  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc && !opts.replay) setTimeout(() => oppSays('hello'), 900); }
-  if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
-  if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
+  const started = G;
+  const stillPlaying = () => G === started && !started.over && !uiOpen();
+  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc && !opts.replay) setTimeout(() => { if (stillPlaying()) oppSays('hello'); }, 900); }
+  if (!sc) setTimeout(() => { if (stillPlaying()) AU.say('battle-start'); }, 300); // a lesson opens with 박 훈장's own words instead
+  if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') setTimeout(() => { if (stillPlaying()) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
   showScreen(null);
@@ -1635,11 +1639,12 @@ function checkGroups() {
 const OPPV = {}; let voiceIndex = null;
 fetch('./assets/voice/opp/index.json').then((r) => r.ok ? r.json() : []).then((a) => { voiceIndex = new Set(a); }).catch(() => { voiceIndex = new Set(); });
 function loadOppVoice(opp) {
+  const owner = G;
   for (const k in OPPV) delete OPPV[k];
   if (!opp || !AU.ctx || !voiceIndex) return;
   for (const line of ['hello', 'win', 'lose', 'capture', 'kinghit', 'danger', 'plan', 'read', 'pincer', 'last', 'remember']) {
     const f = `${opp.id}-${line}-${getLang()}.mp3`; if (!voiceIndex.has(f)) continue;
-    fetch('./assets/voice/opp/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { OPPV[line] = buf; }).catch(() => {});
+    fetch('./assets/voice/opp/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { if (G === owner) OPPV[line] = buf; }).catch(() => {});
   }
 }
 function playOppVoice(line) {
@@ -3135,6 +3140,7 @@ let revealTimer;
 let curScreen = null, lastStart = null, nextScen = null, backAt = null;
 function showScreen(id) {
   if (id !== curScreen) backAt = null;
+  if (curScreen === 'setup' && id === 'over' && G?.over) mapForce = MAPSPEC[G.opp?.map] || null;
   if (curScreen === 'roster' && id !== 'roster') clearTimeout(revealTimer);
   // Screen button, Android Back and Escape must all cancel a pending match.
   // Practice deliberately leaves the lobby without leaving the queue.
@@ -3397,7 +3403,7 @@ function openSetup(mode, opp) {
   $('rowOpp').style.display = mode === 'ai' ? '' : 'none';
   if (setupOpp) { $('oppMini').innerHTML = portrait(setupOpp.id); $('oppName').textContent = on(setupOpp, 'name'); $('oppRole').textContent = `${on(setupOpp, 'role')} · ${t('lv' + (setupOpp.label || setupOpp.level))}`; $('oppHello').textContent = on(setupOpp, 'hello'); $('setupTitle').textContent = t('set.vs', { name: on(setupOpp, 'name') }); }
   mapForce = mode === 'ai' && opp && opp.map && MAPSPEC[opp.map] ? MAPSPEC[opp.map] : null; $('btnNewMap').style.display = mapForce ? 'none' : '';
-  rerollMap(); if (!MAP || MAP.key !== mapKey()) { clearGame(); MAP = makeMap(); buildWorld(); }
+  previewSetupMap();
   $('btnNewMap').style.display = mapForce || !MAPS.length ? 'none' : ''; // without the map list there is nothing to choose
   buildPicker(); showMapLine();
   go('setup');
@@ -3437,10 +3443,16 @@ function drawMini(cv, spec) {
   cv.width = GW; cv.height = GH; x.putImageData(img, 0, 0);
   spec.home.forEach((k, tm) => { x.fillStyle = TEAMS[tm].css; x.beginPath(); x.arc(k.x / CELL, k.y / CELL, 4, 0, 7); x.fill(); x.strokeStyle = '#201f23'; x.lineWidth = 1; x.stroke(); });
 }
+function previewSetupMap() {
+  rerollMap();
+  // The result screen still needs its game and terrain if setup is cancelled.
+  // Preview the next terrain on the minimap until Start commits the change.
+  if (!G?.over && (!MAP || MAP.key !== mapKey())) { clearGame(); MAP = makeMap(); buildWorld(); }
+}
 function showMapLine() {
   const c = mapForce || mapChoice, e = c && MAPS.find((x) => x.id === c.id);
   $('mapName').textContent = e ? mapName(e) : mapForce ? t('map.' + mapForce.id) : mapChoice ? mapChoice.name || '' : t('mapn.' + (mapSeed % 8));
-  if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (mapForce || mapChoice) drawMini($('mapMini'), mapForce || mapChoice); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
+  if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (c) drawMini($('mapMini'), c.id ? varySpec(c, mapVar) : c); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
 }
 // picking a map: a tap selects a card and shows what the map is like; the choice is made with the button
 function openMaps() {
@@ -3457,7 +3469,7 @@ function openMaps() {
   }
   $('mapUse').onclick = () => {
     if (!sel) return;
-    if (!(mapChoice && mapChoice.id === sel.id)) { mapChoice = MAPSPEC[sel.id]; mapChoice.id = sel.id; try { localStorage.setItem('sudam.map', sel.id); } catch (_) { /* ignore */ } rerollMap(); clearGame(); MAP = makeMap(); buildWorld(); }
+    if (!(mapChoice && mapChoice.id === sel.id)) { mapChoice = MAPSPEC[sel.id]; mapChoice.id = sel.id; try { localStorage.setItem('sudam.map', sel.id); } catch (_) { /* ignore */ } previewSetupMap(); }
     showMapLine(); showScreen('setup');
   };
   if (sel) pick(sel);
@@ -3675,7 +3687,7 @@ $('pOpt').onclick = () => openOpts();
 $('pRules').onclick = () => openRules(0);
 $('pRestart').onclick = () => restart();
 $('pQuit').onclick = () => { if (NET.role && G && !G.over) { netResign(); return; } if (NET.practice) { AU.hush(); clearGame(); NET.practice = false; seekShow(); openOnline(); return; } AU.hush(); clearGame(); showScreen('title'); };
-function restart(same) { if (NET.role || !lastStart) return; if (!lastStart.opts.scenario && same !== 'same') rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario), true); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
+function restart(same) { if (NET.role || !lastStart) return; if (!lastStart.opts.scenario && same !== 'same') rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario), true); else { AU.init(); newGame(lastStart.mode, true, { ...lastStart.opts, sameTerrain: same === 'same' }); } }
 
 // result
 function fillResult(o) {

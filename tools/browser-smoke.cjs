@@ -196,6 +196,43 @@ async function run() {
     console.log({ rematch });
     assert.deepEqual(rematch, { closed: true, quick: true, invited: true, waiting: true, requests: 1, reset: true,
       gone: true, disconnected: true, restored: true });
+    // Enter from the roster so the result buttons have a real restart target.
+    const terrain = await page.evaluate(() => {
+      const r = window.__rts, click = s => document.querySelector(s).click();
+      click('#btnPause'); click('#pQuit'); click('#mPlay'); click('#oppCards button'); click('#btnStart');
+      const key = r.MAP.key;
+      r.endGame(0, 'score');
+      return key;
+    });
+    await page.locator('#over').waitFor();
+    const retry = await page.evaluate(key => {
+      const r = window.__rts, click = s => document.querySelector(s).click();
+      const result = r.G;
+      click('#rNext');
+      click('#btnNewMap'); click('#mapCards [data-id="river-bend"]'); click('#mapUse');
+      r.onBack();
+      const preserved = !!r.G && r.G === result && !document.querySelector('#over').classList.contains('hidden');
+      click('#rAgain');
+      const same = r.MAP.key === key && r.G.opp.id === 'dongi';
+      r.endGame(0, 'score');
+      return { preserved, same };
+    }, terrain);
+    await page.locator('#over').waitFor();
+    const next = await page.evaluate(async () => {
+      const r = window.__rts, click = s => document.querySelector(s).click();
+      click('#rNext'); click('#btnStart');
+      const switched = r.MAP.key.startsWith('spec:river-bend:') && r.G.opp.id === 'dolsoe' && !r.G.over;
+      const calls = [], say = r.AU.say;
+      r.AU.say = line => calls.push(line);
+      try {
+        click('#btnPause'); click('#pQuit');
+        await new Promise(resolve => setTimeout(resolve, 450));
+      } finally { r.AU.say = say; }
+      return { switched, lateStart: calls.includes('battle-start') };
+    });
+    console.log({ retry, next });
+    assert.deepEqual(retry, { preserved: true, same: true });
+    assert.deepEqual(next, { switched: true, lateStart: false });
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }
