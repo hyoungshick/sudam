@@ -41,8 +41,8 @@ jobs:
            "plugins": {"SocialLogin": {"providers": {"google": true, "facebook": false, "apple": false, "twitter": false}}}}
           JSON
           npx cap add android
-          # the sign-in plugin asks for androidx.browser 1.9 while a library under it pins 1.4: one version for all
-          printf '\nsubprojects {\n    configurations.all {\n        resolutionStrategy { force "androidx.browser:browser:1.9.0" }\n    }\n}\n' >> android/build.gradle
+          # the sign-in plugin asks for androidx.browser 1.9 (which needs Android 36 SDK; Capacitor 7 builds with 35) while a library under it pins 1.4: 1.8 for all
+          printf '\nsubprojects {\n    configurations.all {\n        resolutionStrategy { force "androidx.browser:browser:1.8.0" }\n    }\n}\n' >> android/build.gradle
           npx cap sync android
       - name: Landscape, fullscreen, icon and version
         working-directory: app/android
