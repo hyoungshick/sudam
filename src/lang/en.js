@@ -173,7 +173,7 @@ export default {
     'sc.pz-eye.fail': "The trapped band was lost.",
     'sc.pz-ford.fail': "The king fell below half strength.",
     'sc.pz-counter.fail': "Time ran out before Dolsoe's king fell.",
-    'ms.kingFell': "Your king has fallen.", 'ms.countLost': "You reached the goal, but lost on the count.", 'ms.countNote': "The game goes on after the goal is reached. Use the time left to widen and hold your land.",
+    'ms.kingFell': "Your king has fallen.", 'ms.countLost': "You lost on the count.", 'ms.countNote': "The game goes on to the end. Keep widening and holding your land in the time left.",
     'sc.first-seal.title': "First seal",
     'sc.first-seal.tag': "Basics",
     'sc.first-seal.brief': "Press and hold on empty ground and soldiers appear on the beat. Lift your finger while it is still and a dark seal is set: the soldiers hold that spot. When the golden line passes, the ground around them becomes your territory.",
