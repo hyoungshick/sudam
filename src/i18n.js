@@ -44,6 +44,9 @@ const KO = {
   "net.fail": "연결이 끊겼습니다",
   "net.sideL": "왼쪽 진영에서 둡니다",
   "net.sideR": "오른쪽 진영에서 둡니다",
+  "live.k156": "온라인 대국",
+  "live.k157": "대국은 계속됩니다",
+  "live.k161": "기권하기",
   "res.resign": "기권으로 대국이 끝났습니다",
   "res.left": "상대가 나가 대국이 끝났습니다",
   "net.back": "다시 연결되었습니다",
@@ -354,14 +357,16 @@ const PC_HTML = {
 };
 let pcMode = false;
 export function setPCMode(on) { if (pcMode === !!on) return; pcMode = !!on; applyDom(); }
+export function applyText(el) {
+  if (el.dataset.ko === undefined) el.dataset.ko = el.innerHTML;
+  if (el.dataset.live === '1') { el.textContent = t('live.' + el.dataset.t); return; }
+  const P = PACKS[lang], pc = pcMode && PC_HTML[lang] && PC_HTML[lang][el.dataset.t];
+  el.innerHTML = pc || (P && P.html[el.dataset.t]) || el.dataset.ko;
+}
 export function applyDom() {
   document.documentElement.lang = lang;
   const P = PACKS[lang];
-  document.querySelectorAll('[data-t]').forEach((el) => {
-    if (el.dataset.ko === undefined) el.dataset.ko = el.innerHTML;
-    const pc = pcMode && PC_HTML[lang] && PC_HTML[lang][el.dataset.t];
-    el.innerHTML = pc || (P && P.html[el.dataset.t]) || el.dataset.ko;
-  });
+  document.querySelectorAll('[data-t]').forEach(applyText);
   document.querySelectorAll('[data-ta]').forEach((el) => {
     const a = el.hasAttribute('aria-label') ? 'aria-label' : 'title';
     if (el.dataset.koa === undefined) el.dataset.koa = el.getAttribute(a) || '';
