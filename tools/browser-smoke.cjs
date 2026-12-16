@@ -54,10 +54,14 @@ async function run() {
       }
       const kept = r.G.holds.has(10);
       fire('pointercancel', 10, 110, 150);
-      return { started, kept, second, released, remaining: r.G.holds.size };
+      fire('pointerdown', 14, 110, 150);
+      const beforeBlur = r.G.holds.has(14);
+      window.dispatchEvent(new Event('blur'));
+      return { started, kept, second, released, beforeBlur, remaining: r.G.holds.size };
     });
     console.log({ gestures, errors });
-    assert.deepEqual(gestures, { started: true, kept: true, second: true, released: true, remaining: 0 });
+    assert.deepEqual(gestures, { started: true, kept: true, second: true, released: true, beforeBlur: true, remaining: 0 });
+
     for (let i = 0; i < 2; i++) {
       await page.tap('#btnPause');
       await page.tap('#pRestart');
@@ -67,6 +71,30 @@ async function run() {
     }
     await page.tap('#btnPause'); await page.tap('#pQuit');
     await page.locator('#title').waitFor();
+    // Stub only the Android exit bridge. A first Back soon after startup,
+    // or after visiting another screen, must never exit the app.
+    const exits = await page.evaluate(() => {
+      const original = window.Capacitor;
+      let n = 0, now = 500;
+      window.Capacitor = { Plugins: { App: { exitApp() { n++; } } } };
+      Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
+      try {
+        const back = () => { window.__rts.onBack(); return n; };
+        const first = back();
+        now = 800;
+        const second = back();
+        now = 3000;
+        const next = back();
+        document.querySelector('#mOpt').click();
+        back();
+        return [first, second, next, back()];
+      } finally {
+        delete performance.now;
+        window.Capacitor = original;
+      }
+    });
+    console.log({ exits });
+    assert.deepEqual(exits, [0, 1, 1, 1]);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }

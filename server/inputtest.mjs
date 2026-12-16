@@ -34,3 +34,26 @@ for (const sameId of [true, false]) {
   assert.deepEqual(series, ['deny','charge','deny','charge']);
 }
 console.log('multi-touch and repeated taps ok');
+
+// A new drag supersedes the previous drag for this team. Lifting or moving
+// the earlier finger must no longer steer the replacement command.
+for (const finishFirst of [true, false]) {
+  const k = start(), x = k.x + 90, y = k.y;
+  R.scenarioAPI().group(0, x, y, 6, 'hold', 'drag');
+  tap(1, x, y, 1000);
+  assert.equal(down(2, x, y, 1100), 'pick');
+  R.moveAt(2, x + 80, y);
+  tap(3, x, y, 1200);
+  assert.equal(down(4, x, y, 1300), 'pick');
+  R.moveAt(4, x + 50, y + 50);
+  const current = R.G.cmds[0];
+  R.moveAt(2, x - 50, y);
+  assert.equal(current.x, x + 50, 'old finger steered the new command');
+  if (finishFirst) R.releaseAt(2, false, 1400);
+  assert.equal(R.G.cmds[0], current);
+  R.releaseAt(4, false, 1500);
+  if (!finishFirst) R.releaseAt(2, false, 1600);
+  assert.equal(R.G.cmds[0], null);
+  assert.equal(R.G.stats.cmd, 1);
+}
+console.log('overlapping drags ok');
