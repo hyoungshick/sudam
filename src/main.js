@@ -740,7 +740,7 @@ function beginHold(id, team, x, y) {
   const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
   // screen pixels per world unit here: gestures are judged by how far the finger moved on the glass, whatever the zoom
   const s0 = scr(x, y);
-  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, at0: performance.now(), sx: s0[0], sy: s0[1] });
+  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, sealStart: G.time + sd.cool, at0: performance.now(), sx: s0[0], sy: s0[1] });
   if (mult > 1 && mine) toast(t('far'));
   if (NET.role === 'guest' && team === ME) netSend({ t: 'hb', id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
 }
@@ -829,13 +829,37 @@ function cancelHold(id) {
   refundHold(h);
   endHold(id, false, true);
 }
+// Music beats drive the preview, but two equal online presses can straddle
+// different beats. Settle the last partial beat by duration on the host.
+// Never make up ticks missed for lack of ki or space, or trust a client clock
+// beyond the simulated time (plus one frame at 20 Hz).
+function settleSeal(h, heldMs) {
+  const sd = G.sides[h.team];
+  if (sd.cool > 0 || h.interrupted) return;
+  const elapsed = Math.max(0, G.time - h.sealStart);
+  const seconds = Math.min(heldMs / 1000, elapsed + 0.05);
+  const ticks = Math.min(h.t + 1, Math.round(seconds / SIXTEENTH));
+  const troops = n => n + Math.max(0, n - 8);
+  const cost = CFG.kiCost * (h.mult || 1);
+  const excess = h.count - troops(ticks);
+  if (excess > 0) {
+    h.count -= excess;
+    sd.ki = Math.min(CFG.kiMax, sd.ki + excess * cost);
+  } else if (ticks > h.t) {
+    // The hold is still in G.holds, so used() already counts it.
+    const extra = Math.min(troops(ticks) - troops(h.t), CFG.maxBatch - h.count,
+      capOf(h.team) - used(h.team), Math.floor(sd.ki / cost));
+    if (extra > 0) { h.count += extra; sd.ki -= extra * cost; }
+  }
+}
 function endHold(id, light, quiet, duration) {
   const h = G.holds.get(id); if (!h) return;
-  G.holds.delete(id);
   const guest = NET.role === 'guest' && h.team === ME;
   // Use the finger's elapsed time on both devices, independent of frame stalls and transport delay.
   const heldMs = Math.max(0, Math.floor(Number.isFinite(duration) ? duration : performance.now() - h.at0));
-  if (G.mode !== '2p' && !h.line && heldMs < TAP_MS && h.count <= 3) refundHold(h);
+  if (!quiet && NET.role === 'host' && !h.line && heldMs >= TAP_MS) settleSeal(h, heldMs);
+  G.holds.delete(id);
+  if (G.mode !== '2p' && !h.line && heldMs < TAP_MS && (h.count <= 3 || NET.role === 'host')) refundHold(h);
   if (h.count <= 0) {
     if (guest) netSend(quiet ? { t: 'hc', id } : { t: 'he', id, ms: heldMs });
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
@@ -1357,7 +1381,11 @@ function tick16(step) {
     h.t++;
     const sd = G.sides[h.team], k = h.t > 8 ? 2 : 1;
     const cost = CFG.kiCost * (h.mult || 1);
-    if (sd.cool > 0) { h.t = 0; continue; }
+    if (sd.cool > 0) {
+      // A second finger may start a cooldown after this one already paid for troops.
+      if (h.count) h.interrupted = true;
+      h.t = 0; continue;
+    }
     if (h.line) fillLine(h); // a line waiting on the pause or on ki catches up at once
     for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < capOf(h.team) && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
     if (!h.line) holdLimit(h, h.count < CFG.maxBatch);
