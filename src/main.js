@@ -34,7 +34,7 @@ const SPEEDUP = clamp(Math.round(+Q.get('speed') || 1), 1, 8);
 // an ordered band marches and a charge runs (?march= and ?run= are for testing)
 if (+Q.get('march')) CFG.march = +Q.get('march'); if (+Q.get('run')) CFG.run = +Q.get('run');
 // ki income and the army cap, for tuning (?kiregen= ?kiterr= ?kiflag= ?cap=)
-for (const [q, k] of [['kiregen', 'kiRegen'], ['kiterr', 'kiTerr'], ['kiencl', 'kiEncl'], ['kiflag', 'kiFlag'], ['cap', 'cap']]) if (+Q.get(q)) CFG[k] = +Q.get(q);
+for (const [q, k] of [['reach', 'closeReach'], ['kiregen', 'kiRegen'], ['kiterr', 'kiTerr'], ['kiencl', 'kiEncl'], ['kiflag', 'kiFlag'], ['cap', 'cap']]) if (+Q.get(q)) CFG[k] = +Q.get(q);
 const $ = (id) => document.getElementById(id);
 const show = (id) => $(id).classList.remove('hidden');
 const hide = (id) => $(id).classList.add('hidden');
@@ -811,7 +811,7 @@ function endHold(id, light, quiet) {
   // the other device of a net game only reads the hand: what it made is sent to the 판주, who places it
   const guest = NET.role === 'guest' && h.team === ME, heldMs = Math.round(performance.now() - h.at0);
   // a tap shorter than a fifth of a second is not a seal yet: the one or two soldiers it caught go back, ki and all
-  if (h.team === ME && G.mode !== '2p' && !h.line && performance.now() - h.at0 < 200 && h.count > 0 && h.count <= 2) { G.sides[ME].ki += h.count * CFG.kiCost * (h.mult || 1); h.count = 0; }
+  if (h.team === ME && G.mode !== '2p' && !h.line && performance.now() - h.at0 < TAP_MS && h.count > 0 && h.count <= 3) { G.sides[ME].ki += h.count * CFG.kiCost * (h.mult || 1); h.count = 0; }
   if (h.count <= 0) {
     if (guest) netSend(quiet ? { t: 'hc', id } : { t: 'he', id, ms: heldMs });
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
@@ -1525,6 +1525,8 @@ function checkGroups() {
       if (!occ) eye++;
     }
     if (eye >= CFG.eyeCells) { for (const s of gp) { s.atari = 0; s.eyed = G.time; } continue; }
+    // (an enemy closes a side up to CFG.closeReach beyond the group's edge that way: 70 asked a hand-drawn ring to be
+    // within a soldier or two of the line shown, and one drawn a little wide caught nothing)
     // how far the group reaches in each of eight directions: a side is closed only by enemies standing on its outside. A ring
     // of our soldiers around an enemy clump is not in danger from the clump it holds (before, the clump inside closed every
     // side of the ring as well, and both were taken together)
@@ -1533,7 +1535,7 @@ function checkGroups() {
     for (const s of gp) grpD[sector8(s.x - cx, s.y - cy)].push(dist(s.x, s.y, cx, cy));
     for (let k = 0; k < 8; k++) { const a = grpD[k]; if (!a.length) { ext[k] = r * 0.5; continue; } a.sort((p, q) => p - q); ext[k] = Math.max(r * 0.5, a[a.length >> 1]); }
     let enemy = 0;
-    forNear(cx, cy, r + 70, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d > r + 70) return; const k = sector8(o.x - cx, o.y - cy); if (d < ext[k] - 8 || d > ext[k] + 70) return; enemy |= 1 << k; });
+    const reach = CFG.closeReach; forNear(cx, cy, r + reach, (o) => { if (o.team === tm) return; const d = dist(o.x, o.y, cx, cy); if (d > r + reach) return; const k = sector8(o.x - cx, o.y - cy); if (d < ext[k] - 8 || d > ext[k] + reach) return; enemy |= 1 << k; });
     let blocked = enemy;
     // the river, the water and the board's margin (where no seal or line can go) all close a side
     for (let k = 0; k < 8; k++) { if (blocked & (1 << k)) continue; const a = -Math.PI + (k + 0.5) * Math.PI / 4, px = cx + Math.cos(a) * (ext[k] + 30), py = cy + Math.sin(a) * (ext[k] + 30); if (!walkable(px, py) || px < 30 || py < 30 || px > W - 30 || py > H - 30) blocked |= 1 << k; }
@@ -3591,19 +3593,22 @@ function isFlick(e) {
 // rival king sends it at him, a tap on the band itself lets it go. A finger that stays down on the second tap and drags
 // leads the band at once. Two taps on the rival king send our soldiers near him on his side at him.
 // A tap is a press lifted within a fifth of a second, barely moved.
-let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 200, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
+// (taps and double taps are timed by when the hand did them, the event's own time, not by when a busy frame got round
+// to them: on a slow device the handlers run late, and a quick tap used to read as a press held too long)
+const evAt = (e) => { const t = e && e.timeStamp, n = performance.now(); return t > 0 && Math.abs(n - t) < 2000 ? t : n; };
+let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 300, TAP2_MS = 450, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
 let lastActAt = 0, tapSeq = 0, lastOrder = null;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
 const movable = (s) => s.team === ME && s.mode !== 'wall' && !s.line && s.mode !== 'guard';
-function pressAt(id, x, y, pale, sx, sy) {
+function pressAt(id, x, y, pale, sx, sy, at) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
-  const now = performance.now(); if (G) lastActAt = G.time;
+  const now = at || performance.now(); if (G) lastActAt = G.time;
   if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
   press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
   const K = G.sides[1 - ME].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50, guest = NET.role === 'guest';
   // the second of two taps
-  if (sx !== undefined && now - lastTap.t < 380 && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
+  if (sx !== undefined && now - lastTap.t < TAP2_MS && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
     lastTap.t = 0; tapSeq++; cancelTapHold();
     // the first tap sent a picked band off. Two taps where no other band of ours stands make it an attack-move: the band
     // goes on to that spot fighting whatever it meets on the way. Two taps on another band take the first back and pick
@@ -3725,12 +3730,12 @@ function moveAt(id, x, y) {
   // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
   if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
 }
-function releaseAt(id, light) {
-  const h = G.holds.get(id), p = press.get(id); press.delete(id);
-  const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && performance.now() - p.t < TAP_MS;
+function releaseAt(id, light, at) {
+  const h = G.holds.get(id), p = press.get(id); press.delete(id); const now = at || performance.now();
+  const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && now - p.t < TAP_MS;
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
-  if (still && quick && p.sx !== undefined && !p.pick) lastTap = { t: performance.now(), x: p.sx, y: p.sy };
+  if (still && quick && p.sx !== undefined && !p.pick) lastTap = { t: now, x: p.sx, y: p.sy };
   endHold(id, light || !!(h && h.pale));
   if (cmdPointer.has(id)) {
     const c = G.cmds[cmdPointer.get(id)], cx = c ? c.x : 0, cy = c ? c.y : 0;
@@ -3743,7 +3748,7 @@ function releaseAt(id, light) {
     else if (p && (p.pick || p.order)) {
       const list = p.pick || p.order.list; G.stats.cmd++; learn('move'); praiseAt('cmd', cx, cy); hintOnce('move', t('hint.move'), 2);
       AU.cmd(ME, panOf(cx)); orderMark(cx, cy);
-      if (p.order && still && quick) lastOrder = { at: performance.now(), list };
+      if (p.order && still && quick) lastOrder = { at: now, list };
     }
   }
   // a press where no seal may go: say why, unless it turns out to be the first of two taps
@@ -3763,7 +3768,7 @@ canvas.addEventListener('pointerdown', (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
   trail.delete(e.pointerId); pushTrail(e);
   // mouse: the right button sets a pale seal
-  pressAt(e.pointerId, p.x, p.y, e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey), e.clientX, e.clientY);
+  pressAt(e.pointerId, p.x, p.y, e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey), e.clientX, e.clientY, evAt(e));
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!G || G.over) return;
@@ -3773,7 +3778,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (G.holds.has(e.pointerId) && e.getCoalescedEvents) { const ce = e.getCoalescedEvents(); for (let i = 0; i < ce.length - 1; i++) { const q = pickFast(ce[i]); if (q) moveAt(e.pointerId, q.x, q.y); } }
   const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y);
 });
-const release = (e) => { if (!G) return; pushTrail(e); releaseAt(e.pointerId, e.type === 'pointerup' && isFlick(e)); };
+const release = (e) => { if (!G) return; pushTrail(e); releaseAt(e.pointerId, e.type === 'pointerup' && isFlick(e), evAt(e)); };
 canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
