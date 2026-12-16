@@ -691,7 +691,7 @@ function clearGame() {
   for (const f of G.flags) scene.remove(f.mesh);
   for (const c of G.cmds) if (c) scene.remove(c.ring);
   atariPool.forEach((r) => { r.visible = false; });
-  clearSel();
+  clearPickFx(); clearSel();
   G = null;
 }
 // ki the side earns each second: the base, its settled land, its banners (the same sum the clock adds)
@@ -807,9 +807,12 @@ function restroke(h) {
 function coverStroke(h) { if (h.smat) h.smat.uniforms.cover.value = Math.max(30, h.count * CFG.lineGap) / 10; }
 // a light tap of the phone's motor at the moments a hand should feel: a line begins, it is set down, it hits a wall
 function buzz(team, pattern) { if (!OPTS.vib) return; if (team !== 0 && G.mode !== '2p') return; if (lastPointer !== 'touch' || !navigator.vibrate) return; try { navigator.vibrate(pattern); } catch (_) { /* ignore */ } }
-function refundHold(h) {
-  const sd = G.sides[h.team];
+function returnKi(sides, h) {
+  const sd = sides[h.team];
   sd.ki = Math.min(CFG.kiMax, sd.ki + h.count * CFG.kiCost * (h.mult || 1));
+}
+function refundHold(h) {
+  returnKi(G.sides, h);
   h.count = 0;
 }
 function cancelHold(id) {
@@ -1619,8 +1622,15 @@ function updateGame(dt) {
   if (G.over) return;
   if (snapOn() && G.time - (G.snapT ?? -99) >= SNAP_EVERY) takeSnap();
   if (!(G.scen && G.scen.free)) G.timeLeft -= dt; // the first lessons have no clock: nothing to lose while learning a gesture
-  // the beat clock: audio time when the music runs, otherwise simulated
-  if (AU.running() && SPEEDUP === 1) G.clock = AU.clockTime(); else G.clock += dt;
+  // Anchor a new board to the music, then advance by elapsed beats only. Audio keeps
+  // running in menus and during replay selection. Never settle those skipped columns.
+  const audio = AU.running() && SPEEDUP === 1 ? Math.max(0, AU.clockTime()) : null;
+  if (audio !== null && G.sweepCol < 0) G.clock = audio;
+  else {
+    const elapsed = audio !== null && G.audioAt != null ? audio - G.audioAt : dt;
+    G.clock += elapsed >= 0 && elapsed <= 0.1 ? elapsed : dt;
+  }
+  G.audioAt = audio;
   const step = Math.floor(G.clock / SIXTEENTH);
   if (G.lastStep < 0 || step < G.lastStep || step - G.lastStep > 64) G.lastStep = step;
   if (step > G.lastStep) { const n = Math.min(step - G.lastStep, 4); for (let i = 0; i < n; i++) tick16(G.lastStep + i + 1); G.lastStep = step; }
@@ -1865,7 +1875,7 @@ function flowDirTo(s, tx, ty) {
 // Every few seconds of a rival game the whole board is copied (soldiers, land, ki, both minds; not the 3D objects, which are
 // made again). After a loss the result names the moment the game turned (the king last whole before he fell, the last lead,
 // or the biggest swing) and offers to play on from just before it. Such a replay is practice: no record, stars or memory.
-const SNAP_EVERY = 4, SNAP_SKIP = new Set(['holds', 'fieldCache', 'fields', 'dens', 'threat', 'tutor', 'scen', 'scState', 'opp', 'squadById', 'cmds', 'groups', 'ataris', 'readyAt']);
+const SNAP_EVERY = 4, SNAP_SKIP = new Set(['holds', 'fieldCache', 'fields', 'dens', 'threat', 'tutor', 'scen', 'scState', 'opp', 'squadById', 'cmds', 'groups', 'ataris', 'readyAt', 'sel', 'pickFx', 'audioAt', 'chargeFx', 'denyFx', 'atkCue']);
 let SNAPS = [], TURN = null;
 const snapOn = () => G.mode === 'ai' && !!G.opp && !G.scen && !G.replay && !AUTOPLAY;
 function cloneVal(v, memo, keep) {
@@ -1884,7 +1894,13 @@ function takeSnap() {
   const keep = new Set([G.opp]); for (const a of G.ai) { keep.add(a.sty); if (a.mind) keep.add(a.mind); }
   const src = {}; for (const k of Object.keys(G)) if (!SNAP_SKIP.has(k)) src[k] = G[k];
   const st = cloneVal(src, new Map(), keep);
-  for (const s of st.soldiers) if (s.mode === 'cmd') { s.mode = 'hold'; s.ax = s.x; s.ay = s.y; } // a command's mark is not kept
+  // The hand and its Three.js rings do not travel back with the board. Return only the
+  // uncommitted cost to the copy. Queued soldiers still belong to their barracks.
+  for (const h of G.holds.values()) returnKi(st.sides, h);
+  for (const s of st.soldiers) {
+    s.sel = false;
+    if (s.mode === 'cmd') { s.mode = 'hold'; s.ax = s.x; s.ay = s.y; s.march = false; s.mf = null; }
+  }
   SNAPS.push({ t: G.time, left: G.timeLeft, diff: G.score[0] - G.score[1], khp: G.sides[0].king.hp, st });
   if (SNAPS.length > 60) SNAPS.shift();
 }
@@ -1929,9 +1945,16 @@ function playTurn(T) {
   S.sides.forEach((sd, tm) => { const { mesh, ring, ...kRest } = sd.king, { king, ...rest } = sd; Object.assign(sides[tm].king, kRest); Object.assign(sides[tm], rest); });
   G.holds = new Map(); G.cmds = [null, null]; G.groups = []; G.ataris = []; G.fieldCache = new Map();
   G.squadById = new Map(G.squads.map((q) => [q.id, q]));
-  for (const b of G.barracks) { if (b.anchors) b.mesh = new THREE.Group(); else { b.mesh = sealMesh(b.team); b.mesh.position.set(toX(b.x), groundY(b.x, b.y) + 0.15, toZ(b.y)); } scene.add(b.mesh); b.stroke = null; }
+  for (const b of G.barracks) {
+    if (b.anchors) {
+      b.mesh = new THREE.Group();
+      b.stroke = strokeMesh(b.team, b.path, 1.6); scene.add(b.stroke);
+    } else {
+      b.mesh = sealMesh(b.team); b.mesh.position.set(toX(b.x), groundY(b.x, b.y) + 0.15, toZ(b.y)); scene.add(b.mesh);
+    }
+  }
   for (const f of G.flags) { f.mesh = makeBanner(f.team, 5.5); f.mesh.position.set(toX(f.x), groundY(f.x, f.y), toZ(f.y)); scene.add(f.mesh); }
-  G.over = null; G.replay = { t: T.snap.t }; G.lastStep = -1; G.fieldT = 0; G.threatT = 0; G.readyAt = performance.now();
+  G.over = null; G.replay = { t: T.snap.t }; G.fieldT = 0; G.threatT = 0; G.readyAt = performance.now();
   rebuildDensity(); refreshField(0); refreshField(1); rebuildThreat(); uploadTerritory(); updateHud();
   toast(t('dm.start', { t: fmtTime(Math.max(0, T.left)) }));
 }
@@ -2490,7 +2513,7 @@ function scenarioAPI() {
     spot: (fx, fy) => snap(fx * W, fy * H),
     say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
-    pause: () => { G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
+    pause: () => { G.audioAt = null; G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
@@ -3040,6 +3063,7 @@ function showScreen(id) {
     if (!NET.role && !NET.practice) { PENDING_ROOM = ''; netLeave(); }
   }
   if (id === 'pause' && G && !G.over) {
+    if (!NET.role) G.audioAt = null;
     // The other device keeps playing while our menu is open.
     $('pRestart').style.display = NET.role ? 'none' : '';
     for (const key of ['k156', 'k157', 'k161']) {
@@ -3737,15 +3761,19 @@ function clearSel() { const S = G && G.sel; if (!S) return; for (const s of S.li
 // the reach of a pick, shown for a moment as it is made: a faint ink circle of MOVE_R round the taps, and our soldiers
 // inside it that a pick cannot move (on lines and walls, guarding the king) greyed so it is plain why they stay
 const PICK_FX = 1.2;
+function clearPickFx() {
+  if (!G.pickFx) return;
+  scene.remove(G.pickFx.ring); disposeGroup(G.pickFx.ring); G.pickFx = null;
+}
 function showPickRange(x, y) {
-  if (G.pickFx) { scene.remove(G.pickFx.ring); disposeGroup(G.pickFx.ring); }
+  clearPickFx();
   const ring = ensoMesh(INK, 0.05); ring.position.set(toX(x), groundY(x, y) + 0.3, toZ(y)); ring.scale.setScalar(MOVE_R / 4.4); scene.add(ring);
   G.pickFx = { ring, at: G.time };
   for (const s of G.soldiers) if (s.team === ME && !movable(s) && dist(s.x, s.y, x, y) < MOVE_R) s.fixAt = G.time;
 }
 function drawPickFx() {
   const F = G.pickFx, k = (G.time - F.at) / PICK_FX;
-  if (k >= 1) { scene.remove(F.ring); disposeGroup(F.ring); G.pickFx = null; return; }
+  if (k >= 1) { clearPickFx(); return; }
   F.ring.material.uniforms.alpha.value = 0.5 * (1 - k * k);
 }
 function drawSel(t) {
