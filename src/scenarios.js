@@ -87,9 +87,11 @@ export const SCENARIOS = [
           // moved, and a band now stands over the river: on to the charge
           // once a band is moved the board runs at full speed while it walks over (a bridge or the ford if need be);
           // if it has not crossed after a while, the mark comes back for another try
-          if (st.cmd > S.cmd0 && !G.cmds[0] && !S.moved) { S.moved = performance.now(); S.real = S.moved; A.slow(false); }
+          if (st.cmd > S.cmd0 && !G.cmds[0] && !S.moved) { S.moved = performance.now(); S.movedT = t; S.real = S.moved; A.slow(false); }
           if (S.moved && A.reach(0) >= 5) { S.done.move = 1; S.moved = 0; S.cur = 'charge'; S.real = performance.now(); A.say('tut.charge', { sticky: true, again: true }); A.slow(true); aim(); }
-          else if (S.moved && performance.now() - S.moved > 25000) { S.moved = 0; S.cmd0 = st.cmd; S.real = performance.now(); A.slow(true); }
+          // (the walk over the river by the ford takes thirty seconds and more: given 25 seconds of the clock on the wall, the
+          // mark used to come back while the band was still on its way, as if the move had not worked)
+          else if (S.moved && t - S.movedT > 55) { S.moved = 0; S.cmd0 = st.cmd; S.real = performance.now(); A.slow(true); }
           else if (!S.moved && gave) finish();
         } else if (S.cur === 'charge') { if (st.dtap > 0 || gave) finish(st.dtap > 0 ? 'tut.dtap_ok' : null); }
         else if (S.cur === 'atk') { if ((st.atk || 0) > S.atk0 || gave) finish(); }
@@ -376,8 +378,8 @@ export const SCENARIOS = [
       if (going >= 8 || foes >= 6 || hn < 10) return null;
       return { kind: 'move', at: { x: hx / hn, y: hy / hn }, to: A.spot((E.x - S.dir * 330) / A.W, E.y / A.H) };
     },
-    // his king falling ends the game (a win); a minute in, 돌쇠 comes back to his own camp and plays
-    check: (A) => A.t >= 60 ? 'lose' : null,
+    // his king falling ends the game (a win); seventy-five seconds in, 돌쇠 comes back to his own camp and plays
+    check: (A) => A.t >= 75 ? 'lose' : null,
     after: (A) => { A.G.aiOn = true; },
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   }

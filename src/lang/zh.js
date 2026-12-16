@@ -172,7 +172,7 @@ export default {
     'sc.pz-eye.fail': "没能守住被困的一队。",
     'sc.pz-ford.fail': "王的气力跌到了一半以下。",
     'sc.pz-counter.fail': "时间内没能攻倒石头的王。",
-    'ms.kingFell': "我方的王倒下了。",
+    'ms.kingFell': "我方的王倒下了。", 'ms.countLost': "任务完成了，但数地输了。", 'ms.countNote': "完成任务后对局仍会继续到最后。用剩下的时间扩大并守住地盘才能赢。",
     'sc.first-seal.title': "第一个落款",
     'sc.first-seal.tag': "基础",
     'sc.first-seal.brief': "长按空地，士兵会随节拍增加。手指停住再松开，就盖下浓落款，士兵守住此处。金线扫过时，士兵周围会染成己方的地。",
