@@ -135,7 +135,8 @@ jobs:
               }
           }
           GRADLE
-            ./gradlew assembleDebug --no-daemon
+            # on failure the reason goes into the run's annotations (readable without the full log)
+            ./gradlew assembleDebug --no-daemon > /tmp/gradle.log 2>&1 || { grep -E "error:|What went wrong|Could not|e: |> " /tmp/gradle.log | head -30 | while IFS= read -r l; do echo "::error::$l"; done; tail -5 /tmp/gradle.log; exit 1; }
             # the APK must carry the fixed key (its SHA-1 is registered for the app's Google sign-in)
             "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee /dev/stderr | grep -qi "2b:fb:3a:52:19:28:b1:be:73:18:70:02:46:c3:79:28:e8:59:7c:cb\|2bfb3a521928b1be7318700246c37928e8597ccb"
             cp app/build/outputs/apk/debug/app-debug.apk ../../sudam-v7-${{ github.run_number }}.apk
