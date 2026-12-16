@@ -3100,8 +3100,9 @@ const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 // ===================================================================== screens
 const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
 const back = {};
-let curScreen = null, lastStart = null, nextScen = null;
+let curScreen = null, lastStart = null, nextScen = null, backAt = null;
 function showScreen(id) {
+  if (id !== curScreen) backAt = null;
   // Screen button, Android Back and Escape must all cancel a pending match.
   // Practice deliberately leaves the lobby without leaving the queue.
   if (curScreen === 'online' && id !== 'online') {
@@ -3117,9 +3118,7 @@ function showScreen(id) {
       el.dataset.live = NET.role ? '1' : '0';
       applyText(el);
     }
-    for (const [key, h] of G.holds) if (!NET.role || h.team === ME) cancelHold(key);
-    for (const key of cmdPointer.keys()) cancelPointer(key);
-    resetPointers();
+    cancelLocalInput();
   }
   for (const k of SCREENS) $(k).classList.add('hidden');
   if (id) $(id).classList.remove('hidden');
@@ -3191,13 +3190,12 @@ document.addEventListener('visibilitychange', () => {
 });
 // the phone's back button (in the Android app): pause a running game, close the screen that is open, or, on the title,
 // leave the app after a second press
-let backAt = 0;
 function onBack() {
   if (curScreen === null && G && !G.over) { go('pause'); return; }
   if (curScreen === 'pause') { showScreen(null); return; }
   if (curScreen && curScreen !== 'title') { if (curScreen === 'over') { quitResult(); return; } if (curScreen === 'ending' || curScreen === 'reveal') { clearGame(); go('title'); refreshTitle(); return; } showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); return; }
   const now = performance.now(); const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
-  if (now - backAt < 2000 && app) { app.exitApp(); return; }
+  if (backAt !== null && now - backAt < 2000 && app) { backAt = null; app.exitApp(); return; }
   backAt = now; toast(t('back.exit'));
 }
 try { const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App; if (app) app.addListener('backButton', onBack); } catch (_) { /* not in the app */ }
@@ -3781,6 +3779,12 @@ function pressAt(id, x, y, pale, sx, sy, at) {
 }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
+  // Only one command per team exists. Retire the old pointer before
+  // beginCmd replaces that command, leaving independent seals untouched.
+  for (const [key, team] of cmdPointer) if (team === ME) {
+    cmdPointer.delete(key);
+    if (key !== id) { press.delete(key); trail.delete(key); }
+  }
   bandTo(ME, x, y, pick, away);
   if (NET.role === 'guest') netSend({ t: 'lead', ids: pick.map((s) => s.id), x: Math.round(x), y: Math.round(y), away: away ? 1 : 0 });
   cmdPointer.set(id, ME);
@@ -3904,6 +3908,15 @@ canvas.addEventListener('pointermove', (e) => {
   const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y);
 });
 const release = (e) => { if (!G) return; pushTrail(e); releaseAt(e.pointerId, e.type === 'pointerup' && isFlick(e), evAt(e)); };
+// Losing window focus may leave the page visible with no pointerup.
+function cancelLocalInput() {
+  for (const [key, h] of G.holds) if (!NET.role || h.team === ME) cancelHold(key);
+  for (const key of cmdPointer.keys()) cancelPointer(key);
+  resetPointers();
+}
+window.addEventListener('blur', () => {
+  if (G && !G.over && curScreen === null) cancelLocalInput();
+});
 function resetPointers() {
   press.clear(); cmdPointer.clear(); trail.clear();
   lastTap.t = 0; lastOrder = null; tapSeq++;
