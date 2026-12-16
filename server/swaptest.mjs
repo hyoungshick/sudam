@@ -36,6 +36,59 @@ function stroke(P, ms, len = 200) {
   for (const h of hands) h.R.endHold(h.id, false);
 }
 
+// Reusing a pointer before the previous stroke's boards arrive must not
+// acknowledge or delete the new stroke. Deliver the boards in wire order.
+{
+  const { H, O, step } = await pair(11);
+  const k = O.G.sides[1].king, boards = [];
+  H.NET.link.sendBin = b => boards.push(b.slice(0));
+  O.beginHold(1, 1, k.x - 70, k.y);
+  step(6);
+  O.endHold(1, false);
+  step(4);
+  const split = boards.length;
+  O.beginHold(1, 1, k.x - 90, k.y);
+  step(15);
+  for (const b of boards.slice(0, split)) O.netApply(b);
+  assert.ok(O.G.holds.has(1), 'a delayed board removed the next press');
+  assert.ok(!O.G.holds.get(1).net, 'only the new press can acknowledge itself');
+  for (const b of boards.slice(split)) O.netApply(b);
+  assert.ok(O.G.holds.get(1).net);
+  O.endHold(1, false);
+  assert.equal(H.G.holds.size, 0, 'no orphan press after pointer reuse');
+  assert.ok(H.G.sides[1].pending > 0);
+}
+
+// Missing pointerup must not leave two remote holds for one local pointer.
+{
+  const { H, O, step } = await pair(11);
+  const k = O.G.sides[1].king;
+  O.beginHold(1, 1, k.x - 70, k.y);
+  step(12);
+  O.beginHold(1, 1, k.x - 90, k.y);
+  assert.equal(H.G.holds.size, 1);
+  assert.ok(Math.abs([...H.G.holds.values()][0].x - (k.x - 90)) < 1);
+  O.endHold(1, false);
+  assert.equal(H.G.holds.size, 0);
+  assert.equal(H.G.sides[1].pending, 0);
+}
+
+// A guest can still see the previous cooldown after it expired on the host.
+// Its empty preview must not strip the final path from a valid line.
+{
+  const { H, O } = await pair(4242);
+  const k = O.G.sides[1].king, x = k.x - 70;
+  O.G.sides[1].cool = 0.3;
+  O.beginHold(4, 1, x, k.y - 100);
+  O.moveHold(4, x, k.y + 100);
+  const h = O.G.holds.get(4);
+  assert.ok(h.line && h.path.length >= 3);
+  assert.equal(h.count, 0);
+  O.endHold(4, false, false, 200);
+  assert.ok(H.G.barracks.some(b => b.team === 1 && b.anchors), 'empty preview lost the line');
+  assert.equal(H.G.holds.size, 0);
+}
+
 // A tap must not deploy a seal on either side, even if the frame handling it was delayed.
 for (const ms of [250, 300]) {
   const P = await pair(11), { H, O } = P;
@@ -79,6 +132,63 @@ for (const tm of [0, 1]) {
     assert.ok(R.G.score[tm] > R.G.score[1 - tm]);
     assert.equal(R.G.over.winner, tm);
   }
+}
+
+// Shift both ends of the guest press equally. A different phase of the music
+// must not change the army for the same uninterrupted hold.
+const seals = [];
+for (const delay of [1, 3, 6, 15]) for (const frames of [24, 26, 60]) {
+  const { H, O, step } = await pair(4242);
+  const before = [army(H.G, 0), army(H.G, 1)];
+  const messages = [], deliver = O.NET.link.send;
+  O.NET.link.send = m => { if (!m.s) messages.push(m); };
+  const flush = () => messages.splice(0).forEach(deliver);
+  for (const R of [H, O]) {
+    const k = R.G.sides[R.ME].king;
+    R.beginHold(7, R.ME, k.x + (R.ME ? -70 : 70), k.y);
+  }
+  step(delay); flush(); step(frames - delay);
+  for (const R of [H, O]) R.endHold(7, false);
+  step(delay); flush();
+  const host = army(H.G, 0) - before[0], guest = army(H.G, 1) - before[1];
+  seals.push({ delay, frames, host, guest });
+  assert.equal(H.G.holds.size, 0);
+}
+console.table(seals);
+for (const row of seals) {
+  assert.equal(row.host, ({ 24: 5, 26: 6, 60: 18 })[row.frames]);
+  assert.equal(row.guest, row.host, JSON.stringify(row));
+}
+
+// A late release packet must not turn a short tap into a paid deployment.
+{
+  const { H, O, step } = await pair(11);
+  const k = O.G.sides[1].king, sd = H.G.sides[1];
+  O.beginHold(7, 1, k.x - 70, k.y);
+  step(21);
+  const h = [...H.G.holds.values()][0], paid = h.count * H.CFG.kiCost * h.mult;
+  assert.ok(h.count > 3);
+  const ki = sd.ki;
+  O.endHold(7, false, false, 200);
+  assert.equal(sd.pending, 0);
+  assert.equal(sd.ki, ki + paid);
+  assert.equal(H.G.holds.size, 0);
+}
+
+// An overlapping seal must retain what it earned before the other finger lifted.
+{
+  const { H, step } = await pair(11);
+  const k = H.G.sides[0].king;
+  for (const id of [1, 2]) H.beginHold(id, 0, k.x + 70, k.y + id * 30);
+  step(24);
+  const earned = H.G.holds.get(2).count;
+  assert.ok(earned > 0);
+  H.endHold(1, false);
+  step(32);
+  const before = army(H.G, 0);
+  H.endHold(2, false);
+  assert.equal(army(H.G, 0), before);
+  assert.ok(H.G.sides[0].pending >= earned);
 }
 
 const results = [];

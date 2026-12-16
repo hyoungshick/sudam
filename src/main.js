@@ -729,6 +729,8 @@ function rebuildThreat() {
 let whySaid = { w: '', t: 0 };
 function sayWhy(w) { const now = performance.now(); if (w === whySaid.w && now - whySaid.t < 5000) return; whySaid = { w, t: now }; toast(w); }
 function beginHold(id, team, x, y) {
+  // If a new down replaces a lost up, close its old wire ID before reuse.
+  if (NET.role === 'guest' && G.holds.get(id)?.team === team) cancelHold(id);
   const sd = G.sides[team];
   // a press during the short pause after a seal is kept: the new seal starts filling once the pause is over
   const why = placeWhy(team, x, y);
@@ -740,9 +742,15 @@ function beginHold(id, team, x, y) {
   const mesh = sealMesh(team); mesh.position.set(toX(x), groundY(x, y) + 0.15, toZ(y)); scene.add(mesh);
   // screen pixels per world unit here: gestures are judged by how far the finger moved on the glass, whatever the zoom
   const s0 = scr(x, y);
-  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, at0: performance.now(), sx: s0[0], sy: s0[1] });
+  G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, sealStart: G.time + sd.cool, at0: performance.now(), sx: s0[0], sy: s0[1] });
   if (mult > 1 && mine) toast(t('far'));
-  if (NET.role === 'guest' && team === ME) netSend({ t: 'hb', id, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
+  if (NET.role === 'guest' && team === ME) {
+    // Pointer IDs can be reused before the previous press's snapshots arrive.
+    // Keep the local pointer key, but identify each press separately on the wire.
+    const wire = NET.pressSeq = (NET.pressSeq || 0) + 1;
+    G.holds.get(id).wire = wire;
+    netSend({ t: 'hb', id: wire, x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
+  }
 }
 // drawing a line. The stroke always follows the hand (up to the longest line there is); soldiers stand only on the part
 // the current count reaches, and the rest of the stroke is drawn faint until more soldiers arrive. A lazy brush that
@@ -782,7 +790,7 @@ function moveHold(id, x, y) {
     // A new slot must reach the host before the next beat. Batching it together
     // with later points can cost a soldier even on a link with zero latency.
     if (slots > (h.sentSlots || 0) || h.path.length - sent >= 3 || performance.now() - (h.sentAt || 0) > 90) {
-      netSend({ t: 'hp', id, p: h.path.slice(sent).map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) });
+      netSend({ t: 'hp', id: h.wire, p: h.path.slice(sent).map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) });
       h.sent = h.path.length; h.sentAt = performance.now(); h.sentSlots = slots;
     }
   }
@@ -829,15 +837,41 @@ function cancelHold(id) {
   refundHold(h);
   endHold(id, false, true);
 }
+// Music beats drive the preview, but two equal online presses can straddle
+// different beats. Settle the last partial beat by duration on the host.
+// Never make up ticks missed for lack of ki or space, or trust a client clock
+// beyond the simulated time (plus one frame at 20 Hz).
+function settleSeal(h, heldMs) {
+  const sd = G.sides[h.team];
+  if (sd.cool > 0 || h.interrupted) return;
+  const elapsed = Math.max(0, G.time - h.sealStart);
+  const seconds = Math.min(heldMs / 1000, elapsed + 0.05);
+  const ticks = Math.min(h.t + 1, Math.round(seconds / SIXTEENTH));
+  const troops = n => n + Math.max(0, n - 8);
+  const cost = CFG.kiCost * (h.mult || 1);
+  const excess = h.count - troops(ticks);
+  if (excess > 0) {
+    h.count -= excess;
+    sd.ki = Math.min(CFG.kiMax, sd.ki + excess * cost);
+  } else if (ticks > h.t) {
+    // The hold is still in G.holds, so used() already counts it.
+    const extra = Math.min(troops(ticks) - troops(h.t), CFG.maxBatch - h.count,
+      capOf(h.team) - used(h.team), Math.floor(sd.ki / cost));
+    if (extra > 0) { h.count += extra; sd.ki -= extra * cost; }
+  }
+}
 function endHold(id, light, quiet, duration) {
   const h = G.holds.get(id); if (!h) return;
-  G.holds.delete(id);
   const guest = NET.role === 'guest' && h.team === ME;
   // Use the finger's elapsed time on both devices, independent of frame stalls and transport delay.
   const heldMs = Math.max(0, Math.floor(Number.isFinite(duration) ? duration : performance.now() - h.at0));
-  if (G.mode !== '2p' && !h.line && heldMs < TAP_MS && h.count <= 3) refundHold(h);
-  if (h.count <= 0) {
-    if (guest) netSend(quiet ? { t: 'hc', id } : { t: 'he', id, ms: heldMs });
+  if (!quiet && NET.role === 'host' && !h.line && heldMs >= TAP_MS) settleSeal(h, heldMs);
+  G.holds.delete(id);
+  if (G.mode !== '2p' && !h.line && heldMs < TAP_MS && (h.count <= 3 || NET.role === 'host')) refundHold(h);
+  // The guest's last snapshot may still show a cooldown or a full army.
+  // Finish the path even with an empty preview. Only the host settles its cost.
+  if (h.count <= 0 && !(guest && h.line && !quiet)) {
+    if (guest) netSend(quiet ? { t: 'hc', id: h.wire } : { t: 'he', id: h.wire, ms: heldMs });
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
     // a quick tap that gathered nobody: say once or twice that a seal needs the finger to stay down
     if (h.team === ME && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line && !quiet) { const seq = tapSeq; setTimeout(() => { if (G && tapSeq === seq) { hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2); learn('press', 0); } }, 420); }
@@ -865,14 +899,14 @@ function endHold(id, light, quiet, duration) {
     }
     if (n) { fillLine(h); restroke(h); }
   }
-  { const over = used(h.team) + h.count - capOf(h.team); if (over > 0) { h.count -= over; G.sides[h.team].ki = Math.min(CFG.kiMax, G.sides[h.team].ki + over * CFG.kiCost * (h.mult || 1)); } }
-  if (h.count <= 0) { if (guest) netSend({ t: 'he', id, ms: heldMs }); scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
   if (guest) {
     const line = h.line && h.path.length >= 3 && !flickLine, F = h.path[0], E = h.path[h.path.length - 1];
     if (line && h.len > 90 && dist(F[0], F[1], E[0], E[1]) < 36) h.path.push([F[0], F[1]]);
-    netSend(line ? { t: 'he', id, ms: heldMs, line: 1, path: h.path.map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) } : { t: 'he', id, ms: heldMs });
+    netSend(line ? { t: 'he', id: h.wire, ms: heldMs, line: 1, path: h.path.map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) } : { t: 'he', id: h.wire, ms: heldMs });
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return;
   }
+  { const over = used(h.team) + h.count - capOf(h.team); if (over > 0) { h.count -= over; G.sides[h.team].ki = Math.min(CFG.kiMax, G.sides[h.team].ki + over * CFG.kiCost * (h.mult || 1)); } }
+  if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
   if (h.line && h.path.length >= 3 && !flickLine) {
     // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
     const F = h.path[0], E = h.path[h.path.length - 1];
@@ -1357,7 +1391,11 @@ function tick16(step) {
     h.t++;
     const sd = G.sides[h.team], k = h.t > 8 ? 2 : 1;
     const cost = CFG.kiCost * (h.mult || 1);
-    if (sd.cool > 0) { h.t = 0; continue; }
+    if (sd.cool > 0) {
+      // A second finger may start a cooldown after this one already paid for troops.
+      if (h.count) h.interrupted = true;
+      h.t = 0; continue;
+    }
     if (h.line) fillLine(h); // a line waiting on the pause or on ki catches up at once
     for (let i = 0; i < k; i++) if (h.count < CFG.maxBatch && used(h.team) < capOf(h.team) && sd.ki >= cost) { h.count++; sd.ki -= cost; if (i === 0) AU.holdNote(h.count, h.team, panOf(h.x)); }
     if (!h.line) holdLimit(h, h.count < CFG.maxBatch);
@@ -2134,13 +2172,13 @@ function netApply(buf) {
   for (const id of h.fDel) { const m = NET.fm.get(id); if (m) { scene.remove(m); disposeGroup(m); NET.fm.delete(id); } }
   // our own seals and lines in the making: the 판주 counts their soldiers
   for (const [id, hh] of G.holds) {
-    if (hh.team !== ME) continue; const c = h.holds[String(id) + '~' + (NET.epoch || 0)]; // (the 판주 knows our strokes by their link, netSend)
+    if (hh.team !== ME) continue; const c = h.holds[String(hh.wire) + '~' + (NET.epoch || 0)]; // (the 판주 knows our strokes by their link, netSend)
     // how long the 판주 takes to answer a stroke, learnt from the strokes it has answered: on a slow link a stroke is not
     // taken for refused before its answer could have come back
     if (c !== undefined) { if (!hh.net) { const rt = performance.now() - hh.at0; NET.rtt = NET.rtt ? NET.rtt * 0.8 + rt * 0.2 : rt; } hh.count = c; hh.net = true; if (hh.line) { fillLine(hh); coverStroke(hh); } }
     else if (hh.net || performance.now() - hh.at0 > (NET.rtt ? Math.min(4000, Math.max(900, 400 + NET.rtt * 2)) : 1800)) {
       // refused, or already placed over there. One the 판주 never answered is cancelled there too, in case it is only late
-      if (!hh.net) netSend({ t: 'hc', id });
+      if (!hh.net) netSend({ t: 'hc', id: hh.wire });
       G.holds.delete(id); scene.remove(hh.mesh); hh.mesh.material.dispose(); if (hh.stroke) scene.remove(hh.stroke);
     }
   }
