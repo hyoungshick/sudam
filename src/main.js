@@ -1675,7 +1675,7 @@ function updateGame(dt) {
         if (s > best) { best = s; k.tx = tx; k.ty = ty; }
       }
     }
-    const dx = k.tx - k.x, dy = k.ty - k.y, l = Math.hypot(dx, dy), sp = (nearE < 220 ? CFG.kingSpeed : 13) * SPEED[gridT(k.x, k.y)] * dt;
+    const dx = k.tx - k.x, dy = k.ty - k.y, l = Math.hypot(dx, dy), sp = (nearE < 220 ? (G.scen && G.scen.kingSpeed) || CFG.kingSpeed : 13) * SPEED[gridT(k.x, k.y)] * dt; // (a lesson may slow the kings: see pz-counter)
     if (l > 2) {
       const base = Math.atan2(dy, dx);
       for (const off of [0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]) {
@@ -2413,7 +2413,10 @@ function endScenario(result, how) {
     // comes first, and after three losses the day can be skipped
     tutorHide(true); setTimeout(() => tutorVoice('tut.lose'), 500);
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
-    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('sc.fail', { title: sn(sc, 'title') }), reason: '', stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
+    // the day's task done but the game lost on the count: said as it is (it used to read as the task failed, with the hint
+    // for the task the player had just done)
+    const done = G.scState && G.scState.ms === 'win' && how !== 'king';
+    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : done ? t('ms.countLost') : t('sc.fail', { title: sn(sc, 'title') }), reason: '', stars: null, note: done ? t('ms.countNote') : tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost';
     showOverIn(1200);
     return;
