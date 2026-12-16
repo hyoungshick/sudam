@@ -103,6 +103,7 @@ export default {
     'res.title': '返回标题',
     'why.lost': '{t}时，{side}有{n}名己方士兵被包围吃掉。那时把开口连上就能避免。', 'why.top': '上方', 'why.mid': '中间', 'why.bot': '下方', 'why.ki': '气满着没用的时间有{s}秒。气一满就落款吧。',
     'opt.lead': '显示形势 (对电脑)',
+    'upd.new': '下载新版本 {v}',
     'hud.terr': '目', 'hud.meta': '兵 {n}/{cap}', 'hud.relief': '换防 {n}', 'hud.pri': '提子 {n}', 'hud.flag': '旗 {n}', 'hud.kiRate': '气 +{r}/秒', 'cue.charge': '冲向王', 'gd.move': '连点两下，第二下按住拖动', 'gd.move.pc': '双击，第二下按住拖动', 'cue.move': '移动', 'deny.nomove': '这附近没有可移动的士兵', 'hint.move': '移动中的队伍遇到河会绕到桥或浅滩过河。连点对方的王两下，王附近的士兵就会冲锋', 'hint.pick': '已选中队伍。点目的地就前进，连点两下就边打边走，点对方的王就冲锋', 'hint.atk': '边打边走：队伍会与途中遇到的敌人交战', 'cue.atk': '边打边走', 'hold.cap': '兵力已满', 'hold.ki': '气不足', 'hint.foeLand': '在对方地盘里我方士兵更容易倒下，在自己的地盘里则更能坚守。', 'hud.goal': '目标',
     'title.play': '与{total}位对手较量', 'title.playBeat': '{total}位对手中已胜{beat}位',
     'ros.lockRole': '战胜前一位后开放', 'ros.about': '{name} · {role}  {about}  （{w}胜{l}负）', 'ros.aboutNew': '{name} · {role}  {about}',

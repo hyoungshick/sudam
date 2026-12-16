@@ -113,10 +113,15 @@ jobs:
             cp app/build/outputs/bundle/release/app-release.aab ../../sudam-v7-${{ github.run_number }}.aab
             echo "signed with the SUDAM key"
           else
-            echo "::warning::SUDAM_KEYSTORE_B64 is not set; building a debug APK whose signature changes every build"
+            # a fixed debug key kept in the repository (android/debug.keystore, debug only, as in GlobeRun), so each
+            # test APK installs over the one before; a Play release key never goes into the repository
+            mkdir -p ~/.android && cp ../../android/debug.keystore ~/.android/debug.keystore
             ./gradlew assembleDebug --no-daemon
             cp app/build/outputs/apk/debug/app-debug.apk ../../sudam-v7-${{ github.run_number }}.apk
           fi
+      # the same file under a name that never changes, so the newest build is always at
+      # https://github.com/hyoungshick/sudam/releases/latest/download/sudam.apk (the game's update button points there)
+      - run: cp sudam-v7-${{ github.run_number }}.apk sudam.apk
       - uses: actions/upload-artifact@v4
         with:
           name: sudam-apk
@@ -130,5 +135,7 @@ jobs:
           # a build from main is the newest release and shows at the top of the list; anything else stays a pre-release
           prerelease: ${{ github.ref != 'refs/heads/main' }}
           make_latest: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
-          body: APK for Android phones and tablets. Allow installs from unknown sources to install it. Builds signed with the SUDAM key update each other in place.
-          files: sudam-v7-${{ github.run_number }}.*
+          body: APK for Android phones and tablets (sudam.apk is the same file). Allow installs from unknown sources to install it. Each build installs over the one before; builds made before v7.208 had a different signature, so remove that one once first.
+          files: |
+            sudam-v7-${{ github.run_number }}.*
+            sudam.apk
