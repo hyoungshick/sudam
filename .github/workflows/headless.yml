@@ -21,3 +21,25 @@ jobs:
           sleep 3; docker logs sudam; curl -sf localhost:8080/health; curl -sf localhost:8080/config | grep -q '"guardian":false'
           docker exec sudam node --no-warnings admin.mjs stats
           docker stop -t 10 sudam; docker logs sudam | grep -q stopping
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check touch input and the pause menu in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sudam-ui" --ignore-scripts --no-fund --no-audit playwright-core@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/sudam-ui/node_modules"
+          CHROMIUM_PATH="$(command -v google-chrome)"
+          export CHROMIUM_PATH
+          python3 -m http.server 8231 --bind 127.0.0.1 > "$RUNNER_TEMP/sudam-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8231/ -o /dev/null
+          node tools/browser-smoke.cjs

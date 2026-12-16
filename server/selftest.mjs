@@ -6,5 +6,8 @@ let n = 0; const t0 = performance.now();
 while (!G.over && n < 30 * 240) { R.step(1 / 30); n++; }
 const ms = (performance.now() - t0) / n, ok = !!G.over && G.time >= 20 && G.score[0] + G.score[1] > 200 && G.soldiers.length > 50;
 console.log(JSON.stringify({ ok, over: G.over, time: Math.round(G.time), score: G.score, soldiers: G.soldiers.length, msPerStep: +ms.toFixed(2) }));
-if (ok) await import('./replaytest.mjs');
+if (ok) {
+  await import('./replaytest.mjs');
+  await import('./inputtest.mjs');
+}
 process.exit(ok ? 0 : 1);

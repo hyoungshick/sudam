@@ -777,7 +777,15 @@ function moveHold(id, x, y) {
   AU.swish(panOf(x));
   // on the other device of a net game the stroke goes to the 판주 as it is drawn, so the line there takes soldiers at the same
   // pace as one drawn on the 판주's own device (and as the count shown here)
-  if (NET.role === 'guest' && h.team === ME) { const sent = h.sent || 1; if (h.path.length - sent >= 3 || performance.now() - (h.sentAt || 0) > 90) { netSend({ t: 'hp', id, p: h.path.slice(sent).map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) }); h.sent = h.path.length; h.sentAt = performance.now(); } }
+  if (NET.role === 'guest' && h.team === ME) {
+    const sent = h.sent || 1, slots = Math.ceil(h.len / CFG.lineGap);
+    // A new slot must reach the host before the next beat. Batching it together
+    // with later points can cost a soldier even on a link with zero latency.
+    if (slots > (h.sentSlots || 0) || h.path.length - sent >= 3 || performance.now() - (h.sentAt || 0) > 90) {
+      netSend({ t: 'hp', id, p: h.path.slice(sent).map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) });
+      h.sent = h.path.length; h.sentAt = performance.now(); h.sentSlots = slots;
+    }
+  }
 }
 // a line being drawn takes soldiers as fast as the brush moves, so the ink stays solid under the finger: what limits a
 // line is ki, the army cap and the short pause after a seal, not how quickly the hand moves
@@ -3668,7 +3676,7 @@ function isFlick(e) {
 // next press is its order: a tap sends it there, a drag leads it and it stands where the finger lifts, a press on the
 // rival king sends it at him, a tap on the band itself lets it go. A finger that stays down on the second tap and drags
 // leads the band at once. Two taps on the rival king send our soldiers near him on his side at him.
-// A tap is a press lifted within a fifth of a second, barely moved.
+// A tap is a press lifted within TAP_MS, barely moved.
 // (taps and double taps are timed by when the hand did them, the event's own time, not by when a busy frame got round
 // to them: on a slow device the handlers run late, and a quick tap used to read as a press held too long)
 const evAt = (e) => { const t = e && e.timeStamp, n = performance.now(); return t > 0 && Math.abs(n - t) < 2000 ? t : n; };
@@ -3684,8 +3692,9 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
   const K = G.sides[1 - ME].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50, guest = NET.role === 'guest';
   // the second of two taps
-  if (sx !== undefined && now - lastTap.t < TAP2_MS && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
-    lastTap.t = 0; tapSeq++; cancelTapHold();
+  if (sx !== undefined && lastTap.t > 0 && now >= lastTap.t && now - lastTap.t < TAP2_MS && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
+    // The first finger has already lifted. Any holds still active belong to other fingers.
+    lastTap.t = 0; tapSeq++; press.get(id).secondTap = true;
     // the first tap sent a picked band off. Two taps where no other band of ours stands make it an attack-move: the band
     // goes on to that spot fighting whatever it meets on the way. Two taps on another band take the first back and pick
     if (lastOrder && now - lastOrder.at < 450) {
@@ -3732,8 +3741,6 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   // no seal here: the reason, said once the finger lifts unless it was the first of two taps
   showDeny(ME, x, y, 'place'); press.get(id).why = why; return 'deny';
 }
-// a tap that has just begun a seal (the first of two taps) gives back its soldiers
-function cancelTapHold() { for (const [hid, h] of G.holds) if (h.team === ME && !h.line && performance.now() - h.at0 < TAP_MS + 200) cancelHold(hid); }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
   bandTo(ME, x, y, pick, away);
@@ -3815,7 +3822,7 @@ function releaseAt(id, light, at) {
   const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && now - p.t < TAP_MS;
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
-  if (still && quick && p.sx !== undefined && !p.pick) lastTap = { t: now, x: p.sx, y: p.sy };
+  if (still && quick && p.sx !== undefined && !p.secondTap) lastTap = { t: now, x: p.sx, y: p.sy };
   endHold(id, light || !!(h && h.pale), false, p ? now - p.t : undefined);
   if (cmdPointer.has(id)) {
     const c = G.cmds[cmdPointer.get(id)], cx = c ? c.x : 0, cy = c ? c.y : 0;
@@ -3876,6 +3883,12 @@ function cancelPointer(id) {
 }
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', (e) => cancelPointer(e.pointerId));
+// Capture can be taken away without an up/cancel. The normal loss after pointerup
+// must not undo a completed tap, a selected band or a committed deployment.
+canvas.addEventListener('lostpointercapture', (e) => {
+  const id = e.pointerId;
+  if (G && (press.has(id) || G.holds.has(id) || cmdPointer.has(id))) cancelPointer(id);
+});
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 
