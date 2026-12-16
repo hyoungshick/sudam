@@ -107,14 +107,24 @@ export const SCENARIOS = [
         const back = S.dir > 0 ? Math.PI : 0; S.back = back; A.ring(0, c.x, c.y, 64, back + 0.3 * Math.PI, back + 1.7 * Math.PI, 13);
         return { c, t, lines0: st.line, n0: A.G.prisoners[0], real: performance.now() };
       };
-      // the very first thing the game asks is what it is about: within its first seconds the player closes a ring with one
-      // line and takes a whole band (the line, the capture and the points are learnt at once; every other gesture comes after)
-      if (!S.inv) { if (t >= 0.6) { S.inv = invade('inv'); A.say('tut.invade', { sticky: true, again: true }); A.slow(true); S.cool = t + 4; } return; }
+      // first what the game is for (the board runs slowly while he says it), then the basic gestures: two seals and a line
+      if (!S.goal) { S.goal = performance.now(); A.say('tut.goal', { sticky: true, again: true }); A.slow(true); return; }
+      // he finishes the whole explanation first (or at least a reading time, without sound); a seal made meanwhile moves on
+      if (!S.done.seal && ((performance.now() - S.goal > 5000 && !A.speaking()) || st.dark > 0)) return begin('seal', 'tut.open', st.dark > 0);
+      if (S.done.seal && !S.done.seal2 && t >= S.cool) return begin('seal2', 'tut.seal2', st.dark > 1);
+      if (S.done.seal2 && !S.done.line) return begin('line', 'tut.line', st.line > 0);
+      // the opening is over: 동이 wakes up, and a few seconds later a band of his walks in
+      if (S.done.line && !S.ready && t >= S.cool) { S.ready = t; A.calm(1); A.say('tut.ready', { again: true }); S.cool = t + 6; return; }
+      // 동이 greets the player when he wakes, once 박 훈장 has finished saying he will come
+      if (S.ready && !S.once.hello && (!A.speaking() || t >= S.ready + 10)) { S.once.hello = 1; A.oppSay('hello'); }
+      // his band walks in after his greeting has been heard (or a while later if it could not be), and the ring to close it
+      // is marked: the capture, once the gestures are known
+      if (S.ready && !S.inv && t >= S.ready + 6 && ((!A.speaking() && A.G.oppSaid && A.G.oppSaid.hello) || t >= S.ready + 18)) { S.inv = invade('inv'); A.say('tut.invade', { sticky: true, again: true }); A.slow(true); S.cool = t + 4; }
       // the ring to draw: the board waits with the ring marked, then the band is taken at full speed
       if (S.inv && !S.inv.over) {
         const left = A.tagged('inv');
-        if (left === 0) { S.inv.over = true; S.g = null; A.slow(false); if (A.G.prisoners[0] > S.inv.n0) A.say('tut.capture_ok', { again: true }); else A.hush(); }
-        else if (t - S.inv.t > 40) { S.inv.over = true; S.g = null; A.slow(false); A.hush(); }
+        if (left === 0) { S.inv.over = true; S.inv.end = t; S.g = null; A.slow(false); if (A.G.prisoners[0] > S.inv.n0) A.say('tut.capture_ok', { again: true }); else A.hush(); }
+        else if (t - S.inv.t > 40) { S.inv.over = true; S.inv.end = t; S.g = null; A.slow(false); A.hush(); }
         else if (!S.cur) {
           if (st.line > S.inv.lines0) A.slow(false); // the ring is drawn: the band is taken at full speed
           if (!A.drawable(S.ring) && t - (S.rt || -9) > 0.6) {
@@ -128,21 +138,9 @@ export const SCENARIOS = [
           return;
         }
       }
-      if (!S.inv.over) return;
-      // what the game is for has just been said with the capture (land and prisoners decide it): the first seal follows once
-      // he has finished (or after a reading time)
-      if (!S.goal) { S.goal = performance.now(); A.slow(true); } // the board waits (slowly) while he speaks, as before the first seal
-      // he finishes the whole explanation first (or at least a reading time, without sound); a seal made meanwhile moves on
-      if (!S.done.seal && ((performance.now() - S.goal > 5000 && !A.speaking()) || st.dark > 0)) return begin('seal', 'tut.open', st.dark > 0);
-      if (S.done.seal && !S.done.seal2 && t >= S.cool) return begin('seal2', 'tut.seal2', st.dark > 1);
-      if (S.done.seal2 && !S.done.line) { if (S.line0 === undefined) S.line0 = st.line; return begin('line', 'tut.line', false); } // taught even after the ring of the capture: this line walls in land
-      // the opening is over: 동이 wakes up, and a few seconds later a band of his walks in
-      if (S.done.line && !S.ready && t >= S.cool) { S.ready = t; A.calm(1); A.say('tut.ready', { again: true }); S.cool = t + 6; return; }
-      // 동이 greets the player when he wakes, once 박 훈장 has finished saying he will come
-      if (S.ready && !S.once.hello && !A.speaking()) { S.once.hello = 1; A.oppSay('hello'); }
-      // after his greeting (or a while later if it could not be heard) a second band of his walks in, and this time nothing
-      // marks the ring: the player closes it on his own, the moment the capture is understood
-      if (S.ready && !S.inv2 && t >= S.ready + 6 && !A.speaking() && ((A.G.oppSaid && A.G.oppSaid.hello) || t >= S.ready + 18)) { S.inv2 = invade('inv2'); A.say('tut.invade2', { again: true }); }
+      // a while after the first capture a second band walks in, and this time nothing marks the ring: the player closes it
+      // on his own, the moment the capture is understood
+      if (S.inv && S.inv.over && !S.inv2 && !S.cur && ((t >= (S.inv.end || S.inv.t) + 20 && !A.speaking()) || t >= (S.inv.end || S.inv.t) + 35)) { S.inv2 = invade('inv2'); A.say('tut.invade2', { again: true }); }
       if (S.inv2 && !S.inv2.over) {
         if (A.tagged('inv2') === 0) { S.inv2.over = true; if (A.G.prisoners[0] > S.inv2.n0) A.say('tut.capture2_ok', { again: true }); }
         else if (t - S.inv2.t > 35) S.inv2.over = true;
