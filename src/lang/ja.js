@@ -398,6 +398,7 @@ export default {
     "n.seek": "相手を探しています {t}",
     "n.seekX": "やめる",
     "n.seekOff": "相手探しをやめました。練習は続きます。",
+    "n.gBtn": "Googleでログイン",
     "n.waitQuick": "相手を探しています。来た棋士とすぐ始めます。",
     "n.waitOpen": "対局を開きました。一覧から誰かが選ぶと始まります。",
     "n.shareText": "SUDAMで一局打とう。部屋コード {code}",

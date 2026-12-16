@@ -399,6 +399,7 @@ export default {
     "n.seek": "Finding an opponent {t}",
     "n.seekX": "Stop",
     "n.seekOff": "Stopped looking. The practice game goes on.",
+    "n.gBtn": "Sign in with Google",
     "n.waitQuick": "Looking for an opponent. The game starts as soon as someone comes.",
     "n.waitOpen": "Your game is open. It starts when someone picks it from the list.",
     "n.shareText": "Play SUDAM with me. Room {code}",

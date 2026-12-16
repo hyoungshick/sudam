@@ -2150,9 +2150,9 @@ function netGuestTick(dt) {
   updateHud();
 }
 // ---- the online screen: sign in, choose a name, make or join a room
-// the online server: on the published web game by default (the Android app waits for its own Google sign-in);
+// the online server: on the published web game and in the Android app by default (the app signs in with the phone's Google sheet);
 // ?api=<address> points elsewhere, ?api=off turns 둘이서 back into a game on one device
-const DEFAULT_API = PLATFORM === 'web' && location.hostname === 'hyoungshick.github.io' ? 'https://hersoft-sudam.fly.dev' : '';
+const DEFAULT_API = PLATFORM === 'web' && location.hostname === 'hyoungshick.github.io' || PLATFORM === 'android' ? 'https://hersoft-sudam.fly.dev' : '';
 const ONLINE_API = Q.get('api') === 'off' ? '' : (Q.get('api') || DEFAULT_API).replace(/\/$/, '');
 let ACC = null, delArmed = 0, nickEdit = false, acctOpen = false, profOpen = false, HIST = null, listTimer = 0, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const N_BOXES = ['nProf', 'nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
@@ -2256,7 +2256,7 @@ async function drawGoogle() {
   let nonce = ''; try { nonce = await ACC.nonce(); } catch (_) { /* shown as a failed sign-in below */ }
   if (!nonce) { delete $('nGoogle').dataset.on; onlineShow(nDownMsg()); return; }
   googleButton($('nGoogle'), ACC.config.googleClientId, nonce, async (tok) => { let r; try { r = await ACC.google(tok, nonce); } catch (_) { r = null; } delete $('nGoogle').dataset.on; onlineShow(!r ? nDownMsg() : r.access ? undefined : nErr(r) || t('n.err.token')); },
-    () => { delete $('nGoogle').dataset.on; if (curScreen === 'online') $('nMsg').textContent = t('n.err.google'); });
+    (why) => { delete $('nGoogle').dataset.on; if (curScreen === 'online') $('nMsg').textContent = t('n.err.google') + (why ? ' (' + why + ')' : ''); }, t('n.gBtn'));
 }
 async function openOnline() {
   HIST = null; profOpen = false;

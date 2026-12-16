@@ -51,7 +51,22 @@ export function makeAccount(api) {
 }
 // Google's own button on the web (the apps will use the system's account picker through a plugin, once their keys exist).
 // The nonce comes from our server and comes back inside the token, so a token made for another request is refused.
-export function googleButton(el, clientId, nonce, onToken, onFail) {
+export function googleButton(el, clientId, nonce, onToken, onFail, label) {
+  // in the Android app, Google's own sign-in sheet on the phone (the SocialLogin plugin, Credential Manager): its ID token
+  // is for the same web client ID and carries our nonce, so the server checks it exactly as the web one
+  const SL = PLATFORM === 'android' && window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SocialLogin;
+  if (SL) {
+    el.textContent = ''; const b = document.createElement('button'); b.className = 'btn net-g'; b.textContent = label || 'Google';
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        if (!googleButton.ready) { await SL.initialize({ google: { webClientId: clientId } }); googleButton.ready = true; }
+        const r = await SL.login({ provider: 'google', options: { nonce } }), tok = r && r.result && r.result.idToken;
+        if (tok) onToken(tok); else { b.disabled = false; if (onFail) onFail('no token'); }
+      } catch (e) { b.disabled = false; const why = String((e && (e.message || e.code)) || e); if (!/cancel/i.test(why) && onFail) onFail(why); }
+    };
+    el.appendChild(b); return;
+  }
   const draw = () => { el.textContent = ''; window.google.accounts.id.initialize({ client_id: clientId, nonce, callback: (r) => onToken(r.credential), ux_mode: 'popup' }); window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill' }); };
   if (window.google && window.google.accounts) { draw(); return; }
   const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = draw; s.onerror = () => { s.remove(); if (onFail) onFail(); }; document.head.appendChild(s);

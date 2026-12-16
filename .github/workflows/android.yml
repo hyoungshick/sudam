@@ -32,9 +32,17 @@ jobs:
         working-directory: app
         run: |
           npm init -y >/dev/null
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capgo/capacitor-social-login@7
           npx cap init "수담" com.hersoft.sudam --web-dir www
+          # Google sign-in on the phone for 둘이서 (only Google: no Facebook, Apple or Twitter code in the app)
+          rm -f capacitor.config.ts
+          cat > capacitor.config.json <<'JSON'
+          {"appId": "com.hersoft.sudam", "appName": "수담", "webDir": "www",
+           "plugins": {"SocialLogin": {"providers": {"google": true, "facebook": false, "apple": false, "twitter": false}}}}
+          JSON
           npx cap add android
+          # the sign-in plugin asks for androidx.browser 1.9 (which needs Android 36 SDK; Capacitor 7 builds with 35) while a library under it pins 1.4: 1.8 for all
+          printf '\nsubprojects {\n    configurations.all {\n        resolutionStrategy { force "androidx.browser:browser:1.8.0" }\n    }\n}\n' >> android/build.gradle
           npx cap sync android
       - name: Landscape, fullscreen, icon and version
         working-directory: app/android
@@ -129,7 +137,8 @@ jobs:
               }
           }
           GRADLE
-            ./gradlew assembleDebug --no-daemon
+            # on failure the reason goes into the run's annotations (readable without the full log)
+            ./gradlew assembleDebug --no-daemon > /tmp/gradle.log 2>&1 || { msg=$( (grep -E "error:|^e: " /tmp/gradle.log | head -6; awk '/What went wrong/{f=1} /\* Try/{f=0} f' /tmp/gradle.log | head -12) | tr '\n' ' ' | cut -c1-1500); echo "::error::$msg"; exit 1; }
             # the APK must carry the fixed key (its SHA-1 is registered for the app's Google sign-in)
             "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"apksigner verify --print-certs app/build/outputs/apk/debug/app-debug.apk | tee /dev/stderr | grep -qi "2b:fb:3a:52:19:28:b1:be:73:18:70:02:46:c3:79:28:e8:59:7c:cb\|2bfb3a521928b1be7318700246c37928e8597ccb"
             cp app/build/outputs/apk/debug/app-debug.apk ../../sudam-v7-${{ github.run_number }}.apk

@@ -398,6 +398,7 @@ export default {
     "n.seek": "正在寻找对手 {t}",
     "n.seekX": "停止",
     "n.seekOff": "已停止寻找对手，练习继续。",
+    "n.gBtn": "使用 Google 登录",
     "n.waitQuick": "正在寻找对手，有人进入即开始。",
     "n.waitOpen": "已开设对局，有人从列表中选择即开始。",
     "n.shareText": "来SUDAM下一局吧，房间号 {code}",
