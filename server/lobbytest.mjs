@@ -1,0 +1,114 @@
+// Run the real menu handlers with a delayed ticket and a local stand-in for the relay.
+import assert from 'node:assert/strict';
+import { installHost, loadGame } from './host.mjs';
+installHost();
+const get = document.getElementById, buttons = new Map();
+let screen, escape;
+const pauseLabels = new Map(['k156','k157','k161'].map(key =>
+  ['[data-t="' + key + '"]', { dataset: { t: key }, innerHTML: key }]
+));
+document.getElementById = (id) => {
+  if (!buttons.has(id)) {
+    const el = get(id);
+    const ui = { style: {}, classList: { add: (...a) => el.classList.add(...a), remove: (k) => { if (k === 'hidden' && ['online','pause','over','title'].includes(id)) screen = id; }, toggle() {} } };
+    if (id === 'pause') ui.querySelector = selector => pauseLabels.get(selector);
+    buttons.set(id, new Proxy(ui, { get: (o, k) => k in o ? o[k] : el[k] }));
+  }
+  return buttons.get(id);
+};
+const click = (id) => document.getElementById(id).onclick();
+window.addEventListener = (k, f) => { if (k === 'keydown') escape = () => f({ key: 'Escape' }); };
+const sockets = [];
+globalThis.WebSocket = class {
+  constructor() { this.readyState = 1; sockets.push(this); }
+  close() { this.readyState = 3; this.onclose(); }
+  send() {}
+  receive(m) { this.onmessage({ data: JSON.stringify(m) }); }
+};
+const R = await loadGame('?notitle&nosw&norender&noscene&api=https://local.invalid');
+const turn = () => new Promise(resolve => setImmediate(resolve));
+globalThis.fetch = async () => ({ status: 503, json: async () => ({}) });
+click('m2P');
+const account = R.ACC;
+account.load = async () => { account.config = { v: 1, legal: {} }; };
+account.player = { state: 'ok', nick: 'Player' };
+account.rooms = account.games = async () => ({});
+account.ticket = async () => 'test';
+await turn();
+// Retrying a failed load must not turn the lobby into its own Back destination.
+await click('nRetry');
+R.onBack();
+assert.equal(screen, 'title');
+const lobby = async () => { click('m2P'); await turn(); assert.equal(screen, 'online'); };
+const wait = async () => {
+  await click('nQuick');
+  const ws = sockets.at(-1);
+  ws.receive({ s: 'joined', seat: 'a' });
+  assert.equal(R.NET.state, 'waiting');
+  return ws;
+};
+for (const back of [R.onBack, escape]) {
+  await lobby();
+  const ws = await wait();
+  back();
+  assert.equal(screen, 'title');
+  assert.equal(R.NET.state, null);
+  assert.equal(ws.readyState, 3);
+  ws.receive({ s: 'ready', role: 'guest', seed: 11 });
+  assert.equal(R.NET.role, null);
+}
+// Leave during ticket acquisition and return before the previous response arrives.
+await lobby();
+const count = sockets.length;
+let finish;
+account.ticket = () => new Promise(resolve => { finish = resolve; });
+const request = click('nQuick');
+escape();
+await lobby();
+finish('late');
+await request;
+assert.equal(sockets.length, count);
+account.ticket = async () => 'test';
+R.onBack();
+
+// Pausing practice, restarting it and being matched must never resurrect the previous lesson.
+R.startScenario(2, true);
+R.onBack(); click('pQuit');
+await lobby();
+const ws = await wait();
+click('nPractice');
+assert.ok(R.NET.practice);
+R.onBack(); click('pRestart');
+assert.ok(!R.G.scen && R.G.aiOn && R.NET.practice);
+assert.equal(R.NET.state, 'waiting');
+ws.receive({ s: 'ready', role: 'host', kind: 'quick', seed: 11 });
+const game = R.G;
+R.onBack();
+assert.equal(screen, 'pause');
+assert.equal(document.getElementById('pRestart').style.display, 'none');
+assert.equal(pauseLabels.get('[data-t="k161"]').textContent, '기권하기');
+click('pRestart');
+assert.equal(R.G, game);
+assert.equal(R.NET.role, 'host');
+assert.equal(ws.readyState, 1);
+click('pResume');
+const sounds = [];
+R.AU.sting = win => sounds.push(win);
+R.endGame(-1, 'score');
+assert.deepEqual(sounds, [], 'no defeat on a draw');
+click('rQuit'); await turn();
+assert.equal(screen, 'online');
+R.onBack();
+assert.equal(screen, 'title', 'the finished board is gone');
+// A new queue request must not fire if the user leaves while the lobby is loading.
+await lobby();
+const second = await wait();
+second.receive({ s: 'ready', role: 'guest', kind: 'quick', seed: 77 });
+R.endGame(1, 'score');
+assert.deepEqual(sounds, [true]);
+account.load = () => new Promise(resolve => { finish = () => { account.config = { v: 1 }; resolve(); }; });
+const before = sockets.length;
+click('rAgain'); R.onBack(); finish(); await turn();
+assert.equal(screen, 'title');
+assert.equal(sockets.length, before);
+console.log('lobby ok');
