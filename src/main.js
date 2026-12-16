@@ -561,8 +561,9 @@ function netPeer(m) {
 // own link comes back (messages may have been lost on the way)
 function netDropHolds(tm) {
   if (!G) return;
-  for (const [id, h] of [...G.holds]) if (h.team === tm) { if (NET.role === 'host') G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; endHold(id, false, true); }
-  if (NET.role === 'host') { endCmd(tm); NET.lead = []; NET.last = []; }
+  for (const [id, h] of [...G.holds]) if (h.team === tm) cancelHold(id);
+  if (NET.role === 'host') { endCmd(tm, true); NET.lead = []; NET.last = []; }
+  else if (NET.role === 'guest') { endCmd(tm, true); clearSel(); resetPointers(); }
 }
 const sid = () => (G.sidN = ((G.sidN || 0) + 1) & 0xffff);
 let mapSeed = +Q.get('seed') || (Date.now() & 0xffff) + 1;
@@ -680,6 +681,7 @@ function setRealm(on) {
   }
 }
 function clearGame() {
+  resetPointers();
   document.body.classList.remove('studying'); // no paused-board note outside a game
   if (terrainU.uMyst.value) setRealm(false);
   objMeshes.forEach((o) => { scene.remove(o); disposeGroup(o); }); objMeshes.length = 0;
@@ -805,13 +807,24 @@ function restroke(h) {
 function coverStroke(h) { if (h.smat) h.smat.uniforms.cover.value = Math.max(30, h.count * CFG.lineGap) / 10; }
 // a light tap of the phone's motor at the moments a hand should feel: a line begins, it is set down, it hits a wall
 function buzz(team, pattern) { if (!OPTS.vib) return; if (team !== 0 && G.mode !== '2p') return; if (lastPointer !== 'touch' || !navigator.vibrate) return; try { navigator.vibrate(pattern); } catch (_) { /* ignore */ } }
-function endHold(id, light, quiet) {
+function refundHold(h) {
+  const sd = G.sides[h.team];
+  sd.ki = Math.min(CFG.kiMax, sd.ki + h.count * CFG.kiCost * (h.mult || 1));
+  h.count = 0;
+}
+function cancelHold(id) {
+  const h = G.holds.get(id);
+  if (!h || h.ghost) return;
+  refundHold(h);
+  endHold(id, false, true);
+}
+function endHold(id, light, quiet, duration) {
   const h = G.holds.get(id); if (!h) return;
   G.holds.delete(id);
-  // the other device of a net game only reads the hand: what it made is sent to the 판주, who places it
-  const guest = NET.role === 'guest' && h.team === ME, heldMs = Math.round(performance.now() - h.at0);
-  // a tap shorter than a fifth of a second is not a seal yet: the one or two soldiers it caught go back, ki and all
-  if (h.team === ME && G.mode !== '2p' && !h.line && performance.now() - h.at0 < TAP_MS && h.count > 0 && h.count <= 3) { G.sides[ME].ki += h.count * CFG.kiCost * (h.mult || 1); h.count = 0; }
+  const guest = NET.role === 'guest' && h.team === ME;
+  // Use the finger's elapsed time on both devices, independent of frame stalls and transport delay.
+  const heldMs = Math.max(0, Math.floor(Number.isFinite(duration) ? duration : performance.now() - h.at0));
+  if (G.mode !== '2p' && !h.line && heldMs < TAP_MS && h.count <= 3) refundHold(h);
   if (h.count <= 0) {
     if (guest) netSend(quiet ? { t: 'hc', id } : { t: 'he', id, ms: heldMs });
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
@@ -970,10 +983,10 @@ function marchDir(s, tx, ty, mf) {
   if (mf && dist(s.x, s.y, mf.x, mf.y) > 24) return flowDir(mf.field, s.x, s.y);
   return flowDirTo(s, tx, ty);
 }
-function endCmd(team) {
+function endCmd(team, stop = false) {
   const c = G.cmds[team]; if (!c) return;
-  const mf = c.move ? moveField(c.x, c.y) : null;
-  for (const s of G.soldiers) if (s.team === team && s.mode === 'cmd') { s.mode = 'hold'; const ax = c.x + s.cox, ay = c.y + s.coy; [s.ax, s.ay] = nearWalk(ax, ay, c.x, c.y) || [s.x, s.y]; s.mf = mf; }
+  const mf = c.move && !stop ? moveField(c.x, c.y) : null;
+  for (const s of G.soldiers) if (s.team === team && s.mode === 'cmd') { s.mode = 'hold'; if (stop) { s.ax = s.x; s.ay = s.y; s.march = false; s.mf = null; continue; } const ax = c.x + s.cox, ay = c.y + s.coy; [s.ax, s.ay] = nearWalk(ax, ay, c.x, c.y) || [s.x, s.y]; s.mf = mf; }
   scene.remove(c.ring); disposeGroup(c.ring); G.cmds[team] = null;
 }
 
@@ -1800,11 +1813,6 @@ function updateGame(dt) {
     }
     if (k.hp <= 0) fallen.push(sd.team);
   }
-  // one king down: its side has lost. Both in the same moment: neither king decides it, the board does (land and
-  // prisoners, dead stones taken off, as when the time runs out; a tie is a draw). A fallen king also goes before the
-  // clock running out in the same moment
-  if (!G.over && fallen.length === 1) endGame(1 - fallen[0], 'king');
-  else if (!G.over && fallen.length === 2) endByCount('kings');
   if (kos.length) {
     const gone = new Set(kos);
     // the first time our own soldiers fall in numbers inside the rival's land, say why
@@ -1833,7 +1841,13 @@ function updateGame(dt) {
   G.barracks = G.barracks.filter((b) => { if (b.fade < 2.5) return true; scene.remove(b.mesh); disposeGroup(b.mesh); if (b.stroke) { scene.remove(b.stroke); disposeGroup(b.stroke); } return false; });
   for (const fl of G.flags) { if (fl.dying) fl.rise -= dt * 1.5; else fl.rise = Math.min(1, fl.rise + dt * 1.6); }
   G.flags = G.flags.filter((fl) => { if (!fl.dying || fl.rise > 0) return true; scene.remove(fl.mesh); disposeGroup(fl.mesh); return false; });
-  if (G.timeLeft <= 0 && !G.over) endByCount('score');
+  // Use this frame's settled land and surviving soldiers for both the verdict and the result table.
+  // one king down: its side has lost. Both in the same moment: neither king decides it, the board does (land and
+  // prisoners, dead stones taken off, as when the time runs out; a tie is a draw). A fallen king also goes before the
+  // clock running out in the same moment
+  if (!G.over && fallen.length === 1) endGame(1 - fallen[0], 'king');
+  else if (!G.over && fallen.length === 2) endByCount('kings');
+  else if (G.timeLeft <= 0 && !G.over) endByCount('score');
   updateHud();
 
 }
@@ -2030,10 +2044,9 @@ function netHostInput(m) {
   if (m.t === 'atk') { for (const s of NET.last) if (s.team === tm && s.mode === 'hold') { s.atk = true; s.march = true; } return; }
   if (m.t === 'undo') { for (const s of NET.last) if (s.team === tm && s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } NET.last = []; return; }
   if (m.t === 'chg') { if (!chargeKing(tm, m.ids ? band(m.ids) : undefined)) NET.ev.push(['toast', 'charge.none']); return; }
-  if (m.t === 'hb') { const old = G.holds.get(id); if (old && old.team === tm) { G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + old.count * CFG.kiCost * (old.mult || 1)); old.count = 0; endHold(id, false, true); } let n = 0; for (const h of G.holds.values()) if (h.team === tm) n++; if (n < 5 && Number.isFinite(m.x) && Number.isFinite(m.y) && !G.holds.has(id)) beginHold(id, tm, clamp(m.x, 0, W), clamp(m.y, 0, H)); return; }
+  if (m.t === 'hb') { const old = G.holds.get(id); if (old && old.team === tm) cancelHold(id); let n = 0; for (const h of G.holds.values()) if (h.team === tm) n++; if (n < 5 && Number.isFinite(m.x) && Number.isFinite(m.y) && !G.holds.has(id)) beginHold(id, tm, clamp(m.x, 0, W), clamp(m.y, 0, H)); return; }
   const h = G.holds.get(id); if (!h || h.team !== tm) return;
-  const back = () => { G.sides[tm].ki = Math.min(CFG.kiMax, G.sides[tm].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; };
-  if (m.t === 'hc') { back(); endHold(id, false, true); return; }
+  if (m.t === 'hc') { cancelHold(id); return; }
   // the stroke as it is drawn: the line grows here and takes soldiers as it grows (as moveHold does for a line drawn here)
   if (m.t === 'hp') {
     if (!Array.isArray(m.p) || h.cut || h.len >= LINE_MAX) return;
@@ -2057,8 +2070,8 @@ function netHostInput(m) {
     // the line takes soldiers for its length exactly as one drawn on this device does (fillLine), so both players get the same
     // army for the same stroke: before, it kept only what the press had gathered over time, a few soldiers for a quick stroke
     if (p.length >= 3) { h.line = true; h.path = p; h.far = 999; h.len = Math.min(len, LINE_MAX); h.fx = null; h.lineAt = 0; h.moveAt = 0; h.cut = true; fillLine(h); }
-  } else if (!(m.ms >= 200) && h.count <= 2) back(); // a tap, not a seal
-  endHold(id, false);
+  }
+  endHold(id, false, false, m.ms);
 }
 // ---- the other device
 function netApply(buf) {
@@ -3000,6 +3013,12 @@ const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 
 const back = {};
 let curScreen = null, lastStart = null, nextScen = null;
 function showScreen(id) {
+  if (id === 'pause' && G && !G.over) {
+    // The other device keeps playing while our menu is open.
+    for (const [key, h] of G.holds) if (!NET.role || h.team === ME) cancelHold(key);
+    for (const key of cmdPointer.keys()) cancelPointer(key);
+    resetPointers();
+  }
   for (const k of SCREENS) $(k).classList.add('hidden');
   if (id) $(id).classList.remove('hidden');
   curScreen = id;
@@ -3074,7 +3093,7 @@ let backAt = 0;
 function onBack() {
   if (curScreen === null && G && !G.over) { go('pause'); return; }
   if (curScreen === 'pause') { showScreen(null); return; }
-  if (curScreen && curScreen !== 'title') { if (curScreen === 'over' || curScreen === 'ending' || curScreen === 'reveal') { clearGame(); go('title'); refreshTitle(); return; } showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); return; }
+  if (curScreen && curScreen !== 'title') { if (curScreen === 'over') { quitResult(); return; } if (curScreen === 'ending' || curScreen === 'reveal') { clearGame(); go('title'); refreshTitle(); return; } showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); return; }
   const now = performance.now(); const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
   if (now - backAt < 2000 && app) { app.exitApp(); return; }
   backAt = now; toast(t('back.exit'));
@@ -3506,7 +3525,7 @@ window.addEventListener('keydown', (e) => {
 // in game
 // a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move
 $('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
-$('btnPause').onclick = () => { if (G && !G.over && NET.role) { go('pause'); return; } if (G && !G.over) { for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); } G.holds.clear(); go('pause'); } };
+$('btnPause').onclick = () => { if (G && !G.over) go('pause'); };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
 $('pResume').onclick = () => showScreen(null);
 $('pOpt').onclick = () => openOpts();
@@ -3559,7 +3578,8 @@ $('rAgain').onclick = () => {
 $('rNew').onclick = () => restart();
 $('rReplay').onclick = () => { if (TURN) playTurn(TURN); };
 $('rNext').onclick = () => { if (nextScen) nextScen.go(); };
-$('rQuit').onclick = () => { AU.hush(); clearGame(); if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; } if (NET.role) { netLeave(); openOnline(); return; } showScreen('title'); };
+$('rQuit').onclick = quitResult;
+function quitResult() { AU.hush(); clearGame(); if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; } if (NET.role) { netLeave(); openOnline(); return; } showScreen('title'); }
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(e) {
   if (!world) return null;
@@ -3657,7 +3677,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   showDeny(ME, x, y, 'place'); press.get(id).why = why; return 'deny';
 }
 // a tap that has just begun a seal (the first of two taps) gives back its soldiers
-function cancelTapHold() { for (const [hid, h] of G.holds) if (h.team === ME && !h.line && performance.now() - h.at0 < TAP_MS + 200) { G.sides[ME].ki = Math.min(CFG.kiMax, G.sides[ME].ki + h.count * CFG.kiCost * (h.mult || 1)); h.count = 0; endHold(hid, false, true); } }
+function cancelTapHold() { for (const [hid, h] of G.holds) if (h.team === ME && !h.line && performance.now() - h.at0 < TAP_MS + 200) cancelHold(hid); }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
   bandTo(ME, x, y, pick, away);
@@ -3736,7 +3756,7 @@ function releaseAt(id, light, at) {
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
   if (still && quick && p.sx !== undefined && !p.pick) lastTap = { t: now, x: p.sx, y: p.sy };
-  endHold(id, light || !!(h && h.pale));
+  endHold(id, light || !!(h && h.pale), false, p ? now - p.t : undefined);
   if (cmdPointer.has(id)) {
     const c = G.cmds[cmdPointer.get(id)], cx = c ? c.x : 0, cy = c ? c.y : 0;
     endCmd(cmdPointer.get(id)); cmdPointer.delete(id);
@@ -3779,7 +3799,23 @@ canvas.addEventListener('pointermove', (e) => {
   const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y);
 });
 const release = (e) => { if (!G) return; pushTrail(e); releaseAt(e.pointerId, e.type === 'pointerup' && isFlick(e), evAt(e)); };
-canvas.addEventListener('pointerup', release); canvas.addEventListener('pointercancel', release);
+function resetPointers() {
+  press.clear(); cmdPointer.clear(); trail.clear();
+  lastTap.t = 0; lastOrder = null; tapSeq++;
+}
+function cancelPointer(id) {
+  trail.delete(id); press.delete(id);
+  if (!G) return;
+  cancelHold(id);
+  if (cmdPointer.has(id)) {
+    const team = cmdPointer.get(id);
+    cmdPointer.delete(id);
+    endCmd(team, true);
+    if (NET.role === 'guest') netSend({ t: 'le', stay: 1 });
+  }
+}
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', (e) => cancelPointer(e.pointerId));
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 
