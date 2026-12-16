@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { loadGame } from './host.mjs';
 import { startRelay } from './relay.mjs';
 
+// on CI, a failure is said where it can be read without the log
+for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { console.log('::error::robusttest: ' + String(e && e.message || e).replace(/\n/g, ' ').slice(0, 300)); process.exit(1); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const army = (G, tm) => { let n = G.sides[tm].pending; for (const s of G.soldiers) if (s.team === tm) n++; for (const h of G.holds.values()) if (h.team === tm) n += h.count; return n; };
 const holdsOf = (G, tm) => [...G.holds.entries()].filter(([, h]) => h.team === tm);
