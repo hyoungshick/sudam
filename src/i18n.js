@@ -249,6 +249,7 @@ const KO = {
   'res.title': '처음 화면',
   'why.lost': '{t} {side}에서 아군 {n}명이 포위돼 잡혔습니다. 그때 열린 쪽을 이어 막았다면 피할 수 있었습니다.', 'why.top': '위쪽', 'why.mid': '가운데', 'why.bot': '아래쪽', 'why.ki': '기가 가득 찬 채 쓰지 않은 시간이 {s}초였습니다. 차오르는 대로 낙관을 찍으세요.',
   'opt.lead': '형세 표시 (컴퓨터 대국)',
+  'upd.new': '새 버전 {v} 받기',
   'hud.terr': '집', 'hud.meta': '병사 {n}/{cap}', 'hud.pri': '포로 {n}', 'hud.relief': '교대 {n}', 'hud.flag': '깃발 {n}', 'hud.kiRate': '기 +{r}/초', 'cue.charge': '왕에게 돌격', 'gd.move': '두 번 톡톡, 두 번째에 누른 채 끌기', 'gd.move.pc': '두 번 클릭, 두 번째에 누른 채 끌기', 'cue.move': '옮기기', 'deny.nomove': '이 둘레에 옮길 병사가 없어요', 'hint.move': '옮기는 무리는 강을 만나면 다리나 여울로 돌아갑니다. 상대 왕을 두 번 톡톡 누르면 왕 가까이 있는 병사가 돌격합니다', 'hint.pick': '무리를 골랐어요. 갈 곳을 누르면 가고, 두 번 톡톡 누르면 싸우며 가요. 상대 왕을 누르면 돌격해요', 'hint.atk': '싸우며 옮기기: 가는 길에 만나는 적과 싸우며 갑니다', 'cue.atk': '싸우며 옮기기', 'hold.cap': '병력이 가득 찼어요', 'hold.ki': '기가 부족해요', 'hint.foeLand': '상대 집 안에서는 우리 병사가 쉽게 쓰러집니다. 내 집 안에서는 더 잘 버팁니다', 'hud.goal': '목표',
   'title.play': '상대 {total}명과 겨루기', 'title.playBeat': '상대 {total}명 중 {beat}명을 이김',
   'ros.lockRole': '앞 상대를 이기면', 'ros.about': '{name} · {role}  {about}  (전적 {w}승 {l}패)', 'ros.aboutNew': '{name} · {role}  {about}',

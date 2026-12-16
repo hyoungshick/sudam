@@ -3032,6 +3032,20 @@ try { const app = window.Capacitor && window.Capacitor.Plugins && window.Capacit
 
 // build label, offline play and fresh updates (service worker), and one interface scale for every screen size
 const VERSION = 'v7';
+// in the Android app, a newer build on the releases page is offered on the title screen (one look per start, quietly
+// nothing when offline); the button opens the download in the phone's browser, and the new APK installs over this one
+const APK_URL = 'https://github.com/hyoungshick/sudam/releases/latest/download/sudam.apk';
+async function checkUpdate() {
+  const mine = /^v7\.(\d+)$/.exec(VERSION); if (PLATFORM !== 'android' || !mine) return;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 6000);
+    const r = await fetch('https://api.github.com/repos/hyoungshick/sudam/releases/latest', { signal: ctl.signal, headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return; const j = await r.json(), m = /^android-v7\.(\d+)$/.exec(j.tag_name || '');
+    if (!m || +m[1] <= +mine[1] || !(j.assets || []).some((a) => a.name === 'sudam.apk')) return;
+    const b = $('mUpd'); b.textContent = t('upd.new', { v: 'v7.' + m[1] }); b.style.display = ''; b.onclick = () => { location.href = APK_URL; };
+  } catch (_) { /* offline or the releases page unreachable: try again next start */ }
+}
+checkUpdate();
 $('ver').textContent = VERSION;
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !Q.has('nosw')) {
   navigator.serviceWorker.register('./sw.js').catch(() => { /* plain page still works */ });
