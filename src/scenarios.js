@@ -351,9 +351,6 @@ export const SCENARIOS = [
     goal: '내 왕을 지키며 돌쇠 왕을 무너뜨리기', fail: '시간 안에 돌쇠 왕을 무너뜨리지 못했습니다.',
     tip: '쉬는 무리를 골라 왕 앞을 막고, 강 건너 무리를 골라 돌쇠 왕을 누르세요.',
     time: 90, dead: true, map: 'lesson', ki: [30, 30],
-    // a king flees faster than soldiers run (40 against 30): here his king flees slower than the charge, or a charge made
-    // as shown often chased him round his camp for the whole minute and the lesson was lost by no fault of the player
-    kingSpeed: 22,
     setup(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king; S.dir = E.x > K.x ? 1 : -1;
       const P = A.params || {}, n1 = P.n1 || 24, d1 = P.d1 || 270, g1 = P.g1 || 8, home = P.home || 40, far = P.far || 46, hd = P.hd || 235, hx = P.hx || 40, fd = P.fd || 440; S.to = P.to || 30;

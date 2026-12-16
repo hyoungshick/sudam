@@ -1675,7 +1675,7 @@ function updateGame(dt) {
         if (s > best) { best = s; k.tx = tx; k.ty = ty; }
       }
     }
-    const dx = k.tx - k.x, dy = k.ty - k.y, l = Math.hypot(dx, dy), sp = (nearE < 220 ? (G.scen && G.scen.kingSpeed) || CFG.kingSpeed : 13) * SPEED[gridT(k.x, k.y)] * dt; // (a lesson may slow the kings: see pz-counter)
+    const dx = k.tx - k.x, dy = k.ty - k.y, l = Math.hypot(dx, dy), sp = (nearE < 220 ? CFG.kingSpeed : 13) * SPEED[gridT(k.x, k.y)] * dt; // (a fleeing king runs no faster than soldiers: a charge can catch him)
     if (l > 2) {
       const base = Math.atan2(dy, dx);
       for (const off of [0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5]) {
