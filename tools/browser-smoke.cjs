@@ -136,6 +136,66 @@ async function run() {
     console.log({ recovered, errors });
     assert.deepEqual(recovered, { roster: true, music: 1, sfx: 0.35,
       first: { w: 2, l: 1, s: 3 }, second: { w: 1, l: 2, s: 2 } });
+    // Drive the real link callbacks without contacting a relay. The result is
+    // populated immediately but revealed later, so replies can precede it.
+    await page.evaluate(() => localStorage.setItem('sudam.map', 'deep-mountains'));
+    await page.goto('http://127.0.0.1:8231/?notitle&nosw&noscene');
+    await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
+    const rematch = await page.evaluate(() => {
+      const r = window.__rts, original = window.WebSocket, sent = [];
+      let socket;
+      window.WebSocket = class {
+        constructor() { socket = this; this.readyState = 1; }
+        send(raw) { if (typeof raw === 'string') sent.push(JSON.parse(raw)); }
+        close() { this.readyState = 3; this.onclose(); }
+      };
+      try { r.netJoin('test'); } finally { window.WebSocket = original; }
+      socket.onopen();
+      const receive = (s, fields = {}) => socket.onmessage({ data: JSON.stringify({ s, ...fields }) });
+      const again = document.querySelector('#rAgain');
+      const ready = seed => receive('ready', { role: 'host', seed, kind: 'open' });
+      const localMap = r.MAP.key;
+      if (!localMap.startsWith('spec:deep-mountains:')) throw Error('saved map not loaded');
+      receive('joined', { seat: 'local' });
+      ready(77);
+      if (r.MAP.key !== 'seed:77') throw Error('relay map not loaded');
+      r.endGame(0, 'score');
+      const initial = again.textContent;
+      receive('again');
+      const invited = again.textContent !== initial;
+      again.click();
+      const waiting = again.disabled;
+      again.click();
+      const requests = sent.filter(m => m.s === 'again').length;
+      ready(78);
+      r.endGame(1, 'score');
+      const reset = !again.disabled && again.textContent === initial;
+      receive('gone');
+      const gone = again.disabled, goneLabel = again.textContent;
+      ready(79);
+      r.endGame(0, 'score');
+      again.click();
+      socket.close();
+      const disconnected = again.disabled && again.textContent === goneLabel && gone;
+      // Use a fresh link for the server-restart case.
+      const MockSocket = socket.constructor;
+      window.WebSocket = MockSocket;
+      try { r.netJoin('new-table'); } finally { window.WebSocket = original; }
+      socket.onopen();
+      ready(80);
+      r.endGame(1, 'score');
+      receive('error', { why: 'restart' });
+      const closed = again.disabled && again.textContent === goneLabel;
+      receive('ready', { role: 'guest', seed: 81, kind: 'quick' });
+      r.endGame(0, 'score');
+      receive('gone');
+      const quick = !again.disabled && again.textContent !== goneLabel;
+      r.newGame('ai', false, { opp: r.OPPONENTS[0] });
+      return { closed, quick, invited, waiting, requests, reset, gone, disconnected, restored: r.MAP.key === localMap };
+    });
+    console.log({ rematch });
+    assert.deepEqual(rematch, { closed: true, quick: true, invited: true, waiting: true, requests: 1, reset: true,
+      gone: true, disconnected: true, restored: true });
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }

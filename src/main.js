@@ -595,6 +595,9 @@ function newGame(mode, keepMap, opts) {
   if (!opts.net && NET.role) netLeave(); // any other game ends a net game
   if (sc && sc.map && MAPSPEC[sc.map]) { const key = 'scenmap:' + sc.map; if (!MAP || MAP.key !== key) { MAP = buildMap(Object.assign({ id: sc.map }, MAPSPEC[sc.map])); MAP.key = key; buildWorld(); } }
   else if (sc) { if (!MAP || MAP.key !== 'scen:' + sc.seed) { MAP = genMap(sc.seed); MAP.key = 'scen:' + sc.seed; buildWorld(); } }
+  // The relay's board belongs to this match only. Keep the local map
+  // selection intact for the next offline game, including across rematches.
+  else if (opts.net) { MAP = genMap(opts.seed); MAP.key = 'seed:' + opts.seed; buildWorld(); }
   else if (!keepMap || !MAP || MAP.key !== mapKey()) { MAP = makeMap(); buildWorld(); }
   clearGame();
   setTeams(); buildTeamTextures();
@@ -2018,6 +2021,13 @@ function netJoin(code, seat, ticket, how) {
   const link = openLink(url, {
     text: (m) => {
       if (NET.link !== link) return;
+      // A terminal reply may race the final board. Keep the recorded
+      // outcome, but don't offer a rematch at a table that no longer exists.
+      if (NET.role && G?.over && ['left', 'lost', 'over', 'error'].includes(m.s)) {
+        NET.state = m.s === 'error' ? 'error' : 'left';
+        resultOnline();
+        return;
+      }
       if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; if (m.code) NET.code = m.code; toast(t('net.wait')); onlineShow(); }
       else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')), 1600); }
       else if (m.s === 'moved') NET.code = m.code;
@@ -2025,8 +2035,8 @@ function netJoin(code, seat, ticket, how) {
       else if (m.s === 'rejoined' || m.s === 'away' || m.s === 'back') netPeer(m);
       else if (m.s === 'left' || m.s === 'lost') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(m.s === 'left' ? ME : 1 - ME, m.s === 'left' ? 'left' : 'lost'); } }
       else if (m.s === 'old') toast(t('n.err.version'));
-      else if (m.s === 'again') { if (NET.again !== 'me') { NET.again = 'peer'; toast(t('res.peerAgain')); } if (G && G.over && curScreen === 'over') resultOnline(); }
-      else if (m.s === 'gone') { NET.peerGone = true; if (G && G.over && curScreen === 'over') resultOnline(); }
+      else if (m.s === 'again') { if (NET.again !== 'me') { NET.again = 'peer'; toast(t('res.peerAgain')); } if (G && G.over) resultOnline(); }
+      else if (m.s === 'gone') { NET.peerGone = true; if (G && G.over) resultOnline(); }
       else if (m.s === 'over') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(-1, 'cut'); } } // came back after the game had ended without this device
       else if (m.s === 'error') {
         NET.state = 'error';
@@ -2042,7 +2052,10 @@ function netJoin(code, seat, ticket, how) {
     close: () => {
       if (NET.link !== link || !NET.state || NET.state === 'left' || NET.state === 'error') return;
       if (NET.state === 'waiting' || NET.state === 'joining') { const k = navigator.onLine === false ? 'n.offline' : NET.state === 'joining' ? 'n.err.connect' : 'net.fail'; NET.state = 'closed'; toast(t(k)); onlineShow(t(k)); return; }
-      if (!G || G.over || !NET.seat) return;
+      // The result is prepared before its animation finishes. A lost link
+      // must also release a player waiting for a rematch during that interval.
+      if (G && G.over && NET.role) { NET.peerGone = true; resultOnline(); return; }
+      if (!G || !NET.seat) return;
       // try to come back for as long as the server keeps the seat (30 s) and a little more; after that the game cannot be
       // finished from here. Whether it counts as lost is the server's to say (it does, if the server was up all along)
       const now = performance.now(); if (NET.state !== 're') { NET.reAt = now; toast(t('net.retry')); if (NET.role === 'guest' && G && !G.over) netDropHolds(ME); } NET.state = 're';
@@ -2066,8 +2079,7 @@ function netClear() {
 function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
   netClear(); NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
-  mapChoice = null; mapForce = null; mapSeed = seed; // the same random board on both devices
-  AU.init(); netSounds(); newGame('ai', false, { net: role }); AU.playerTeam = ME;
+  AU.init(); netSounds(); newGame('ai', false, { net: role, seed }); AU.playerTeam = ME;
   toast(t(role === 'host' ? 'net.sideL' : 'net.sideR'));
 }
 // ---- the 판주
@@ -3694,16 +3706,26 @@ function fillResult(o) {
 }
 // after an online game the next one is one press away: a rated game looks for the next opponent at once; at a friend's or an
 // open table both can ask for one more, and when both have, the table starts again (the relay's 'again')
+function tableClosed() {
+  return NET.peerGone || !NET.link?.open || NET.state === 'left' || NET.state === 'error';
+}
 function resultOnline() {
   $('rNew').style.display = 'none'; $('rReplay').style.display = 'none'; $('rNext').style.display = 'none';
   $('rQuit').textContent = t('res.lobby'); const b = $('rAgain'); b.style.display = ''; b.className = 'btn'; b.disabled = false;
   if (NET.kind === 'quick') { b.textContent = t('res.nextOpp'); return; }
-  if (NET.peerGone) { b.textContent = t('res.peerGone'); b.disabled = true; b.className = 'btn ghost'; return; }
+  if (tableClosed()) { b.textContent = t('res.peerGone'); b.disabled = true; b.className = 'btn ghost'; return; }
   b.textContent = NET.again === 'me' ? t('res.waitAgain') : NET.again === 'peer' ? t('res.acceptAgain') : t('res.oneMore'); b.disabled = NET.again === 'me';
 }
 $('rAgain').onclick = () => {
   if (NET.role && NET.kind === 'quick') { AU.hush(); clearGame(); netLeave(); openOnline(true); return; }
-  if (NET.role) { if (NET.peerGone || NET.again === 'me') return; netSend({ s: 'again' }); NET.again = NET.again === 'peer' ? 'both' : 'me'; resultOnline(); return; }
+  if (NET.role) {
+    if (tableClosed() || NET.again === 'me') { resultOnline(); return; }
+    // A request and an acceptance both wait for the relay's next ready.
+    NET.again = 'me';
+    resultOnline();
+    netSend({ s: 'again' });
+    return;
+  }
   restart(lastStart && !lastStart.opts.scenario ? 'same' : undefined);
 };
 $('rNew').onclick = () => restart();
