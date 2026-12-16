@@ -4,7 +4,10 @@
 import assert from 'node:assert/strict';
 import { loadGame } from './host.mjs';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Keep gesture time and both worlds on one clock. Wall-clock delays in the
+// test runner must not change which brush samples are sent before a beat.
+let now = 5000;
+Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
 const army = (G, tm) => { let n = G.sides[tm].pending; for (const s of G.soldiers) if (s.team === tm) n++; for (const h of G.holds.values()) if (h.team === tm) n += h.count; return n; };
 
 async function pair(seed) {
@@ -13,13 +16,13 @@ async function pair(seed) {
   H.NET.link = { open: true, waiting: 0, send: () => {}, sendBin: (b) => O.netApply(b.slice(0)), close() {}, drop() {} };
   O.NET.link = { open: true, waiting: 0, send: (m) => { if (!m.s) H.netHostInput(clone(m)); }, sendBin: () => {}, close() {}, drop() {} };
   H.netStart('host', seed); O.netStart('guest', seed);
-  const dt = 1 / 30, step = (n = 1) => { for (let i = 0; i < n; i++) { H.step(dt); H.netHostTick(dt); O.step(dt); } };
+  const dt = 1 / 30, step = (n = 1) => { for (let i = 0; i < n; i++) { now += dt * 1000; H.step(dt); H.netHostTick(dt); O.step(dt); } };
   step(90);
   return { H, O, step };
 }
 
 // Both hands share one simulation clock. Advancing it in each hand doubled the stroke duration.
-async function stroke(P, ms, len = 200) {
+function stroke(P, ms, len = 200) {
   const hands = [P.H, P.O].map((R, tm) => {
     const k = R.G.sides[tm].king, x = k.x + (tm ? -70 : 70), y = k.y - len / 2, id = 'f' + tm + ms;
     R.beginHold(id, tm, x, y);
@@ -28,7 +31,7 @@ async function stroke(P, ms, len = 200) {
   const n = Math.round(ms * 30 / 1000);
   for (let i = 1; i <= n; i++) {
     for (const h of hands) h.R.moveHold(h.id, h.x, h.y + len * i / n);
-    P.step(); await sleep(ms / n);
+    P.step();
   }
   for (const h of hands) h.R.endHold(h.id, false);
 }
@@ -83,13 +86,13 @@ for (const seed of [11, 777, 4242]) for (const ms of [200, 500, 1000, 2000]) {
   const P = await pair(seed), { H, O } = P;
   const before = [army(H.G, 0), army(H.G, 1)];
   // the 판주 (side 0) and the other device (side 1) draw at the same time
-  await stroke(P, ms);
+  stroke(P, ms);
   // Compare the same snapshot: at 30 Hz every other frame goes to the guest.
   P.step(30 + (Math.round(ms * 30 / 1000) % 2));
   const got = [army(H.G, 0) - before[0], army(H.G, 1) - before[1]];
   results.push({ seed, ms, host: got[0], other: got[1] });
   assert.ok(got[0] >= 10, JSON.stringify(results.at(-1)));
-  assert.ok(Math.abs(got[0] - got[1]) <= 2, 'the same stroke gives the same army: ' + JSON.stringify(results.at(-1)));
+  assert.equal(got[0], got[1], 'the same stroke gives the same army: ' + JSON.stringify(results.at(-1)));
   // the kings and the golden line as the other device draws them
   H.G.sides[0].king.x += 120; H.G.sides[1].king.y -= 90; P.step(10);
   for (const tm of [0, 1]) { const a = H.G.sides[tm].king, b = O.G.sides[tm].king; assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 3, 'king ' + tm + ' where the 판주 has it'); }

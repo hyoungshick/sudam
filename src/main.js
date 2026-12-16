@@ -777,7 +777,15 @@ function moveHold(id, x, y) {
   AU.swish(panOf(x));
   // on the other device of a net game the stroke goes to the 판주 as it is drawn, so the line there takes soldiers at the same
   // pace as one drawn on the 판주's own device (and as the count shown here)
-  if (NET.role === 'guest' && h.team === ME) { const sent = h.sent || 1; if (h.path.length - sent >= 3 || performance.now() - (h.sentAt || 0) > 90) { netSend({ t: 'hp', id, p: h.path.slice(sent).map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) }); h.sent = h.path.length; h.sentAt = performance.now(); } }
+  if (NET.role === 'guest' && h.team === ME) {
+    const sent = h.sent || 1, slots = Math.ceil(h.len / CFG.lineGap);
+    // A new slot must reach the host before the next beat. Batching it together
+    // with later points can cost a soldier even on a link with zero latency.
+    if (slots > (h.sentSlots || 0) || h.path.length - sent >= 3 || performance.now() - (h.sentAt || 0) > 90) {
+      netSend({ t: 'hp', id, p: h.path.slice(sent).map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]) });
+      h.sent = h.path.length; h.sentAt = performance.now(); h.sentSlots = slots;
+    }
+  }
 }
 // a line being drawn takes soldiers as fast as the brush moves, so the ink stays solid under the finger: what limits a
 // line is ki, the army cap and the short pause after a seal, not how quickly the hand moves
