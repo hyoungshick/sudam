@@ -36,6 +36,59 @@ function stroke(P, ms, len = 200) {
   for (const h of hands) h.R.endHold(h.id, false);
 }
 
+// Reusing a pointer before the previous stroke's boards arrive must not
+// acknowledge or delete the new stroke. Deliver the boards in wire order.
+{
+  const { H, O, step } = await pair(11);
+  const k = O.G.sides[1].king, boards = [];
+  H.NET.link.sendBin = b => boards.push(b.slice(0));
+  O.beginHold(1, 1, k.x - 70, k.y);
+  step(6);
+  O.endHold(1, false);
+  step(4);
+  const split = boards.length;
+  O.beginHold(1, 1, k.x - 90, k.y);
+  step(15);
+  for (const b of boards.slice(0, split)) O.netApply(b);
+  assert.ok(O.G.holds.has(1), 'a delayed board removed the next press');
+  assert.ok(!O.G.holds.get(1).net, 'only the new press can acknowledge itself');
+  for (const b of boards.slice(split)) O.netApply(b);
+  assert.ok(O.G.holds.get(1).net);
+  O.endHold(1, false);
+  assert.equal(H.G.holds.size, 0, 'no orphan press after pointer reuse');
+  assert.ok(H.G.sides[1].pending > 0);
+}
+
+// Missing pointerup must not leave two remote holds for one local pointer.
+{
+  const { H, O, step } = await pair(11);
+  const k = O.G.sides[1].king;
+  O.beginHold(1, 1, k.x - 70, k.y);
+  step(12);
+  O.beginHold(1, 1, k.x - 90, k.y);
+  assert.equal(H.G.holds.size, 1);
+  assert.ok(Math.abs([...H.G.holds.values()][0].x - (k.x - 90)) < 1);
+  O.endHold(1, false);
+  assert.equal(H.G.holds.size, 0);
+  assert.equal(H.G.sides[1].pending, 0);
+}
+
+// A guest can still see the previous cooldown after it expired on the host.
+// Its empty preview must not strip the final path from a valid line.
+{
+  const { H, O } = await pair(4242);
+  const k = O.G.sides[1].king, x = k.x - 70;
+  O.G.sides[1].cool = 0.3;
+  O.beginHold(4, 1, x, k.y - 100);
+  O.moveHold(4, x, k.y + 100);
+  const h = O.G.holds.get(4);
+  assert.ok(h.line && h.path.length >= 3);
+  assert.equal(h.count, 0);
+  O.endHold(4, false, false, 200);
+  assert.ok(H.G.barracks.some(b => b.team === 1 && b.anchors), 'empty preview lost the line');
+  assert.equal(H.G.holds.size, 0);
+}
+
 // A tap must not deploy a seal on either side, even if the frame handling it was delayed.
 for (const ms of [250, 300]) {
   const P = await pair(11), { H, O } = P;
