@@ -95,6 +95,47 @@ async function run() {
     });
     console.log({ exits });
     assert.deepEqual(exits, [0, 1, 1, 1]);
+    // Exercise the same persisted records a returning player opens. A stale
+    // reveal callback must not consume the scene after leaving the roster.
+    const reload = async () => {
+      await page.reload();
+      await page.waitForFunction(() => window.__rtsBooted && window.__rts.renderer.info.render.calls > 0);
+    };
+    await page.evaluate(() => {
+      const rivals = window.__rts.OPPONENTS.filter(o => !o.hidden);
+      const scores = Object.fromEntries(rivals.map(o => [o.id, { w: 1, l: 0, s: 2 }]));
+      localStorage.setItem('sudam.opp', JSON.stringify(scores));
+    });
+    await reload();
+    const left = await page.evaluate(async () => {
+      document.querySelector('#mPlay').click();
+      window.__rts.onBack();
+      await new Promise(resolve => setTimeout(resolve, 450));
+      return { title: !document.querySelector('#title').classList.contains('hidden'),
+        revealed: !!JSON.parse(localStorage.getItem('sudam.opp'))._revealed };
+    });
+    console.log({ left });
+    assert.deepEqual(left, { title: true, revealed: false });
+    await page.tap('#mPlay');
+    await page.locator('#reveal').waitFor();
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('sudam.opp'))._revealed), true);
+    await page.evaluate(() => {
+      localStorage.setItem('sudam.opp', JSON.stringify({ dongi: { w: 2, s: 9 }, dolsoe: { w: 1, l: 2, s: 2 } }));
+      localStorage.setItem('sudam.opts', JSON.stringify({ music: 'bad', sfx: 35 }));
+    });
+    await reload();
+    const recovered = await page.evaluate(() => {
+      const r = window.__rts;
+      document.querySelector('#mPlay').click();
+      const roster = !document.querySelector('#roster').classList.contains('hidden');
+      r.newGame('ai', false, { opp: r.OPPONENTS[0] });
+      r.endGame(1, 'score');
+      const record = JSON.parse(localStorage.getItem('sudam.opp'));
+      return { roster, music: r.AU.musicVol, sfx: r.AU.sfxVol, first: record.dongi, second: record.dolsoe };
+    });
+    console.log({ recovered, errors });
+    assert.deepEqual(recovered, { roster: true, music: 1, sfx: 0.35,
+      first: { w: 2, l: 1, s: 3 }, second: { w: 1, l: 2, s: 2 } });
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }

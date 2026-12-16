@@ -3021,7 +3021,7 @@ function captureFx(cap, n, x, y, d0, d1) {
   if (n >= 20) {
     const me = two ? cap : ME, sign = me === 0 ? 1 : -1, a = d0 * sign, b = d1 * sign, word = (v) => v > 0 ? t('lead.ahead', { n: v }) : v < 0 ? t('lead.behind', { n: -v }) : t('lead.even');
     let best = false;
-    if (mine && !two && !G.replay) { const B = loadJSON('sudam.best') || {}; if (n > (B.cap || 0)) { best = (B.cap || 0) > 0; B.cap = n; saveJSON('sudam.best', B); } }
+    if (mine && !two && !G.replay) { const B = loadRecord('sudam.best'); if (n > (B.cap || 0)) { best = (B.cap || 0) > 0; B.cap = n; saveJSON('sudam.best', B); } }
     $('bcTitle').textContent = mine && !two ? t('cap.huge') : t('cap.hugeOf', { team: TEAMS[cap].name });
     $('bcLine').textContent = t(mine ? 'cap.took' : 'cap.lost', { n });
     $('bcSwing').textContent = OPTS.lead && !NET.role && a !== b ? word(a) + ' → ' + word(b) : ''; // the count only where it is shown (updateLead)
@@ -3080,17 +3080,36 @@ function updateLead() {
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // ===================================================================== saved preferences
-const loadJSON = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (_) { return null; } };
+// Progress and preference stores are records. An array silently drops named
+// properties on save, and writing a property on a primitive can stop a game.
+const isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+function loadRecord(k) {
+  try {
+    const v = JSON.parse(localStorage.getItem(k));
+    if (isRecord(v)) return v;
+  } catch (_) { /* invalid JSON or storage unavailable */ }
+  return {};
+}
 const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* storage unavailable */ } };
-const SCEN = loadJSON('sudam.scen') || {};
-const OPP = loadJSON('sudam.opp') || {};
-const HINTS = loadJSON('sudam.hints') || {};
+const SCEN = loadRecord('sudam.scen');
+const OPP = loadRecord('sudam.opp');
+// Older / partial saves can lack one counter. Keep the other rivals and
+// valid fields intact, and persist the repair only on a normal result save.
+const savedCount = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+for (const { id } of OPPONENTS) {
+  const r = OPP[id];
+  if (!isRecord(r)) { delete OPP[id]; continue; }
+  r.w = savedCount(r.w);
+  r.l = savedCount(r.l);
+  r.s = Math.min(3, savedCount(r.s));
+}
+const HINTS = loadRecord('sudam.hints');
 function saveScen() { saveJSON('sudam.scen', SCEN); }
 // misses per step (after two, the next try shows the hint from the start; after three, the step may be skipped) and skipped steps
-const FAILS = loadJSON('sudam.fails') || {}, SKIP = loadJSON('sudam.skip') || {};
+const FAILS = loadRecord('sudam.fails'), SKIP = loadRecord('sudam.skip');
 // gestures the hand has shown it knows: after three good ones the word under the mark ("꾹 눌렀다 떼기") is left out, and a
 // tap that misses a seal brings it back
-const LEARN = loadJSON('sudam.learn') || {}, LEARNED = 3;
+const LEARN = loadRecord('sudam.learn'), LEARNED = 3;
 function learn(k, n) { if (G.mode === '2p') return; LEARN[k] = n === 0 ? 0 : Math.min(9, (LEARN[k] || 0) + 1); saveJSON('sudam.learn', LEARN); }
 function saveFails() { saveJSON('sudam.fails', FAILS); saveJSON('sudam.skip', SKIP); }
 function saveOpp() { saveJSON('sudam.opp', OPP); }
@@ -3100,9 +3119,11 @@ const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 // ===================================================================== screens
 const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
 const back = {};
+let revealTimer;
 let curScreen = null, lastStart = null, nextScen = null, backAt = null;
 function showScreen(id) {
   if (id !== curScreen) backAt = null;
+  if (curScreen === 'roster' && id !== 'roster') clearTimeout(revealTimer);
   // Screen button, Android Back and Escape must all cancel a pending match.
   // Practice deliberately leaves the lobby without leaving the queue.
   if (curScreen === 'online' && id !== 'online') {
@@ -3152,7 +3173,12 @@ $('mOpt').onclick = () => openOpts();
 
 // settings: sound, the two volumes and vibration, kept on this device; erasing progress asks twice
 // lead: the count shown under the clock (off by default: counting the board yourself is part of the game; never online)
-const OPTS = Object.assign({ sound: true, music: 100, sfx: 100, vib: true, lead: false }, loadJSON('sudam.opts') || {});
+const OPTS = { sound: true, music: 100, sfx: 100, vib: true, lead: false };
+{
+  const saved = loadRecord('sudam.opts');
+  for (const key of ['sound', 'vib', 'lead']) if (typeof saved[key] === 'boolean') OPTS[key] = saved[key];
+  for (const key of ['music', 'sfx']) if (Number.isFinite(saved[key])) OPTS[key] = clamp(saved[key], 0, 100);
+}
 function saveOpts() { saveJSON('sudam.opts', OPTS); }
 function applyOpts() {
   AU.on = OPTS.sound; if (AU.ctx) AU.setOn(OPTS.sound); AU.setVolumes(OPTS.music / 100, OPTS.sfx / 100);
@@ -3273,7 +3299,12 @@ function renderRoster() {
   $('oppAbout').textContent = t('ros.aboutNew', { name: on(o, 'name'), role: on(o, 'role'), about: on(o, 'about') });
   if (beat >= 3 && !OPP._revealed) new Image().src = 'assets/art/reveal-landscape.webp'; // ready before the scene is needed
   // the four are beaten but the fifth has not appeared yet: the scene plays now
-  if (!OPP._revealed && OPPONENTS.some((x, k) => x.hidden && oppOpen(k))) setTimeout(() => showReveal(), 300);
+  clearTimeout(revealTimer);
+  if (!OPP._revealed && OPPONENTS.some((x, k) => x.hidden && oppOpen(k))) {
+    revealTimer = setTimeout(() => {
+      if (curScreen === 'roster' && !OPP._revealed) showReveal();
+    }, 300);
+  }
 }
 
 // the fifth rival appears: an ink landscape spreads layer by layer, and 기신 steps out of the mist
@@ -3491,7 +3522,7 @@ function showPrologue(then, quick) {
 }
 // each day opens with its scene whenever it is started from the list or after the day before (not when it is played
 // again from the result or pause screen); the first day's is the prologue, slower the first time (?noscene skips them)
-const SEEN = loadJSON('sudam.scenes') || {};
+const SEEN = loadRecord('sudam.scenes');
 function dayScene(sc) {
   const o = OPPONENTS.find((x) => x.id === sc.opp), lines = [{ text: sn(sc, 'scene1') }, { text: sn(sc, 'scene2') }];
   if (sc.sceneSay && o) lines.push({ who: o.id, text: on(o, sc.sceneSay), voice: ['opp', `${o.id}-${sc.sceneSay}-${getLang()}.mp3`] });
