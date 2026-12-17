@@ -95,6 +95,8 @@ click('pResume');
 const sounds = [];
 R.AU.sting = win => sounds.push(win);
 R.endGame(-1, 'score');
+R.endGame(1, 'resign'); // an obsolete action cannot change the settled result
+assert.deepEqual(R.G.over, { winner: -1, how: 'score' });
 assert.deepEqual(sounds, [], 'no defeat on a draw');
 click('rQuit'); await turn();
 assert.equal(screen, 'online');
