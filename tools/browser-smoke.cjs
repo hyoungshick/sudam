@@ -97,6 +97,36 @@ async function run() {
     console.log({ deniedDrag });
     assert.deepEqual(deniedDrag, { held: false, charges: 0 }, 'a skipped drag on the rival king counted as a tap');
 
+    // A browser can coalesce an outward-and-return swipe into a single move
+    // whose final coordinates equal the press. The intermediate sample is
+    // still a drag, even though a seal could not start on the enemy king.
+    const coalescedDrag = await page.evaluate(() => {
+      const r = window.__rts, canvas = document.querySelector('#c');
+      const k = r.G.sides[1].king;
+      const ev = (type, id, dy) => {
+        const [clientX, clientY] = r.scr(k.x, k.y + dy);
+        return new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX, clientY, bubbles: true });
+      };
+      const attempt = (dy) => {
+        window.dispatchEvent(new Event('blur'));
+        const before = r.G.stats.dtap;
+        canvas.dispatchEvent(ev('pointerdown', 31, 0));
+        const move = ev('pointermove', 31, 0);
+        Object.defineProperty(move, 'getCoalescedEvents', { value: () =>
+          [ev('pointermove', 31, dy), ev('pointermove', 31, 0)] });
+        canvas.dispatchEvent(move);
+        canvas.dispatchEvent(ev('pointerup', 31, 0));
+        canvas.dispatchEvent(ev('pointerdown', 32, 0));
+        canvas.dispatchEvent(ev('pointerup', 32, 0));
+        return r.G.stats.dtap - before;
+      };
+      const result = [attempt(190), attempt(2)];
+      window.dispatchEvent(new Event('blur'));
+      return result;
+    });
+    console.log({ coalescedDrag });
+    assert.deepEqual(coalescedDrag, [0, 1], 'coalesced swipe counted as a tap, or tap jitter stopped a true double tap');
+
     // The release may be the first sample past the drag threshold.
     const drag = await page.evaluate(() => {
       const r = window.__rts, canvas = document.querySelector('#c');
