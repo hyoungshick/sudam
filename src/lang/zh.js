@@ -327,6 +327,8 @@ export default {
     "net.fail": "连接已断开",
     "net.sideL": "你在左侧阵营",
     "net.sideR": "你在右侧阵营",
+    "net.youAre": "你是{team}",
+    "hud.me": "我",
     "live.k156": "在线对局",
     "live.k157": "对局仍在继续",
     "live.k161": "认输",

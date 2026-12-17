@@ -45,6 +45,8 @@ const KO = {
   "net.fail": "연결이 끊겼습니다",
   "net.sideL": "왼쪽 진영에서 둡니다",
   "net.sideR": "오른쪽 진영에서 둡니다",
+  "net.youAre": "나는 {team}",
+  "hud.me": "나",
   "live.k156": "온라인 대국",
   "live.k157": "대국은 계속됩니다",
   "live.k161": "기권하기",

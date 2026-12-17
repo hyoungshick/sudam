@@ -2097,7 +2097,12 @@ function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
   netClear(); NET.resignPending = false; NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
   AU.init(); netSounds(); newGame('ai', false, { net: role, seed }); AU.playerTeam = ME;
-  toast(t(role === 'host' ? 'net.sideL' : 'net.sideR'));
+  // which army is mine: a short toast was easy to miss, so the board opens with my army's name in its own colour
+  if (!HEADLESS) {
+    const el = $('learnIntro'); $('liNo').textContent = t('n.title'); $('liTitle').textContent = t('net.youAre', { team: TEAMS[ME].name }); $('liTitle').style.color = TEAMS[ME].css;
+    $('liGoal').textContent = t(ME === 0 ? 'net.sideL' : 'net.sideR'); $('liGoal').style.display = ''; $('liGoal').style.color = 'var(--ink)';
+    el.classList.remove('go'); void el.offsetWidth; el.classList.add('go', 'long');
+  }
 }
 // ---- the 판주
 function netHostTick(dt) {
@@ -3067,7 +3072,11 @@ function updateHud() {
   updatePcKeys();
   for (const tm of [0, 1]) {
     const sx = tm ? 'R' : 'L', sd = G.sides[tm];
-    $('name' + sx).textContent = TEAMS[tm].name; // who moves first is not shown: measured, it gives no edge worth a word $('name' + sx).style.color = TEAMS[tm].css;
+    // 둘이서: my own army is marked, so each player knows which side is theirs
+    const mine = !!NET.role && tm === ME, nm = $('name' + sx), side = $('side' + sx), key = TEAMS[tm].name + (mine ? '|' + t('hud.me') : '');
+    if (nm.dataset.k !== key) { nm.dataset.k = key; nm.textContent = TEAMS[tm].name; if (mine) { const b = document.createElement('small'); b.className = 'me'; b.textContent = t('hud.me'); nm.appendChild(b); } }
+    if (side.classList.contains('mine') !== mine) side.classList.toggle('mine', mine);
+    if (mine) side.style.setProperty('--mc', TEAMS[tm].css); // who moves first is not shown: measured, it gives no edge worth a word $('name' + sx).style.color = TEAMS[tm].css;
     $('score' + sx).innerHTML = `${G.terr[tm]}<small>${t('hud.terr')}</small>`; // the land itself; prisoners are counted on the line below and both are added up at the end
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
@@ -3672,8 +3681,8 @@ function startScenario(i, again) {
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
   const sc = SCENARIOS[i], el = $('learnIntro');
-  $('liNo').textContent = sn(sc, 'day') + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liGoal').textContent = ''; $('liGoal').style.display = 'none';
-  el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  $('liNo').textContent = sn(sc, 'day') + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liTitle').style.color = ''; $('liGoal').textContent = ''; $('liGoal').style.display = 'none'; $('liGoal').style.color = '';
+  el.classList.remove('go', 'long'); void el.offsetWidth; el.classList.add('go');
 }
 // 박 훈장, the teacher of the first game: his lines (assets/voice/tutor/lines.json, four languages) shown in a bubble
 // with his portrait, and spoken when the recording exists (index.json lists the files Gemini has delivered)
@@ -4069,7 +4078,10 @@ function chargeKing(team, list) {
 }
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
-  const p = press.get(id); if (p) { p.mx = x; p.my = y; }
+  const p = press.get(id); if (p) {
+    p.mx = x; p.my = y;
+    if (!p.moved && dist(p.x, p.y, x, y) >= 15) p.moved = true;
+  }
   // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
   if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
 }
@@ -4078,7 +4090,7 @@ function releaseAt(id, light, at) {
   const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && now - p.t < TAP_MS;
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
-  const firstTap = still && quick && p.sx !== undefined && !p.secondTap;
+  const firstTap = still && !p.moved && quick && p.sx !== undefined && !p.secondTap;
   if (firstTap) lastTap = { t: now, x: p.sx, y: p.sy };
   endHold(id, light || !!(h && h.pale), false, p ? now - p.t : undefined);
   if (cmdPointer.has(id)) {
@@ -4127,7 +4139,12 @@ const release = (e) => {
   if (!G) return;
   const id = e.pointerId;
   // A quick drag can end beyond the last pointermove, or have none at all.
-  if (!G.over && cmdPointer.has(id)) {
+  const h = G.holds.get(id);
+  // Complete a stroke at lift, even when the browser skipped every move.
+  // Don't start filling a new line for a short slip or flick on release.
+  const stroke = h && !h.ghost && (h.line ||
+    Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > (e.pointerType === 'touch' || h.pale ? FLICK_MAX_PX : LINE_MIN_PX));
+  if (!G.over && (cmdPointer.has(id) || stroke)) {
     const p = pickGround(e);
     if (p) moveAt(id, p.x, p.y);
   }
