@@ -57,3 +57,30 @@ for (const finishFirst of [true, false]) {
   assert.equal(R.G.stats.cmd, 1);
 }
 console.log('overlapping drags ok');
+
+// Only a second tap on the destination can revise a just-issued order.
+// A separate double tap elsewhere must not cancel it or turn it into an attack.
+const orders = [];
+for (const target of ['other band', 'empty ground', 'same destination', 'occupied destination']) {
+  const k = start(), x = k.x + 90, y = k.y, dest = k.x + 300, other = k.x + 550;
+  R.scenarioAPI().group(0, x, y, 6, 'hold', 'first');
+  if (target === 'other band' || target === 'occupied destination') {
+    R.scenarioAPI().group(0, target === 'other band' ? other : dest, y, 6, 'hold', 'second');
+  }
+  tap(1, x, y, 1000);
+  assert.equal(tap(2, x, y, 1100), 'pick');
+  const band = R.G.sel.list;
+  assert.equal(tap(3, dest, y, 1300), 'move');
+  assert.ok(band.every(s => s.march));
+  const separate = target === 'other band' || target === 'empty ground';
+  if (separate) tap(4, other, y, 1420);
+  const action = tap(5, separate ? other : dest, y, 1540);
+  orders.push([target, action, R.G.stats.cmd, band.every(s => s.march), band.some(s => !!s.atk)]);
+}
+assert.deepEqual(orders, [
+  ['other band', 'pick', 1, true, false],
+  ['empty ground', 'deny', 1, true, false],
+  ['same destination', 'atk', 1, true, true],
+  ['occupied destination', 'pick', 0, false, false],
+]);
+console.log('double taps only revise their own order');
