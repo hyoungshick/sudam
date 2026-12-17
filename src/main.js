@@ -2437,8 +2437,10 @@ async function openOnline(quick = false) {
   back.online = 'title'; showScreen('online'); onlineShow();
   if (!ACC) ACC = makeAccount(ONLINE_API);
   ACC.config = null; onlineShow();
-  try { await ACC.load(); delete ACC.config.status; } catch (_) { ACC.config = { status: -1 }; }
+  let cfg;
+  try { cfg = await ACC.load(); delete cfg.status; } catch (_) { cfg = { status: -1 }; }
   if (visit !== lobbyVisit || curScreen !== 'online') return;
+  ACC.config = cfg;
   delete $('nGoogle').dataset.on; onlineShow();
   if (quick) { if (ACC.player && ACC.player.state === 'ok' && !ACC.config.status) await onlineJoin('QUICK', 'quick'); return; }
   if (PENDING_ROOM && ACC.player && ACC.player.state === 'ok' && !NET.state) { const c = PENDING_ROOM; PENDING_ROOM = ''; onlineJoin(c, 'join'); }
