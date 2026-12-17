@@ -467,6 +467,7 @@ async function run() {
     console.log({ marks });
     assert.deepEqual(marks, ['', '', 'nameL,scoreL', 'kiL', 'metaL', 'hpL', 'metaL', 'timer', 'sideR']);
     assert.deepEqual(errors, []);
+    await require('./destructive-confirm-smoke.cjs')(browser);
   } finally { await browser.close(); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
