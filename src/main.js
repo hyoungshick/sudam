@@ -3648,10 +3648,16 @@ const tutorKey = (key) => { const k = key.replace(/\./g, '-'); return isPC() && 
 function tutorText(key) { const L = TUTL[tutorKey(key)]; return L ? (L[getLang()] || L.ko || '') : ''; }
 // he will be heard: sound on and a recording of this line in this language
 const tutorHeard = (key) => !!(AU.ctx && AU.on && tutorIndex.has(`${tutorKey(key)}-${getLang()}.mp3`));
-function tutorVoice(key) {
+function tutorVoice(key, requestedHint = false) {
   const f = `${tutorKey(key)}-${getLang()}.mp3`; if (!AU.ctx || !tutorIndex.has(f)) return;
   if (TUTV[f]) { tutorSpeak(TUTV[f]); return; }
-  fetch('./assets/voice/tutor/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { TUTV[f] = buf; if (G && G.tutor && G.tutor.key === key && performance.now() - G.tutor.at < 1500) tutorSpeak(buf); }).catch(() => {});
+  const line = G?.tutor;
+  fetch('./assets/voice/tutor/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => {
+    TUTV[f] = buf;
+    // A requested hint can arrive late, but never replay it for a later visit to the same line.
+    if (!line || G?.tutor !== line || line.key !== key || G.over) return;
+    if (requestedHint || performance.now() - line.at < 1500) tutorSpeak(buf);
+  }).catch(() => {});
 }
 // when his current recording ends, so a lesson can wait for him to finish speaking
 let tutorVoiceEnd = 0;
@@ -3690,7 +3696,7 @@ function tutorSay(key, opt) {
   const el = $('tutor'); if (!el.dataset.face) { $('tutorFace').innerHTML = portrait('hunjang'); el.dataset.face = '1'; } $('tutorName').textContent = tx('op.hunjang.name', '박 훈장'); $('tutorText').textContent = txt; el.classList.remove('hidden', 'out'); void el.offsetWidth; el.classList.add('in');
   // heard: a small portrait in the corner; not heard (sound off, or no recording yet): the words in a bubble
   const heard = tutorHeard(key); el.classList.toggle('voiced', heard); el.classList.remove('open');
-  tutorVoice(key);
+  tutorVoice(key, opt.requestedHint);
   clearTimeout(tutorT); if (!opt.sticky) tutorT = setTimeout(() => tutorHide(), heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
 }
 function tutorHide(now) {
@@ -3754,7 +3760,7 @@ window.addEventListener('keydown', (e) => {
 
 // in game
 // a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move
-$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; G.hintRequested = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
+$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; G.hintRequested = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true, requestedHint: true }); };
 $('btnPause').onclick = () => { if (G && !G.over) go('pause'); };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
 // A queued tap from a dismissed pause menu must not affect the result

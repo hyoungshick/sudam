@@ -272,6 +272,11 @@ async function run() {
     // Exercise story navigation with scenes enabled. Reproduce a queued
     // Continue click after Back and a hint requested before the intro timer.
     await page.evaluate(() => localStorage.setItem('sudam.scen', JSON.stringify({ 'first-game': 1 })));
+    // A requested hint must still play after the 1.5s automatic-line cutoff.
+    await page.route('**/pz-river-hint-*.mp3', async route => {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      await route.continue();
+    });
     await page.goto('http://127.0.0.1:8231/?notitle&nosw&seed=11');
     await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
     const lesson = await page.evaluate(() => {
