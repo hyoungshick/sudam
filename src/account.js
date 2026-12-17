@@ -75,7 +75,8 @@ export function makeAccount(api) {
     return r;
   };
   // (a page that is not our server, such as a Wi-Fi sign-in page, answers without our fields: that counts as no server)
-  A.load = async () => { const c = await call('GET', '/config'); if (!c.v || !c.legal) throw new Error('not the server'); A.config = c; if (A.refresh) await call('GET', '/me'); return A; };
+  // Return the configuration to the lobby; only the active visit may publish it.
+  A.load = async () => { const c = await call('GET', '/config'); if (!c.v || !c.legal) throw new Error('not the server'); if (A.refresh) await call('GET', '/me'); return c; };
   A.nonce = async () => (await call('POST', '/auth/nonce', {})).nonce || '';
   A.google = (idToken, nonce) => signIn('/auth/google', { idToken, nonce, platform: PLATFORM, device: navigator.userAgent.replace(/^Mozilla\/5\.0 \(([^)]*)\).*$/, '$1').slice(0, 60) });
   A.dev = (id) => signIn('/auth/dev', { id, platform: PLATFORM });

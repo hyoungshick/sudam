@@ -36,8 +36,8 @@ const R = await loadGame('?notitle&nosw&norender&noscene&api=https://local.inval
 const turn = () => new Promise(resolve => setImmediate(resolve));
 globalThis.fetch = async () => ({ status: 503, json: async () => ({}) });
 click('m2P');
-const account = R.ACC;
-account.load = async () => { account.config = { v: 1, legal: {} }; };
+const account = R.ACC, realLoad = account.load;
+account.load = async () => ({ v: 1, legal: {} });
 account.player = { id: 1, state: 'ok', nick: 'Player' };
 account.rooms = account.games = async () => ({});
 account.ticket = async () => 'test';
@@ -64,6 +64,37 @@ for (const back of [R.onBack, escape]) {
   ws.receive({ s: 'ready', role: 'guest', seed: 11 });
   assert.equal(R.NET.role, null);
 }
+// A delayed configuration from an abandoned visit must neither mark the
+// re-opened lobby offline nor replace its protocol version.
+{
+  const previousFetch = globalThis.fetch, previousLoad = account.load;
+  account.load = realLoad;
+  try {
+    for (const fail of [true, false]) {
+      let finishOld;
+      const liveConfig = { v: 1, legal: {}, net: { min: 2 } };
+      const response = config => ({ status: 200, json: async () => config });
+      globalThis.fetch = () => new Promise((resolve, reject) => {
+        finishOld = () => fail ? reject(new Error('old network failure')) :
+          resolve(response({ ...liveConfig, net: { min: 99 } }));
+      });
+      await lobby();
+      R.onBack();
+      globalThis.fetch = async () => response(liveConfig);
+      await lobby();
+      assert.deepEqual(account.config, liveConfig);
+      finishOld();
+      await turn();
+      assert.deepEqual(account.config, liveConfig,
+        fail ? 'abandoned load marked a live lobby offline' : 'abandoned load replaced the live protocol config');
+      R.onBack();
+    }
+  } finally {
+    globalThis.fetch = previousFetch;
+    account.load = previousLoad;
+  }
+}
+
 // Leave during ticket acquisition and return before the previous response arrives.
 await lobby();
 const count = sockets.length;
@@ -190,7 +221,7 @@ assert.equal(second.readyState, 1);
 R.endGame(1, 'score');
 assert.deepEqual(sounds, [true]);
 await waitForResult();
-account.load = () => new Promise(resolve => { finish = () => { account.config = { v: 1 }; resolve(); }; });
+account.load = () => new Promise(resolve => { finish = () => resolve({ v: 1 }); });
 const before = sockets.length;
 click('rAgain'); R.onBack(); finish(); await turn();
 assert.equal(screen, 'title');
@@ -198,7 +229,7 @@ assert.equal(sockets.length, before);
 
 // Resigning while the guest's socket is closed must survive reconnect;
 // the host, not the guest, still determines the official outcome.
-account.load = async () => { account.config = { v: 1, legal: {} }; };
+account.load = async () => ({ v: 1, legal: {} });
 await lobby();
 const disconnected = await wait();
 disconnected.receive({ s: 'ready', role: 'guest', kind: 'quick', seed: 33 });
