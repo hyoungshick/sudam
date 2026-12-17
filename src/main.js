@@ -2263,9 +2263,17 @@ const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeri
 const nErr = (r) => { if (r.error === 'wait') return t('n.err.wait', { date: nDate(r.until) }); if (r.error === 'banned' && r.status === 403) return t('n.err.barred'); if (r.status === 429) return t('n.err.slow'); if (r.error === 'guardian_off') return t('n.guardOff'); if (r.status >= 500 || !r.error && r.status >= 400) return t('n.err.fail'); if (!r.error) return ''; const k = 'n.err.' + r.error, s = t(k); return s === k ? t('n.err.fail') : s; };
 const nBad = (r) => !!r.error || r.status >= 400;
 const nDownMsg = () => t(navigator.onLine === false ? 'n.offline' : 'n.noServer');
+let historyPlayer = null, historyRequest = 0;
 function onlineShow(msg) {
   if (curScreen !== 'online') return;
   const p = ACC && ACC.player, cfg = ACC && ACC.config, down = !cfg || cfg.status, old = !down && cfg.net && cfg.net.min > NET_VERSION;
+  // A player can switch accounts without leaving this screen.
+  if (historyPlayer !== p?.id) {
+    historyPlayer = p?.id;
+    historyRequest++;
+    HIST = null;
+    $('nRec').textContent = '';
+  }
   const box = !cfg ? '' : down ? 'nDown' : old ? '' : !p ? 'nSign' : p.state === 'consent' ? 'nConsent' : p.state === 'guardian' ? 'nGuard' : p.state === 'leaving' ? 'nLeaving' : p.state === 'suspended' ? 'nSusp' : p.state === 'nick' || nickEdit ? 'nNick' : profOpen ? 'nProf' : 'nLobby';
   for (const id of N_BOXES) $(id).classList.toggle('on', id === box);
   const T = { nTitle: 'n.title', nSignL: 'n.signL', nDev: 'n.dev', nNickL: 'n.nickL', nNickOk: 'n.ok', nMake: 'n.make', nJoin: 'n.join', nRename: 'n.rename', nOut: 'n.out', nOut2: 'n.out', nOut3: 'n.out', nDelete: 'n.delete', nOthers: 'n.others', nExport: 'n.export', nRetry: 'n.retry', nAcctBtn: 'n.acct', nProfBack: 'n.back', nPWL: 'n.wins', nPLL: 'n.losses', nPDL: 'n.draws', nPPctL: 'n.winPct', nPHistH: 'n.recent', nQuickL: 'n.quick', nQuickS: 'n.quickS', nOpenH: 'n.openH', nFriendH: 'n.friendH', nFriend: 'n.friend', nCopy: 'n.copy', nCancel: 'n.cancel',
@@ -2311,10 +2319,32 @@ function onlineShow(msg) {
 function listPoll(on) {
   if (!on) { clearInterval(listTimer); listTimer = 0; return; }
   if (listTimer) return;
-  const pull = async () => { if (curScreen !== 'online') { listPoll(false); return; } let r; try { r = await ACC.rooms(NET_VERSION); } catch (_) { return; } if (r && r.rooms) { drawList(r.rooms); $('nCount').textContent = t('n.counts', { w: r.waiting || 0, p: r.playing || 0 }); } };
-  listTimer = setInterval(pull, 3000); pull();
+  // Only one poll per active list. A late response from a cancelled
+  // interval must not replace a more recent lobby's rooms.
+  let busy = false;
+  const pull = async () => {
+    if (busy || listTimer !== timer || curScreen !== 'online') return;
+    busy = true;
+    try {
+      const r = await ACC.rooms(NET_VERSION);
+      if (listTimer !== timer || curScreen !== 'online' || !r?.rooms) return;
+      drawList(r.rooms);
+      $('nCount').textContent = t('n.counts', { w: r.waiting || 0, p: r.playing || 0 });
+    } catch (_) { /* retry on the next poll */ }
+    finally { busy = false; }
+  };
+  const timer = setInterval(pull, 3000);
+  listTimer = timer;
+  pull();
 }
-async function loadHist() { try { const r = await ACC.games(); if (r.games) { HIST = r; onlineShow(); } } catch (_) { /* shown again on the next visit */ } }
+async function loadHist() {
+  const visit = lobbyVisit, request = ++historyRequest, player = ACC.player?.id;
+  try {
+    const r = await ACC.games();
+    if (visit !== lobbyVisit || request !== historyRequest || player !== ACC.player?.id || curScreen !== 'online') return;
+    if (r.games && r.record) { HIST = r; onlineShow(); }
+  } catch (_) { /* shown again on the next visit */ }
+}
 // the player's page: rank and rating, wins and losses in rated games, the rating over the last games, and the games themselves
 function drawProfile(p) {
   const rt = p.rating || { r: 1500, rd: 350, games: 0 }, rec = (HIST && HIST.record.rated) || { w: 0, l: 0, d: 0 }, games = (HIST && HIST.games) || [];
@@ -2415,18 +2445,26 @@ $('nCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nJoin'
 $('nQuick').onclick = nDo(() => onlineJoin('QUICK', 'quick'));
 $('nMake').onclick = nDo(() => onlineJoin(newCode(), 'open'));
 $('nFriend').onclick = nDo(() => onlineJoin(newCode(), 'friend'));
-$('nCancel').onclick = () => { netLeave(); onlineShow(); };
+// A queued tap can arrive after 'ready' has replaced the waiting screen.
+const waitingForMatch = () => !NET.role && (NET.state === 'waiting' || NET.state === 'joining');
+$('nCancel').onclick = () => {
+  if (curScreen !== 'online' || !waitingForMatch()) return;
+  netLeave(); onlineShow();
+};
 // waiting for a quick game, a practice game against the computer is played meanwhile (counts for nothing); when an
 // opponent is found the online game takes its place at once, and a small note at the top says the search goes on
 $('nPractice').onclick = () => {
-  if (NET.role || !['waiting', 'joining'].includes(NET.state)) return;
+  if (curScreen !== 'online' || NET.practice || NET.how !== 'quick' || !waitingForMatch()) return;
   NET.practice = true; AU.init();
   lastStart = { mode: 'ai', opts: { level: 2 } };
   newGame(lastStart.mode, false, lastStart.opts); seekShow();
 };
-$('nSeekX').onclick = () => { netLeave(); NET.practice = false; seekShow(); toast(t('n.seekOff')); };
+$('nSeekX').onclick = () => {
+  if (!NET.practice || !waitingForMatch()) return;
+  netLeave(); NET.practice = false; seekShow(); toast(t('n.seekOff'));
+};
 function seekShow() {
-  const on = !!NET.practice && (NET.state === 'waiting' || NET.state === 'joining') && !NET.role;
+  const on = !!NET.practice && waitingForMatch();
   if (!on && NET.practice && !NET.role) NET.practice = false; // the search ended (no server, cancelled): the practice goes on alone
   $('nSeek').classList.toggle('on', on); clearTimeout(seekShow.t); if (!on) return;
   const s = Math.floor((performance.now() - (NET.seekAt || performance.now())) / 1000);

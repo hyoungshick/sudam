@@ -31,7 +31,7 @@ globalThis.fetch = async () => ({ status: 503, json: async () => ({}) });
 click('m2P');
 const account = R.ACC;
 account.load = async () => { account.config = { v: 1, legal: {} }; };
-account.player = { state: 'ok', nick: 'Player' };
+account.player = { id: 1, state: 'ok', nick: 'Player' };
 account.rooms = account.games = async () => ({});
 account.ticket = async () => 'test';
 await turn();
@@ -71,6 +71,68 @@ assert.equal(sockets.length, count);
 account.ticket = async () => 'test';
 R.onBack();
 
+// The previous lobby's slow responses must not overwrite the new visit.
+{
+  let oldGames, oldRooms;
+  const games = w => ({ record: { rated: { w, l: 0, d: 0 } }, games: [] });
+  account.games = () => new Promise(resolve => { oldGames = resolve; });
+  account.rooms = () => new Promise(resolve => { oldRooms = resolve; });
+  await lobby();
+  R.onBack();
+  account.games = async () => games(12);
+  account.rooms = async () => ({ rooms: [], waiting: 12 });
+  await lobby();
+  const rec = document.getElementById('nRec'), rooms = document.getElementById('nCount');
+  const latest = [rec.textContent, rooms.textContent];
+  assert.ok(latest.every(s => s.includes('12')));
+  oldGames(games(3)); oldRooms({ rooms: [], waiting: 3 });
+  await turn();
+  assert.deepEqual([rec.textContent, rooms.textContent], latest, 'old lobby replaced live results');
+  // A sign-out and sign-in can happen without leaving the lobby.
+  account.signOut = async () => { account.player = null; };
+  account.dev = async () => {
+    account.player = { id: 2, state: 'ok', nick: 'Other' };
+    return { access: 'test' };
+  };
+  await click('nOut');
+  account.games = async () => games(7);
+  await click('nDev');
+  await turn();
+  assert.ok(rec.textContent.includes('7'), 'record belongs to the new player');
+  R.onBack();
+  account.games = account.rooms = async () => ({});
+}
+
+// Cancel while connecting, and after receiving a seat, must still work.
+for (const joined of [false, true]) {
+  await lobby();
+  await click('nQuick');
+  const link = sockets.at(-1);
+  if (joined) link.receive({ s: 'joined', seat: 'b' });
+  click('nCancel');
+  assert.equal(link.readyState, 3);
+  link.receive({ s: 'ready', role: 'host', seed: 12, kind: 'quick' });
+  assert.equal(R.NET.role, null);
+  assert.equal(screen, 'online');
+  R.onBack();
+}
+
+// Cancelling search during practice keeps the practice game running.
+{
+  await lobby();
+  const link = await wait();
+  click('nPractice');
+  const practice = R.G;
+  click('nPractice');
+  assert.equal(R.G === practice, true, 'late practice click restarted the game');
+  click('nSeekX');
+  assert.equal(link.readyState, 3);
+  link.receive({ s: 'ready', role: 'host', seed: 12, kind: 'quick' });
+  assert.equal(R.NET.role, null);
+  assert.equal(R.G === practice, true);
+  R.onBack(); click('pQuit');
+}
+
 // Pausing practice, restarting it and being matched must never resurrect the previous lesson.
 R.startScenario(2, true);
 R.onBack(); click('pQuit');
@@ -83,6 +145,12 @@ assert.ok(!R.G.scen && R.G.aiOn && R.NET.practice);
 assert.equal(R.NET.state, 'waiting');
 ws.receive({ s: 'ready', role: 'host', kind: 'quick', seed: 11 });
 const game = R.G;
+// The match can begin between pointerdown and the queued cancel click.
+for (const id of ['nSeekX', 'nCancel']) {
+  click(id);
+  assert.equal(R.NET.role, 'host', id + ' disconnected a matched player');
+  assert.equal(ws.readyState, 1);
+}
 R.onBack();
 assert.equal(screen, 'pause');
 assert.equal(document.getElementById('pRestart').style.display, 'none');
