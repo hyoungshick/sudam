@@ -4034,12 +4034,16 @@ function chargeKing(team, list) {
   G.chargeFx = { team, x: sx / n, y: sy / n, t0: performance.now() };
   return n;
 }
-function moveAt(id, x, y) {
-  if (G.holds.has(id)) moveHold(id, x, y);
+function trackPress(id, x, y) {
   const p = press.get(id); if (p) {
     p.mx = x; p.my = y;
     if (!p.moved && dist(p.x, p.y, x, y) >= 15) p.moved = true;
   }
+  return p;
+}
+function moveAt(id, x, y) {
+  if (G.holds.has(id)) moveHold(id, x, y);
+  const p = trackPress(id, x, y);
   // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
   if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
 }
@@ -4097,9 +4101,16 @@ const release = (e) => {
   if (!G) return;
   const id = e.pointerId;
   // A quick drag can end beyond the last pointermove, or have none at all.
-  if (!G.over && cmdPointer.has(id)) {
+  const h = G.holds.get(id);
+  // Complete a stroke at lift, even when the browser skipped every move.
+  // Don't start filling a new line for a short slip or flick on release.
+  const stroke = h && !h.ghost && (h.line ||
+    Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > (e.pointerType === 'touch' || h.pale ? FLICK_MAX_PX : LINE_MIN_PX));
+  const steer = cmdPointer.has(id) || stroke;
+  if (!G.over && (steer || press.has(id))) {
     const p = pickGround(e);
-    if (p) moveAt(id, p.x, p.y);
+    if (p && steer) moveAt(id, p.x, p.y);
+    else if (p) trackPress(id, p.x, p.y); // remember a denied drag or a short flick without drawing a new line
   }
   pushTrail(e);
   releaseAt(id, isFlick(e), evAt(e));

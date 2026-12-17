@@ -77,6 +77,26 @@ async function run() {
     console.log({ gestures, errors });
     assert.deepEqual(gestures, { started: true, kept: true, second: true, released: true, beforeBlur: true, remaining: 0 });
 
+    // A denied press that moves only on release must not be a first tap.
+    const deniedDrag = await page.evaluate(() => {
+      const r = window.__rts, canvas = document.querySelector('#c');
+      const k = r.G.sides[1].king, before = r.G.stats.dtap;
+      r.scenarioAPI().group(0, k.x - 100, k.y, 6, 'hold', 'denied-drag');
+      const fire = (type, id, dy) => {
+        const [clientX, clientY] = r.scr(k.x, k.y + dy);
+        canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX, clientY, bubbles: true }));
+      };
+      fire('pointerdown', 24, 0);
+      const held = r.G.holds.has(24);
+      fire('pointerup', 24, 190);
+      fire('pointerdown', 25, 0);
+      fire('pointerup', 25, 0);
+      window.dispatchEvent(new Event('blur'));
+      return { held, charges: r.G.stats.dtap - before };
+    });
+    console.log({ deniedDrag });
+    assert.deepEqual(deniedDrag, { held: false, charges: 0 }, 'a skipped drag on the rival king counted as a tap');
+
     // The release may be the first sample past the drag threshold.
     const drag = await page.evaluate(() => {
       const r = window.__rts, canvas = document.querySelector('#c');
@@ -96,6 +116,25 @@ async function run() {
     });
     console.log({ drag });
     assert.deepEqual(drag, { picked: true, orders: 1, selected: false, moved: true });
+    // A fast stroke may have no pointermove before the finger lifts.
+    const stroke = await page.evaluate(() => {
+      const r = window.__rts, canvas = document.querySelector('#c');
+      const k = r.G.sides[0].king, before = r.G.stats.line;
+      const fire = (type, dy) => {
+        const [clientX, clientY] = r.scr(k.x + 110, k.y + dy);
+        canvas.dispatchEvent(new PointerEvent(type, { pointerId: 23, pointerType: 'touch', clientX, clientY, bubbles: true }));
+        return [clientX, clientY];
+      };
+      const [x, y] = fire('pointerdown', -190);
+      const h = r.G.holds.get(23);
+      const [u, v] = fire('pointerup', 190);
+      return { started: !!h, px: Math.hypot(u - x, v - y), length: h?.len, lines: r.G.stats.line - before };
+    });
+    console.log({ stroke });
+    assert.ok(stroke.started && stroke.px > 110);
+    assert.equal(stroke.lines, 1, 'lost long stroke without a pointermove');
+    assert.ok(stroke.length > 300, 'stroke missed its release position');
+
 
     for (let i = 0; i < 2; i++) {
       await page.tap('#btnPause');
