@@ -3717,6 +3717,7 @@ $('pages').addEventListener('touchcancel', () => { swipe = null; }, { passive: t
 $('pages').addEventListener('pointerdown', (e) => { if (e.pointerType === 'mouse') swipe = { x: e.clientX, y: e.clientY }; });
 $('pages').addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') swipeEnd(e.clientX, e.clientY); });
 window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && e.repeat) return; // One press should only dismiss one screen.
   if (curScreen === 'rules') { if (e.key === 'ArrowRight') setPage(page + 1); if (e.key === 'ArrowLeft') setPage(page - 1); }
   if (e.key === 'Escape') { if (curScreen === null && G && G.sel) clearSel(); else if (curScreen === null && G && !G.over) go('pause'); else if (curScreen && curScreen !== 'title' && curScreen !== 'over') showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); }
 });

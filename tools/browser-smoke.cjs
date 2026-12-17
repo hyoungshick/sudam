@@ -20,6 +20,21 @@ async function run() {
     await page.waitForFunction(() => window.__rtsBooted && window.__rts.renderer.info.render.calls > 0);
     await page.tap('#mScen');
     await page.waitForFunction(() => window.__rts.G?.time > 0);
+    // A second down without an up is keyboard auto-repeat. Holding Escape
+    // must neither resume the game nor back out of two menus at once.
+    const holdEscape = async () => {
+      await page.keyboard.down('Escape');
+      await page.keyboard.down('Escape');
+      await page.keyboard.up('Escape');
+      return page.locator('#pause').isVisible();
+    };
+    assert.equal(await holdEscape(), true, 'holding Escape resumed the match');
+    await page.tap('#pOpt');
+    await page.locator('#opts').waitFor();
+    assert.equal(await holdEscape(), true, 'holding Escape skipped the pause menu');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#pause').isVisible(), false);
+
     await page.tap('#btnPause');
     await page.locator('#pResume').waitFor();
     for (const [width, height] of [[844, 390], [568, 320], [640, 280]]) {
