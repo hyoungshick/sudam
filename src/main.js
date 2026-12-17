@@ -4135,6 +4135,11 @@ function trackPress(id, x, y) {
   }
   return p;
 }
+// Pointer capture keeps sending events after the hand has left the terrain.
+// A missing ray hit is not evidence that the hand stayed at its last point.
+function trackOffBoard(id) {
+  const p = press.get(id); if (p) p.moved = true;
+}
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
   const p = trackPress(id, x, y);
@@ -4190,8 +4195,8 @@ canvas.addEventListener('pointermove', (e) => {
   // A coalesced move may return to its start. Track its intermediate samples
   // for denied presses and band drags too, not just seals, so a swipe is
   // never mistaken for the first tap of a double tap.
-  if (e.getCoalescedEvents) { const ce = e.getCoalescedEvents(); for (let i = 0; i < ce.length - 1; i++) { const q = pickFast(ce[i]); if (q) moveAt(e.pointerId, q.x, q.y); } }
-  const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y);
+  if (e.getCoalescedEvents) { const ce = e.getCoalescedEvents(); for (let i = 0; i < ce.length - 1; i++) { const q = pickFast(ce[i]); if (q) moveAt(e.pointerId, q.x, q.y); else trackOffBoard(e.pointerId); } }
+  const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y); else trackOffBoard(e.pointerId);
 });
 const release = (e) => {
   if (!G) return;
@@ -4207,6 +4212,7 @@ const release = (e) => {
     const p = pickGround(e);
     if (p && steer) moveAt(id, p.x, p.y);
     else if (p) trackPress(id, p.x, p.y); // remember a denied drag or a short flick without drawing a new line
+    else trackOffBoard(id);
   }
   pushTrail(e);
   releaseAt(id, isFlick(e), evAt(e));
