@@ -17,6 +17,13 @@ document.getElementById = (id) => {
   return buttons.get(id);
 };
 const click = (id) => document.getElementById(id).onclick();
+async function waitForResult() {
+  const start = performance.now();
+  while (screen !== 'over') {
+    assert.ok(performance.now() - start < 10000, 'result screen did not open');
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
 window.addEventListener = (k, f) => { if (k === 'keydown') escape = () => f({ key: 'Escape' }); };
 const sockets = [];
 globalThis.WebSocket = class {
@@ -166,6 +173,7 @@ R.endGame(-1, 'score');
 R.endGame(1, 'resign'); // an obsolete action cannot change the settled result
 assert.deepEqual(R.G.over, { winner: -1, how: 'score' });
 assert.deepEqual(sounds, [], 'no defeat on a draw');
+await waitForResult();
 click('rQuit'); await turn();
 assert.equal(screen, 'online');
 R.onBack();
@@ -174,8 +182,14 @@ assert.equal(screen, 'title', 'the finished board is gone');
 await lobby();
 const second = await wait();
 second.receive({ s: 'ready', role: 'guest', kind: 'quick', seed: 77 });
+// A previous result must not close this new quick match or start another queue.
+const guest = R.G;
+click('rAgain'); click('rQuit');
+assert.equal(R.G === guest && !guest.over, true);
+assert.equal(second.readyState, 1);
 R.endGame(1, 'score');
 assert.deepEqual(sounds, [true]);
+await waitForResult();
 account.load = () => new Promise(resolve => { finish = () => { account.config = { v: 1 }; resolve(); }; });
 const before = sockets.length;
 click('rAgain'); R.onBack(); finish(); await turn();

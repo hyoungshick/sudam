@@ -3819,7 +3819,12 @@ function resultOnline() {
   if (tableClosed()) { b.textContent = t('res.peerGone'); b.disabled = true; b.className = 'btn ghost'; return; }
   b.textContent = NET.again === 'me' ? t('res.waitAgain') : NET.again === 'peer' ? t('res.acceptAgain') : t('res.oneMore'); b.disabled = NET.again === 'me';
 }
-$('rAgain').onclick = () => {
+// A relay ready message or another result button can dismiss this panel
+// before a queued click arrives. Never apply that click to the next game.
+function resultAction(action) {
+  return () => { if (curScreen === 'over' && G?.over) action(); };
+}
+$('rAgain').onclick = resultAction(() => {
   if (NET.role && NET.kind === 'quick') { AU.hush(); clearGame(); netLeave(); openOnline(true); return; }
   if (NET.role) {
     if (tableClosed() || NET.again === 'me') { resultOnline(); return; }
@@ -3830,11 +3835,11 @@ $('rAgain').onclick = () => {
     return;
   }
   restart(lastStart && !lastStart.opts.scenario ? 'same' : undefined);
-};
-$('rNew').onclick = () => restart();
-$('rReplay').onclick = () => { if (TURN) playTurn(TURN); };
-$('rNext').onclick = () => { if (nextScen) nextScen.go(); };
-$('rQuit').onclick = quitResult;
+});
+$('rNew').onclick = resultAction(() => restart());
+$('rReplay').onclick = resultAction(() => { if (TURN) playTurn(TURN); });
+$('rNext').onclick = resultAction(() => { if (nextScen) nextScen.go(); });
+$('rQuit').onclick = resultAction(quitResult);
 function quitResult() { AU.hush(); clearGame(); if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; } if (NET.role) { netLeave(); openOnline(); return; } showScreen('title'); }
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(e) {
