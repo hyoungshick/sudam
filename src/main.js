@@ -595,7 +595,12 @@ function newGame(mode, keepMap, opts) {
   if (!opts.net && NET.role) netLeave(); // any other game ends a net game
   if (sc && sc.map && MAPSPEC[sc.map]) { const key = 'scenmap:' + sc.map; if (!MAP || MAP.key !== key) { MAP = buildMap(Object.assign({ id: sc.map }, MAPSPEC[sc.map])); MAP.key = key; buildWorld(); } }
   else if (sc) { if (!MAP || MAP.key !== 'scen:' + sc.seed) { MAP = genMap(sc.seed); MAP.key = 'scen:' + sc.seed; buildWorld(); } }
-  else if (!keepMap || !MAP || MAP.key !== mapKey()) { MAP = makeMap(); buildWorld(); }
+  // The relay's board belongs to this match only. Keep the local map
+  // selection intact for the next offline game, including across rematches.
+  else if (opts.net) { MAP = genMap(opts.seed); MAP.key = 'seed:' + opts.seed; buildWorld(); }
+  // 'Same terrain' and turning-point replays belong to the finished board,
+  // even when a different map was selected in the next rival's setup.
+  else if (!keepMap || !MAP || (!opts.sameTerrain && !opts.replay && MAP.key !== mapKey())) { MAP = makeMap(); buildWorld(); }
   clearGame();
   setTeams(); buildTeamTextures();
   const sides = [0, 1].map((tm) => {
@@ -649,9 +654,11 @@ function newGame(mode, keepMap, opts) {
     if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
     $('studyNote').textContent = t(sc.puzzle || sc.mission ? 'study.pz' : 'study.ls'); }
   mindStart();
-  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc && !opts.replay) setTimeout(() => oppSays('hello'), 900); }
-  if (!sc) setTimeout(() => AU.say('battle-start'), 300); // a lesson opens with 박 훈장's own words instead
-  if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') setTimeout(() => { if (G && !G.over) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
+  const started = G;
+  const stillPlaying = () => G === started && !started.over && !uiOpen();
+  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc && !opts.replay) setTimeout(() => { if (stillPlaying()) oppSays('hello'); }, 900); }
+  if (!sc) setTimeout(() => { if (stillPlaying()) AU.say('battle-start'); }, 300); // a lesson opens with 박 훈장's own words instead
+  if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') setTimeout(() => { if (stillPlaying()) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
   showScreen(null);
@@ -1632,11 +1639,12 @@ function checkGroups() {
 const OPPV = {}; let voiceIndex = null;
 fetch('./assets/voice/opp/index.json').then((r) => r.ok ? r.json() : []).then((a) => { voiceIndex = new Set(a); }).catch(() => { voiceIndex = new Set(); });
 function loadOppVoice(opp) {
+  const owner = G;
   for (const k in OPPV) delete OPPV[k];
   if (!opp || !AU.ctx || !voiceIndex) return;
   for (const line of ['hello', 'win', 'lose', 'capture', 'kinghit', 'danger', 'plan', 'read', 'pincer', 'last', 'remember']) {
     const f = `${opp.id}-${line}-${getLang()}.mp3`; if (!voiceIndex.has(f)) continue;
-    fetch('./assets/voice/opp/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { OPPV[line] = buf; }).catch(() => {});
+    fetch('./assets/voice/opp/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { if (G === owner) OPPV[line] = buf; }).catch(() => {});
   }
 }
 function playOppVoice(line) {
@@ -2018,6 +2026,13 @@ function netJoin(code, seat, ticket, how) {
   const link = openLink(url, {
     text: (m) => {
       if (NET.link !== link) return;
+      // A terminal reply may race the final board. Keep the recorded
+      // outcome, but don't offer a rematch at a table that no longer exists.
+      if (NET.role && G?.over && ['left', 'lost', 'over', 'error'].includes(m.s)) {
+        NET.state = m.s === 'error' ? 'error' : 'left';
+        resultOnline();
+        return;
+      }
       if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; if (m.code) NET.code = m.code; toast(t('net.wait')); onlineShow(); }
       else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')), 1600); }
       else if (m.s === 'moved') NET.code = m.code;
@@ -2025,8 +2040,8 @@ function netJoin(code, seat, ticket, how) {
       else if (m.s === 'rejoined' || m.s === 'away' || m.s === 'back') netPeer(m);
       else if (m.s === 'left' || m.s === 'lost') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(m.s === 'left' ? ME : 1 - ME, m.s === 'left' ? 'left' : 'lost'); } }
       else if (m.s === 'old') toast(t('n.err.version'));
-      else if (m.s === 'again') { if (NET.again !== 'me') { NET.again = 'peer'; toast(t('res.peerAgain')); } if (G && G.over && curScreen === 'over') resultOnline(); }
-      else if (m.s === 'gone') { NET.peerGone = true; if (G && G.over && curScreen === 'over') resultOnline(); }
+      else if (m.s === 'again') { if (NET.again !== 'me') { NET.again = 'peer'; toast(t('res.peerAgain')); } if (G && G.over) resultOnline(); }
+      else if (m.s === 'gone') { NET.peerGone = true; if (G && G.over) resultOnline(); }
       else if (m.s === 'over') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(-1, 'cut'); } } // came back after the game had ended without this device
       else if (m.s === 'error') {
         NET.state = 'error';
@@ -2042,7 +2057,10 @@ function netJoin(code, seat, ticket, how) {
     close: () => {
       if (NET.link !== link || !NET.state || NET.state === 'left' || NET.state === 'error') return;
       if (NET.state === 'waiting' || NET.state === 'joining') { const k = navigator.onLine === false ? 'n.offline' : NET.state === 'joining' ? 'n.err.connect' : 'net.fail'; NET.state = 'closed'; toast(t(k)); onlineShow(t(k)); return; }
-      if (!G || G.over || !NET.seat) return;
+      // The result is prepared before its animation finishes. A lost link
+      // must also release a player waiting for a rematch during that interval.
+      if (G && G.over && NET.role) { NET.peerGone = true; resultOnline(); return; }
+      if (!G || !NET.seat) return;
       // try to come back for as long as the server keeps the seat (30 s) and a little more; after that the game cannot be
       // finished from here. Whether it counts as lost is the server's to say (it does, if the server was up all along)
       const now = performance.now(); if (NET.state !== 're') { NET.reAt = now; toast(t('net.retry')); if (NET.role === 'guest' && G && !G.over) netDropHolds(ME); } NET.state = 're';
@@ -2066,8 +2084,7 @@ function netClear() {
 function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
   netClear(); NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
-  mapChoice = null; mapForce = null; mapSeed = seed; // the same random board on both devices
-  AU.init(); netSounds(); newGame('ai', false, { net: role }); AU.playerTeam = ME;
+  AU.init(); netSounds(); newGame('ai', false, { net: role, seed }); AU.playerTeam = ME;
   toast(t(role === 'host' ? 'net.sideL' : 'net.sideR'));
 }
 // ---- the 판주
@@ -3123,6 +3140,7 @@ let revealTimer;
 let curScreen = null, lastStart = null, nextScen = null, backAt = null;
 function showScreen(id) {
   if (id !== curScreen) backAt = null;
+  if (curScreen === 'setup' && id === 'over' && G?.over) mapForce = MAPSPEC[G.opp?.map] || null;
   if (curScreen === 'roster' && id !== 'roster') clearTimeout(revealTimer);
   // Screen button, Android Back and Escape must all cancel a pending match.
   // Practice deliberately leaves the lobby without leaving the queue.
@@ -3385,7 +3403,7 @@ function openSetup(mode, opp) {
   $('rowOpp').style.display = mode === 'ai' ? '' : 'none';
   if (setupOpp) { $('oppMini').innerHTML = portrait(setupOpp.id); $('oppName').textContent = on(setupOpp, 'name'); $('oppRole').textContent = `${on(setupOpp, 'role')} · ${t('lv' + (setupOpp.label || setupOpp.level))}`; $('oppHello').textContent = on(setupOpp, 'hello'); $('setupTitle').textContent = t('set.vs', { name: on(setupOpp, 'name') }); }
   mapForce = mode === 'ai' && opp && opp.map && MAPSPEC[opp.map] ? MAPSPEC[opp.map] : null; $('btnNewMap').style.display = mapForce ? 'none' : '';
-  rerollMap(); if (!MAP || MAP.key !== mapKey()) { clearGame(); MAP = makeMap(); buildWorld(); }
+  previewSetupMap();
   $('btnNewMap').style.display = mapForce || !MAPS.length ? 'none' : ''; // without the map list there is nothing to choose
   buildPicker(); showMapLine();
   go('setup');
@@ -3425,10 +3443,16 @@ function drawMini(cv, spec) {
   cv.width = GW; cv.height = GH; x.putImageData(img, 0, 0);
   spec.home.forEach((k, tm) => { x.fillStyle = TEAMS[tm].css; x.beginPath(); x.arc(k.x / CELL, k.y / CELL, 4, 0, 7); x.fill(); x.strokeStyle = '#201f23'; x.lineWidth = 1; x.stroke(); });
 }
+function previewSetupMap() {
+  rerollMap();
+  // The result screen still needs its game and terrain if setup is cancelled.
+  // Preview the next terrain on the minimap until Start commits the change.
+  if (!G?.over && (!MAP || MAP.key !== mapKey())) { clearGame(); MAP = makeMap(); buildWorld(); }
+}
 function showMapLine() {
   const c = mapForce || mapChoice, e = c && MAPS.find((x) => x.id === c.id);
   $('mapName').textContent = e ? mapName(e) : mapForce ? t('map.' + mapForce.id) : mapChoice ? mapChoice.name || '' : t('mapn.' + (mapSeed % 8));
-  if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (mapForce || mapChoice) drawMini($('mapMini'), mapForce || mapChoice); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
+  if (MAP && MAP.spec && MAP.key === mapKey()) drawMini($('mapMini'), MAP.spec); else if (c) drawMini($('mapMini'), c.id ? varySpec(c, mapVar) : c); else { const m = genMap(mapSeed); drawMini($('mapMini'), m.spec); }
 }
 // picking a map: a tap selects a card and shows what the map is like; the choice is made with the button
 function openMaps() {
@@ -3445,7 +3469,7 @@ function openMaps() {
   }
   $('mapUse').onclick = () => {
     if (!sel) return;
-    if (!(mapChoice && mapChoice.id === sel.id)) { mapChoice = MAPSPEC[sel.id]; mapChoice.id = sel.id; try { localStorage.setItem('sudam.map', sel.id); } catch (_) { /* ignore */ } rerollMap(); clearGame(); MAP = makeMap(); buildWorld(); }
+    if (!(mapChoice && mapChoice.id === sel.id)) { mapChoice = MAPSPEC[sel.id]; mapChoice.id = sel.id; try { localStorage.setItem('sudam.map', sel.id); } catch (_) { /* ignore */ } previewSetupMap(); }
     showMapLine(); showScreen('setup');
   };
   if (sel) pick(sel);
@@ -3663,7 +3687,7 @@ $('pOpt').onclick = () => openOpts();
 $('pRules').onclick = () => openRules(0);
 $('pRestart').onclick = () => restart();
 $('pQuit').onclick = () => { if (NET.role && G && !G.over) { netResign(); return; } if (NET.practice) { AU.hush(); clearGame(); NET.practice = false; seekShow(); openOnline(); return; } AU.hush(); clearGame(); showScreen('title'); };
-function restart(same) { if (NET.role || !lastStart) return; if (!lastStart.opts.scenario && same !== 'same') rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario), true); else { AU.init(); newGame(lastStart.mode, true, lastStart.opts); } }
+function restart(same) { if (NET.role || !lastStart) return; if (!lastStart.opts.scenario && same !== 'same') rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario), true); else { AU.init(); newGame(lastStart.mode, true, { ...lastStart.opts, sameTerrain: same === 'same' }); } }
 
 // result
 function fillResult(o) {
@@ -3694,16 +3718,26 @@ function fillResult(o) {
 }
 // after an online game the next one is one press away: a rated game looks for the next opponent at once; at a friend's or an
 // open table both can ask for one more, and when both have, the table starts again (the relay's 'again')
+function tableClosed() {
+  return NET.peerGone || !NET.link?.open || NET.state === 'left' || NET.state === 'error';
+}
 function resultOnline() {
   $('rNew').style.display = 'none'; $('rReplay').style.display = 'none'; $('rNext').style.display = 'none';
   $('rQuit').textContent = t('res.lobby'); const b = $('rAgain'); b.style.display = ''; b.className = 'btn'; b.disabled = false;
   if (NET.kind === 'quick') { b.textContent = t('res.nextOpp'); return; }
-  if (NET.peerGone) { b.textContent = t('res.peerGone'); b.disabled = true; b.className = 'btn ghost'; return; }
+  if (tableClosed()) { b.textContent = t('res.peerGone'); b.disabled = true; b.className = 'btn ghost'; return; }
   b.textContent = NET.again === 'me' ? t('res.waitAgain') : NET.again === 'peer' ? t('res.acceptAgain') : t('res.oneMore'); b.disabled = NET.again === 'me';
 }
 $('rAgain').onclick = () => {
   if (NET.role && NET.kind === 'quick') { AU.hush(); clearGame(); netLeave(); openOnline(true); return; }
-  if (NET.role) { if (NET.peerGone || NET.again === 'me') return; netSend({ s: 'again' }); NET.again = NET.again === 'peer' ? 'both' : 'me'; resultOnline(); return; }
+  if (NET.role) {
+    if (tableClosed() || NET.again === 'me') { resultOnline(); return; }
+    // A request and an acceptance both wait for the relay's next ready.
+    NET.again = 'me';
+    resultOnline();
+    netSend({ s: 'again' });
+    return;
+  }
   restart(lastStart && !lastStart.opts.scenario ? 'same' : undefined);
 };
 $('rNew').onclick = () => restart();
