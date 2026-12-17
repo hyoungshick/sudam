@@ -322,6 +322,8 @@ export default {
     "net.fail": "The connection was lost",
     "net.sideL": "You play the left side",
     "net.sideR": "You play the right side",
+    "net.youAre": "You are {team}",
+    "hud.me": "You",
     "live.k156": "Online game",
     "live.k157": "Play continues",
     "live.k161": "Resign",
