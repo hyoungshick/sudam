@@ -12,11 +12,18 @@ export function makeAccount(api) {
   const current = (g) => { if (g !== generation) throw new Error('session changed'); };
   const clear = () => { generation++; A.access = null; A.refresh = null; A.player = null; keep(); };
   const raw = async (method, path, body) => {
-    // ten seconds, then the call is given up: a server that takes the connection and never answers must not hang the screen
+    // The deadline covers headers AND the body: either can stall and hang the screen.
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 10000);
-    let r; try { r = await fetch(api + path, { signal: stop.signal, method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(A.access && !OPEN.test(path) ? { authorization: 'Bearer ' + A.access } : {}) }, body: body ? JSON.stringify(body) : undefined }); } finally { clearTimeout(timer); }
-    let j = {}; try { j = await r.json(); } catch (_) { /* not JSON: a gateway's error page, or a Wi-Fi sign-in page answering in our place */ }
-    return { ...(j && typeof j === 'object' && !Array.isArray(j) ? j : {}), status: r.status };
+    try {
+      const r = await fetch(api + path, { signal: stop.signal, method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(A.access && !OPEN.test(path) ? { authorization: 'Bearer ' + A.access } : {}) }, body: body ? JSON.stringify(body) : undefined });
+      let j = {};
+      try { j = await r.json(); }
+      catch (e) {
+        if (stop.signal.aborted) throw e;
+        // not JSON: a gateway's error page, or a Wi-Fi sign-in page answering in our place
+      }
+      return { ...(j && typeof j === 'object' && !Array.isArray(j) ? j : {}), status: r.status };
+    } finally { clearTimeout(timer); }
   };
   const took = (r) => { if (r.access) { A.access = r.access; A.refresh = r.refresh; A.player = r.player; keep(); } return r; };
   // Share a renewal only within the same login. An old renewal must not

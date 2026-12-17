@@ -75,6 +75,35 @@ try {
   assert.equal((await account.me()).status, 401);
   assert.equal(account.player, null);
   assert.equal(stored(), undefined);
+
+  // Headers can arrive while the response body is still stalled. The
+  // request deadline must cover decoding the body, not just fetch().
+  globalThis.fetch = async () => reply(login('body-timeout'));
+  await account.dev('body-timeout');
+  const realTimeout = globalThis.setTimeout;
+  let finishBody, observedSignal;
+  globalThis.fetch = async (_url, { signal }) => {
+    observedSignal = signal;
+    return { status: 200, json: () => new Promise((resolve, reject) => {
+      finishBody = resolve;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }) };
+  };
+  // Shorten only the account's 10-second deadline; keep an independent
+  // watchdog so the regression fails promptly even if it never settles.
+  globalThis.setTimeout = (fn, ms, ...args) => realTimeout(fn, ms === 10000 ? 25 : ms, ...args);
+  let watchdog;
+  try {
+    const request = account.me().then(() => 'resolved', e => e.name);
+    const result = await Promise.race([request, new Promise(resolve => { watchdog = realTimeout(() => resolve('hung'), 250); })]);
+    assert.equal(result, 'AbortError', 'headers-only response left the online request hanging');
+    assert.ok(observedSignal.aborted, 'the deadline must abort the body read');
+    assert.deepEqual([account.player.id, account.access, stored()], ['body-timeout', 'access-body-timeout', 'refresh-body-timeout'], 'a network timeout must preserve the login');
+  } finally {
+    clearTimeout(watchdog);
+    globalThis.setTimeout = realTimeout;
+    finishBody?.({});
+  }
 } finally {
   if (previousSession === null) localStorage.removeItem('sudam.session');
   else localStorage.setItem('sudam.session', previousSession);
