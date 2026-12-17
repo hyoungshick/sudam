@@ -2091,7 +2091,12 @@ function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
   netClear(); NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
   AU.init(); netSounds(); newGame('ai', false, { net: role, seed }); AU.playerTeam = ME;
-  toast(t(role === 'host' ? 'net.sideL' : 'net.sideR'));
+  // which army is mine: a short toast was easy to miss, so the board opens with my army's name in its own colour
+  if (!HEADLESS) {
+    const el = $('learnIntro'); $('liNo').textContent = t('n.title'); $('liTitle').textContent = t('net.youAre', { team: TEAMS[ME].name }); $('liTitle').style.color = TEAMS[ME].css;
+    $('liGoal').textContent = t(ME === 0 ? 'net.sideL' : 'net.sideR'); $('liGoal').style.display = ''; $('liGoal').style.color = 'var(--ink)';
+    el.classList.remove('go'); void el.offsetWidth; el.classList.add('go', 'long');
+  }
 }
 // ---- the 판주
 function netHostTick(dt) {
@@ -3031,7 +3036,11 @@ function updateHud() {
   updatePcKeys();
   for (const tm of [0, 1]) {
     const sx = tm ? 'R' : 'L', sd = G.sides[tm];
-    $('name' + sx).textContent = TEAMS[tm].name; // who moves first is not shown: measured, it gives no edge worth a word $('name' + sx).style.color = TEAMS[tm].css;
+    // 둘이서: my own army is marked, so each player knows which side is theirs
+    const mine = !!NET.role && tm === ME, nm = $('name' + sx), side = $('side' + sx), key = TEAMS[tm].name + (mine ? '|' + t('hud.me') : '');
+    if (nm.dataset.k !== key) { nm.dataset.k = key; nm.textContent = TEAMS[tm].name; if (mine) { const b = document.createElement('small'); b.className = 'me'; b.textContent = t('hud.me'); nm.appendChild(b); } }
+    if (side.classList.contains('mine') !== mine) side.classList.toggle('mine', mine);
+    if (mine) side.style.setProperty('--mc', TEAMS[tm].css); // who moves first is not shown: measured, it gives no edge worth a word $('name' + sx).style.color = TEAMS[tm].css;
     $('score' + sx).innerHTML = `${G.terr[tm]}<small>${t('hud.terr')}</small>`; // the land itself; prisoners are counted on the line below and both are added up at the end
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
@@ -3636,8 +3645,8 @@ function startScenario(i, again) {
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
   const sc = SCENARIOS[i], el = $('learnIntro');
-  $('liNo').textContent = sn(sc, 'day') + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liGoal').textContent = ''; $('liGoal').style.display = 'none';
-  el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
+  $('liNo').textContent = sn(sc, 'day') + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liTitle').style.color = ''; $('liGoal').textContent = ''; $('liGoal').style.display = 'none'; $('liGoal').style.color = '';
+  el.classList.remove('go', 'long'); void el.offsetWidth; el.classList.add('go');
 }
 // 박 훈장, the teacher of the first game: his lines (assets/voice/tutor/lines.json, four languages) shown in a bubble
 // with his portrait, and spoken when the recording exists (index.json lists the files Gemini has delivered)

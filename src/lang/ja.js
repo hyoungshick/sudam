@@ -321,6 +321,8 @@ export default {
     "net.fail": "接続が切れました",
     "net.sideL": "左の陣で打ちます",
     "net.sideR": "右の陣で打ちます",
+    "net.youAre": "あなたは{team}",
+    "hud.me": "自分",
     "live.k156": "オンライン対局",
     "live.k157": "対局は進行中です",
     "live.k161": "投了する",
