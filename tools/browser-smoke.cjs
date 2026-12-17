@@ -467,6 +467,8 @@ async function run() {
     console.log({ marks });
     assert.deepEqual(marks, ['', '', 'nameL,scoreL', 'kiL', 'metaL', 'hpL', 'metaL', 'timer', 'sideR']);
     assert.deepEqual(errors, []);
+    // Release the first WebGL renderer before starting the independent fixtures.
+    await page.close();
     await require('./destructive-confirm-smoke.cjs')(browser);
     // A short deterministic gate fits the existing CI time budget; ASTRA
     // also runs the full 20-seed suite standalone on each bug hunt.
