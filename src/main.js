@@ -4150,8 +4150,10 @@ canvas.addEventListener('pointermove', (e) => {
   if (!G || G.over) return;
   if (!G.holds.has(e.pointerId) && !cmdPointer.has(e.pointerId) && !press.has(e.pointerId)) return; // (a press on ground with no seal is followed too, to tell a tap)
   pushTrail(e);
-  // a quick hand moves further between frames than one event shows: the browser keeps the samples in between
-  if (G.holds.has(e.pointerId) && e.getCoalescedEvents) { const ce = e.getCoalescedEvents(); for (let i = 0; i < ce.length - 1; i++) { const q = pickFast(ce[i]); if (q) moveAt(e.pointerId, q.x, q.y); } }
+  // A coalesced move may return to its start. Track its intermediate samples
+  // for denied presses and band drags too, not just seals, so a swipe is
+  // never mistaken for the first tap of a double tap.
+  if (e.getCoalescedEvents) { const ce = e.getCoalescedEvents(); for (let i = 0; i < ce.length - 1; i++) { const q = pickFast(ce[i]); if (q) moveAt(e.pointerId, q.x, q.y); } }
   const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y);
 });
 const release = (e) => {
