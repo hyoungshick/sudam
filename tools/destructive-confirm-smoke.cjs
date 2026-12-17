@@ -16,6 +16,7 @@ async function destructiveConfirm(browser) {
       else if (path === '/me/games') json = { record: { rated: null }, games: [] };
       else if (path === '/rooms') json = { rooms: [] };
       else if (path === '/me' && route.request().method() === 'DELETE') { deletes++; json = { player }; }
+      else if (path === '/me') json = { player };
       await route.fulfill({ json });
     });
     const url = 'http://127.0.0.1:8231/?notitle&nosw&noscene&seed=11&api=http://127.0.0.1:8231/mock-api';
@@ -72,6 +73,36 @@ async function destructiveConfirm(browser) {
       await page.keyboard.press('Enter'); // released and pressed again
       await response;
       assert.equal(deletes, 1, 'two separate Enter presses must send exactly one deletion request');
+    }
+    // Both onboarding cancellation buttons use the same destructive API.
+    // A click queued just before the screen changed must not delete an
+    // already-approved account or delete an account from outside the lobby.
+    for (const id of ['nConNo', 'nGCancel']) {
+      assert.equal(await page.locator('#' + id).isVisible(), false);
+      const before = deletes;
+      await page.locator('#' + id).dispatchEvent('click');
+      await page.waitForTimeout(300);
+      if (deletes !== before) failures.push('hidden ' + id + ' requested account deletion');
+    }
+    // Keep intentional cancellation available for each of its own states.
+    for (const [state, id] of [['consent', 'nConNo'], ['guardian', 'nGCancel']]) {
+      player.state = state;
+      await page.keyboard.press('Escape');
+      await page.click('#m2P');
+      await page.locator('#' + id).waitFor();
+      const before = deletes;
+      const response = page.waitForResponse(r => r.url().endsWith('/mock-api/me') && r.request().method() === 'DELETE');
+      await page.locator('#' + id).click();
+      await response;
+      assert.equal(deletes, before + 1, 'valid ' + state + ' decline must reach server');
+      await page.waitForTimeout(150);
+      await page.keyboard.press('Escape');
+      const after = deletes;
+      await page.locator('#' + id).dispatchEvent('click');
+      await page.waitForTimeout(300);
+      if (deletes !== after) failures.push('dismissed ' + state + ' cancellation requested account deletion');
+      await page.click('#m2P');
+      await page.locator('#' + id).waitFor();
     }
     assert.deepEqual(errors, []);
     assert.deepEqual(failures, [], 'destructive confirmation must require distinct, visible actions');

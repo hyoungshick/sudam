@@ -2485,7 +2485,14 @@ $('nConOk').onclick = nDo(async () => {
   if (!nBad(r)) { $('nTerms').checked = $('nPriv').checked = $('nAgeO').checked = $('nAgeU').checked = false; $('nGMail').value = ''; }
   onlineShow(nBad(r) ? nErr(r) : r.mail === false ? t('n.mailFail') : undefined);
 });
-$('nConNo').onclick = $('nGCancel').onclick = nDo(async () => { const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
+// Onboarding cancellation also deletes the account. A queued click must
+// not delete a now-approved account, or survive leaving the onboarding box.
+const declineAccount = (state, box) => nDo(async () => {
+  if (curScreen !== 'online' || ACC?.player?.state !== state || !$(box).classList.contains('on')) return;
+  const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
+});
+$('nConNo').onclick = declineAccount('consent', 'nConsent');
+$('nGCancel').onclick = declineAccount('guardian', 'nGuard');
 $('nGCheck').onclick = nDo(async () => { const r = await ACC.me(); if (nBad(r) && ACC.player) { onlineShow(nErr(r)); return; } onlineShow(ACC.player && ACC.player.state === 'guardian' ? t('n.gWait') : undefined); });
 $('nGAgain').onclick = nDo(async () => { const r = await ACC.resend(); onlineShow(nBad(r) ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent')); });
 $('nRestore').onclick = nDo(async () => { const r = await ACC.restore(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });

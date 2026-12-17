@@ -468,6 +468,9 @@ async function run() {
     assert.deepEqual(marks, ['', '', 'nameL,scoreL', 'kiL', 'metaL', 'hpL', 'metaL', 'timer', 'sideR']);
     assert.deepEqual(errors, []);
     await require('./destructive-confirm-smoke.cjs')(browser);
+    // A short deterministic gate fits the existing CI time budget; ASTRA
+    // also runs the full 20-seed suite standalone on each bug hunt.
+    await require('./lifecycle-stress.cjs')(browser, 4);
   } finally { await browser.close(); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });
