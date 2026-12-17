@@ -156,7 +156,7 @@ async function run() {
     await page.evaluate(() => localStorage.setItem('sudam.map', 'deep-mountains'));
     await page.goto('http://127.0.0.1:8231/?notitle&nosw&noscene');
     await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
-    const rematch = await page.evaluate(() => {
+    const rematch = await page.evaluate(async () => {
       const r = window.__rts, original = window.WebSocket, sent = [];
       let socket;
       window.WebSocket = class {
@@ -189,13 +189,27 @@ async function run() {
       const initial = again.textContent;
       receive('again');
       const invited = again.textContent !== initial;
+      const waitForResult = async () => {
+        const start = performance.now();
+        while (hidden('over')) {
+          if (performance.now() - start > 10000) throw Error('result never shown');
+          await new Promise(resolve => requestAnimationFrame(resolve));
+        }
+      };
+      await waitForResult();
       again.click();
       const waiting = again.disabled;
       again.click();
       const requests = sent.filter(m => m.s === 'again').length;
       ready(78);
+      const match = r.G;
       click('pQuit');
-      const fresh = !r.G.over;
+      // A queued result click can arrive after the relay starts the rematch.
+      again.click();
+      if (sent.filter(m => m.s === 'again').length !== requests) throw Error('stale result requested a further rematch');
+      click('rQuit');
+      const fresh = r.G === match && !r.G.over && r.NET.state === 'playing' && socket.readyState === 1;
+      if (!fresh) throw Error('stale result quit the new online match');
       click('btnPause'); click('pOpt');
       if (hidden('opts')) throw Error('expected settings over the online game');
       r.endGame(1, 'score');
@@ -209,6 +223,7 @@ async function run() {
       let exits = 0;
       window.Capacitor = { Plugins: { App: { exitApp() { exits++; } } } };
       try { r.onBack(); r.onBack(); } finally { window.Capacitor = capacitor; }
+      await waitForResult();
       again.click();
       socket.close();
       const disconnected = again.disabled && again.textContent === goneLabel && gone;
@@ -245,11 +260,16 @@ async function run() {
       const r = window.__rts, click = s => document.querySelector(s).click();
       const result = r.G;
       click('#rNext');
+      click('#rAgain');
+      if (r.G !== result || document.querySelector('#setup').classList.contains('hidden')) throw Error('stale retry dismissed setup');
       click('#btnNewMap'); click('#mapCards [data-id="river-bend"]'); click('#mapUse');
       r.onBack();
       const preserved = !!r.G && r.G === result && !document.querySelector('#over').classList.contains('hidden');
       click('#rAgain');
-      const same = r.MAP.key === key && r.G.opp.id === 'dongi';
+      const restarted = r.G;
+      click('#rAgain'); click('#rNew'); click('#rNext'); click('#rQuit');
+      const same = r.G === restarted && r.MAP.key === key && r.G.opp.id === 'dongi' &&
+        document.querySelector('#setup').classList.contains('hidden');
       r.endGame(0, 'score');
       return { preserved, same };
     }, terrain);
