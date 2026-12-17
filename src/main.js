@@ -650,7 +650,13 @@ function newGame(mode, keepMap, opts) {
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory();
     // a day that opens in the middle of a game shows its land and count from the start (the clock waits for the first touch)
-    G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow(); if (sc.puzzle || sc.mission) setTimeout(() => { if (G && G.scen === sc) tutorSay('pz.' + sc.pz + '.intro', { sticky: true }); }, 900);
+    G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow();
+    if (sc.puzzle || sc.mission) {
+      const lesson = G;
+      setTimeout(() => {
+        if (G === lesson && !G.over) tutorSay('pz.' + sc.pz + '.intro', { sticky: true, intro: true });
+      }, 900);
+    }
     if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
     $('studyNote').textContent = t(sc.puzzle || sc.mission ? 'study.pz' : 'study.ls'); }
   mindStart();
@@ -3178,10 +3184,11 @@ const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 // ===================================================================== screens
 const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
 const back = {};
-let revealTimer;
+let revealTimer, cancelScene;
 let curScreen = null, lastStart = null, nextScen = null, backAt = null;
 function showScreen(id) {
   if (id !== curScreen) backAt = null;
+  if (curScreen === 'prologue' && id !== 'prologue') cancelScene?.();
   if (curScreen === 'setup' && id === 'over' && G?.over) mapForce = MAPSPEC[G.opp?.map] || null;
   if (curScreen === 'roster' && id !== 'roster') clearTimeout(revealTimer);
   // Screen button, Android Back and Escape must all cancel a pending match.
@@ -3566,6 +3573,10 @@ function sceneVoice(v, alive) {
   const k = dir + '/' + file; (SCENEV[k] ? Promise.resolve(SCENEV[k]) : fetch(`./assets/voice/${k}`).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => (SCENEV[k] = buf))).then((buf) => { if (alive()) AU.speak(buf, 0.95, 0.06); }).catch(() => {});
 }
 function showScene(sc, then) {
+  cancelScene?.();
+  // Results may have already cleared their game. Only the lesson list
+  // can be revisited directly when the player dismisses a story.
+  back.prologue = curScreen === 'scen' ? 'scen' : 'title';
   const el = $('prologue'), cast = sc.cast.map((id) => OPPONENTS.find((o) => o.id === id));
   $('prDay').textContent = sc.day || ''; $('prA').innerHTML = cast[0] ? portrait(cast[0].id) + `<b>${on(cast[0], 'name')}</b>` : ''; $('prB').innerHTML = cast[1] ? portrait(cast[1].id) + `<b>${on(cast[1], 'name')}</b>` : ''; $('prB').style.display = cast[1] ? '' : 'none';
   const P = ['pr1', 'pr2', 'pr3']; let quoteAt = -1, voice = null;
@@ -3578,7 +3589,13 @@ function showScene(sc, then) {
   if (AU.ctx && AU.on) AU.gong(AU.ctx.currentTime + 0.3, quick ? 0.045 : 0.07, 55);
   let done = false, said = false, sayT = 0; const say = () => { clearTimeout(sayT); if (said || done) return; said = true; sceneVoice(voice, () => !done); };
   if (voice) sayT = setTimeout(say, lineAt[quoteAt] + 300);
-  const t0 = performance.now(), go = () => { if (done) return; done = true; clearTimeout(sayT); AU.hush(); then(); };
+  const close = () => {
+    if (done) return;
+    done = true; clearTimeout(sayT); AU.hush();
+    el.onclick = null; $('prGo').onclick = null; cancelScene = null;
+  };
+  cancelScene = close;
+  const t0 = performance.now(), go = () => { if (!done) { close(); then(); } };
   el.onclick = () => { if (!el.classList.contains('fin') && performance.now() - t0 < endAt) { el.classList.add('fin'); say(); return; } go(); };
   $('prGo').onclick = (e) => { e.stopPropagation(); go(); };
 }
@@ -3605,6 +3622,12 @@ function showGraduation(then) {
     lines: [{ text: t('grad.1') }, { who: 'hunjang', text: tutorText('grad.1'), voice: ['tutor', `grad-1-${getLang()}.mp3`] }, { text: t('grad.2') }] }, then);
 }
 function startScenario(i, again) {
+  // A retry can bypass the menus and their audio cleanup.
+  AU.hush();
+  tutorVoiceEnd = 0;
+  tutorPending.clear();
+  clearTimeout($('tutor')._talk);
+  $('tutor').classList.remove('talking');
   if (!again && !Q.has('noscene')) {
     const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i, true); };
     if (i === 0) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
@@ -3646,8 +3669,15 @@ const tutorLen = (key) => { const b = TUTV[`${tutorKey(key)}-${getLang()}.mp3`];
 $('tutor').addEventListener('pointerdown', (e) => { const el = $('tutor'); if (!el.classList.contains('voiced')) return; e.stopPropagation(); e.preventDefault(); el.classList.toggle('open'); });
 function tutorSay(key, opt) {
   opt = opt || {};
+  // Check again after text loading and voice waits. An explicit hint wins
+  // over an earlier automatic introduction, even on a slow connection.
+  if (!G || (opt.intro && (G.over || G.hintRequested))) return;
   // the lines may still be loading at the very start of the first game: try again shortly rather than lose the line
-  if (!Object.keys(TUTL).length && (opt.tries || 0) < 20) { setTimeout(() => tutorSay(key, Object.assign({}, opt, { tries: (opt.tries || 0) + 1 })), 250); return; }
+  if (!Object.keys(TUTL).length && (opt.tries || 0) < 20) {
+    const lesson = G;
+    setTimeout(() => { if (G === lesson && !G.over) tutorSay(key, { ...opt, tries: (opt.tries || 0) + 1 }); }, 250);
+    return;
+  }
   const txt = tutorText(key); if (!txt || !G) return;
   if (G.tutor && G.tutor.key === key && !opt.again) return;
   const wait = tutorHeard(key) ? AU.voiceWait() : 0;
@@ -3724,7 +3754,7 @@ window.addEventListener('keydown', (e) => {
 
 // in game
 // a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move
-$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
+$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; G.hintRequested = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
 $('btnPause').onclick = () => { if (G && !G.over) go('pause'); };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
 // A queued tap from a dismissed pause menu must not affect the result
