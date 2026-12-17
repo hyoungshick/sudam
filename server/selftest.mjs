@@ -10,5 +10,6 @@ if (ok) {
   await import('./replaytest.mjs');
   await import('./inputtest.mjs');
   await import('./lessontest.mjs');
+  await import('./progresstest.mjs');
 }
 process.exit(ok ? 0 : 1);
