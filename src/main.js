@@ -172,7 +172,7 @@ function sealTex(tm) {
   const pts = []; for (let i = 0; i < 40; i++) { const s = i / 40 * 4, side = Math.floor(s), u = s - side, j = () => (r() - 0.5) * 5; const p = [[14 + u * 100, 14], [114, 14 + u * 100], [114 - u * 100, 114], [14, 114 - u * 100]][side]; pts.push([p[0] + j(), p[1] + j()]); }
   pts.forEach((p, i) => i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1])); x.closePath(); x.fill();
   x.globalCompositeOperation = 'destination-out';
-  x.font = 'bold 70px "Gowun Batang", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t('seal'), 64, 68);
+  x.font = '76px "Sudam Hanja", "Gowun Batang", serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(t('seal'), 64, 70); // the seal's mark, 陣, in the brush hanja of 氣 and 王
   x.lineWidth = 5; x.strokeRect(24, 24, 80, 80);
   for (let i = 0; i < 40; i++) { x.beginPath(); x.arc(14 + r() * 100, 14 + r() * 100, r() * 2.5, 0, 6.283); x.fill(); }
   return canvasTex(c);
@@ -920,6 +920,7 @@ function endHold(id, light, quiet, duration) {
   }
   { const over = used(h.team) + h.count - capOf(h.team); if (over > 0) { h.count -= over; G.sides[h.team].ki = Math.min(CFG.kiMax, G.sides[h.team].ki + over * CFG.kiCost * (h.mult || 1)); } }
   if (h.count <= 0) { scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke); return; }
+  if (h.team === ME && h.lim) lessonWhy(h.lim === 'cap' ? 'cap' : h.line ? 'lineki' : 'short');
   if (h.line && h.path.length >= 3 && !flickLine) {
     // a circle drawn by hand rarely meets itself exactly: a long stroke that ends near its start is closed for the player
     const F = h.path[0], E = h.path[h.path.length - 1];
@@ -2705,7 +2706,7 @@ function scenarioAPI() {
     // 연습 판 (drills): the 다음 button pressed since a moment, a press refused since a moment, score panels to point at
     next: (since) => (G.tutorNextAt || 0) > since, denied: (since) => (G.deniedAt || 0) > since, hud: (ids) => hudMark(ids), kingHP: CFG.kingHP, kingNoSeal: CFG.kingNoSeal,
     center: (tag) => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.tag === tag) { x += s.x; y += s.y; n++; } return n ? { x: x / n, y: y / n, n } : null; },
-    walkable: (x, y) => walkable(x, y), pc: () => isPC(), unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }
+    walkable: (x, y) => walkable(x, y), pc: () => isPC(), unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }, sweepX: () => G.sweepCol < 0 ? -1 : (G.sente ? TW - 1 - G.sweepCol : G.sweepCol) * TC + TC / 2
   };
 }
 
@@ -2739,6 +2740,14 @@ function showDeny(team, x, y, kind) {
   }
   if (kind === 'ki' || kind === 'cap') { const sx = team ? 'R' : 'L', el = kind === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   G.denyFx = fx; G.deniedAt = performance.now();
+  if (team === ME) lessonWhy(kind === 'place' ? (G.holds.size ? 'line' : 'place') : kind);
+}
+// 익히기: when a gesture fails or falls short, 박 훈장 says why (once in a while for each reason), and the lesson's own
+// line comes back when he is done: the red wash, a line cut short, ki run out, the army full
+function lessonWhy(kind) {
+  if (HEADLESS || !G || !G.scen || !(G.scen.drill || G.scen.coach) || G.over || !tutorText('why.' + kind)) return;
+  const now = performance.now(); G.whyAt = G.whyAt || {}; if (now - (G.whyAt[kind] || -1e9) < 25000) return; G.whyAt[kind] = now;
+  tutorSay('why.' + kind, { again: true });
 }
 // the closed ground shows as a faint wash that fades away; overlapping spots are merged first so the wash stays even
 const denyCv = document.createElement('canvas'), dx2 = denyCv.getContext('2d');
@@ -3047,7 +3056,7 @@ function updateHud() {
     $('score' + sx).innerHTML = `${G.terr[tm]}<small>${t('hud.terr')}</small>`; // the land itself; prisoners are counted on the line below and both are added up at the end
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
-    $('meta' + sx).textContent = t('hud.meta', { n: Math.min(used(tm), CFG.cap), cap: CFG.cap }) + (used(tm) >= CFG.cap - 2 && RELIEF && G.resv && !(G.scen && G.scen.puzzle) ? ' · ' + t('hud.relief', { n: Math.max(0, capOf(tm) - used(tm)) }) : '') + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + (kiRate(sd) > CFG.kiRegen + 0.05 ? ' · ' + t('hud.kiRate', { r: kiRate(sd).toFixed(1) }) : '');
+    $('meta' + sx).textContent = t('hud.meta', { n: Math.min(used(tm), CFG.cap), cap: CFG.cap }) + (used(tm) >= CFG.cap - 2 && RELIEF && G.resv && !(G.scen && G.scen.puzzle) ? ' · ' + t('hud.relief', { n: Math.max(0, capOf(tm) - used(tm)) }) : '') + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + ' · ' + t('hud.kiRate', { r: (G.scen && G.scen.noRegen ? 0 : kiRate(sd) * (G.scen && G.scen.kiMul ? G.scen.kiMul[tm] : 1)).toFixed(1) }); // how fast ki fills, always shown: it grows with the land, which is why land matters
   }
   const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = fmtTime(s); $('timer').classList.toggle('hot', s <= 30);
   // the last ten seconds: a big brush numeral each second, the timer throbs and the edges of the board flush red
@@ -3729,7 +3738,7 @@ function tutorHide(now) {
   el.classList.remove('in'); el.classList.add('out'); setTimeout(() => { if (el.classList.contains('out')) el.classList.add('hidden'); }, 400);
 }
 // a lesson slows the board while a new gesture is shown, and lets it run again once the player has made it
-function setSlow(on) { if (!G) return; G.slow = on ? 0.12 : 1; document.body.classList.toggle('slowmo', !!on); }
+function setSlow(on) { if (!G) return; G.slowTo = on ? 0.12 : 1; if (on || HEADLESS) G.slow = G.slowTo; document.body.classList.toggle('slowmo', !!on); } // back to full speed over a second or so (see the frame loop), not in one jump
 // a word of praise where the player just did what the lesson teaches
 let praiseT = 0;
 function praiseAt(kind, x, y) {
@@ -4073,7 +4082,7 @@ function releaseAt(id, light, at) {
     }
   }
   // a press where no seal may go: say why, unless it turns out to be the first of two taps
-  if (p && p.why) { const seq = tapSeq, why = p.why; setTimeout(() => { if (G && tapSeq === seq) sayWhy(why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold')); }, 420); }
+  if (p && p.why) { const seq = tapSeq, why = p.why, canMove = G.soldiers.some(movable); setTimeout(() => { if (G && tapSeq === seq) sayWhy(canMove ? why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold') : why); }, 420); } // the hint about moving only when there is a band to move
 }
 // where a band was sent: a small ring of ink that opens and fades
 function orderMark(x, y) { splash(x, y, TEAMS[ME].dark, 8, 2.5, 0.7); }
@@ -4177,7 +4186,7 @@ function runIdent(done) {
 const PERF = { u: 0, d: 0, n: 0 };
 async function boot() {
   paperGrain();
-  try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('76px "Sudam Hanja"', '氣王勝敗'), document.fonts.load('bold 70px "Gowun Batang"', '진')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
+  try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('76px "Sudam Hanja"', '氣王勝敗陣'), document.fonts.load('bold 70px "Gowun Batang"', '진')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
   TREES = treeAtlas(); FAR = farRangeTex(); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
   buildTeamTextures();
   window.addEventListener('resize', fitCamera);
@@ -4188,6 +4197,7 @@ async function boot() {
   const frame = (now) => {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a0 = performance.now();
+    if (G && G.slowTo && G.slow !== G.slowTo) G.slow = G.slow < G.slowTo ? Math.min(G.slowTo, G.slow + dt * 0.8) : G.slowTo; // a slow lesson board eases back to speed
     if (G && (!uiOpen() || (NET.role && !G.over)) && !G.frozen) for (let k = 0; k < SPEEDUP * (G.over ? 1 : G.fast || 1); k++) update(dt * (G.slow || 1)); // G.fast: a puzzle with nothing left to do is watched at double speed
     else if (G && G.frozen && !uiOpen()) updateHud(); // a puzzle being studied still shows its clock and goal
     if (G && NET.role === 'host') netHostTick(dt);

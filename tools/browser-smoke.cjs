@@ -367,7 +367,7 @@ async function run() {
     }
     await page.waitForFunction(() => window.__rts.G?.scen?.id === window.__rts.SCENARIOS[1].id, null, { timeout: 10000 });
     console.log({ marks });
-    assert.deepEqual(marks, ['', '', 'nameL,scoreL', 'kiL', 'hpL', 'metaL', 'timer', 'sideR']);
+    assert.deepEqual(marks, ['', '', 'nameL,scoreL', 'kiL,metaL', 'hpL', 'metaL', 'timer', 'sideR']);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }

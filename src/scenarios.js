@@ -49,6 +49,7 @@ function drill(id, steps) {
       if (S.i < 0) { if (performance.now() - S.born > 1400) { S.i = 0; start(A, S); } return; }
       const s = steps[S.i], since = performance.now() - S.at;
       if (s.tick) s.tick(A, S);
+      if (!A.G.tutor && since > 800) A.say(key(S.i), { sticky: true, again: true, next: !!s.next || S.offered }); // back after a word on why something failed
       if (!s.next && !S.offered && since > 45000) { S.offered = true; A.say(key(S.i), { sticky: true, again: true, next: true }); }
       const done = since > 500 && ((s.next || S.offered) && A.next(S.at) || (s.done && s.done(A, S)));
       if (!done) return;
@@ -73,7 +74,7 @@ const DRILLS = [
     { next: true },
     { next: true, look: (A) => KING(A, 0) },
     { next: true, hud: ['nameL', 'scoreL'] },
-    { next: true, hud: ['kiL'] },
+    { next: true, hud: ['kiL', 'metaL'] },
     { next: true, hud: ['hpL'] },
     { next: true, hud: ['metaL'] },
     { next: true, hud: ['timer'] },
@@ -94,6 +95,10 @@ const DRILLS = [
     { next: true, start: (A) => A.zone(true) },
     { start: (A, S) => { A.zone(false); S.p3 = A.bestSeal(sealBox(A), 12, [S.p, S.p2]) || A.near(KING(A, 0).x + 260, KING(A, 0).y); },
       guide: (A, S) => ({ kind: 'press', at: S.p3, area: 60 }), done: (A, S) => A.stats.dark > S.base.dark },
+    // the golden line is watched, not just named: the step waits until it has crossed the last seal
+    { start: (A, S) => { const b = [...A.G.barracks].reverse().find((o) => o.team === 0 && !o.anchors); S.seal = b ? { x: b.x, y: b.y } : S.p3; S.sx = A.sweepX(); S.crossed = false; },
+      tick: (A, S) => { const x = A.sweepX(); if (S.sx >= 0 && x >= 0 && ((S.sx < S.seal.x && x >= S.seal.x) || (S.sx > x && x >= S.seal.x))) S.crossed = true; S.sx = x; },
+      look: (A, S) => S.seal, done: (A, S) => S.crossed && performance.now() - S.at > 2500 },
     { next: true, hud: ['scoreL'] }
   ]), { id: 'd-seal', day: '첫째 날', title: '낙관 찍기', tag: '조작', sum: '꾹 눌러 병사 부르기', ki: [120, 0] }),
 
@@ -170,7 +175,7 @@ export const SCENARIOS = [
         // made before it was asked for: counted as learnt, and the board goes back to full speed with the next step a moment
         // away (the slow board of the opening used to stay on, so a quick player waited the longest)
         if (known) { S.done[name] = 1; A.slow(false); S.cool = Math.min(S.cool, t + 2); if (!S.once.known) { S.once.known = 1; A.say('tut.known'); } return; }
-        S.cur = name; S.real = performance.now(); A.say(key, { sticky: true, again: true }); A.slow(true); A.pause(); aim();
+        S.cur = name; S.curKey = key; S.real = performance.now(); A.say(key, { sticky: true, again: true }); A.slow(true); A.pause(); aim();
       };
       // the best open ground for a seal near our king, on the river side, away from the spots already used
       const sealSpot = (avoid, far) => { const x0 = K.x + S.dir * (far ? 170 : 50), x1 = K.x + S.dir * (far ? 420 : 280), b = A.bestSeal({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: K.y - 170, y1: K.y + 170 }, 16, avoid); return b || A.near(K.x + S.dir * (far ? 260 : 120), K.y); };
@@ -193,11 +198,12 @@ export const SCENARIOS = [
         }
       };
       // 동이's soldiers close to our king: how many, and where they stand on average
-      const foesNear = () => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.team === 1 && Math.hypot(s.x - K.x, s.y - K.y) < 260) { x += s.x; y += s.y; n++; } return { n, x: n ? x / n : K.x, y: n ? y / n : K.y }; };
+      const foesNear = () => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.team === 1 && s.tag !== 'inv' && s.tag !== 'inv2' && Math.hypot(s.x - K.x, s.y - K.y) < 260) { x += s.x; y += s.y; n++; } return { n, x: n ? x / n : K.x, y: n ? y / n : K.y }; };
       const room = A.room(); // seals and lines need room in the army: with none, nothing asks the player to press
       const finish = (okKey) => { S.done[S.cur] = 1; S.cur = null; S.g = null; A.slow(false); if (okKey) A.say(okKey, { again: true }); else A.hush(); S.cool = t + 5; };
       // a lesson in progress: its pointer, and its end when the gesture is made (or after a while, so nobody is stuck)
       if (S.cur) {
+        if (!G.tutor && S.curKey && performance.now() - S.real > 800) A.say(S.curKey, { sticky: true, again: true });
         const gave = performance.now() - S.real > 24000;
         aim();
         if (S.cur === 'seal') { if (st.dark > 0 || gave) { finish(st.dark > 0 ? 'tut.seal_ok' : null); S.cool = t + (st.dark > 0 ? 2.5 : 0.5); } }
@@ -209,7 +215,7 @@ export const SCENARIOS = [
           // once a band is moved the board runs at full speed while it walks over (a bridge or the ford if need be);
           // if it has not crossed after a while, the mark comes back for another try
           if (st.cmd > S.cmd0 && !G.cmds[0] && !S.moved) { S.moved = performance.now(); S.movedT = t; S.real = S.moved; A.slow(false); }
-          if (S.moved && A.reach(0) >= 5) { S.done.move = 1; S.moved = 0; S.cur = 'charge'; S.real = performance.now(); A.say('tut.charge', { sticky: true, again: true }); A.slow(true); aim(); }
+          if (S.moved && A.reach(0) >= 5) { S.done.move = 1; S.moved = 0; S.cur = 'charge'; S.curKey = 'tut.charge'; S.real = performance.now(); A.say('tut.charge', { sticky: true, again: true }); A.slow(true); aim(); }
           // (the walk over the river by the ford takes thirty seconds and more: given 25 seconds of the clock on the wall, the
           // mark used to come back while the band was still on its way, as if the move had not worked)
           else if (S.moved && t - S.movedT > 55) { S.moved = 0; S.cmd0 = st.cmd; S.real = performance.now(); A.slow(true); }
@@ -284,7 +290,7 @@ export const SCENARIOS = [
       if (!S.done.move && t >= 70 && (room <= 30 || t >= 110) && t - (S.cmdTry || -9) > 2) {
         // a band of ours to move is looked for every two seconds until there is one; a charge already made means both are known
         S.cmdTry = t; if (st.dtap > 0) { S.done.move = S.done.charge = 1; return; }
-        S.mf = A.moveSpot(K.x + S.dir * 320, K.y, 8); if (S.mf) { S.cmd0 = st.cmd; S.mt = moveTo(); return begin('move', room <= 30 ? 'tut.move_full' : 'tut.move', false); }
+        S.mf = A.moveSpot(K.x + S.dir * 320, K.y, 8); if (S.mf) { S.cmd0 = st.cmd; S.mt = moveTo(); return begin('move', st.cmd > 0 ? 'tut.move_known' : room <= 30 ? 'tut.move_full' : 'tut.move', false); }
       }
       if (S.ready && t >= 100 && A.G.aiCalm) A.calm(false); // 동이 at his full pace for the last part
       // the coach: one word at a time, only when the board asks for it
@@ -300,7 +306,7 @@ export const SCENARIOS = [
       // idle hands, or ki piling up: with room in the army, spend it; with the army full, use the soldiers on the board
       const idle = t > 25 && t - A.lastAct() > 16, kiFull = t > 25 && sd.ki >= A.KI_MAX - 1;
       if ((idle || kiFull) && room < 8) { if (S.done.move && hint('full', 1)) { A.say('tut.h_full2', { again: true }); S.cool = t + 28; } return; }
-      if (idle && hint('idle', 1)) { A.say('tut.h_idle', { again: true }); S.cool = t + 28; return; }
+      if (idle && hint('idle', 1)) { A.say(sc[0] >= sc[1] ? 'tut.h_idle_ahead' : 'tut.h_idle', { again: true }); S.cool = t + 28; return; }
       if (kiFull && room >= 15 && hint('ki', 1)) { A.say('tut.h_ki', { again: true }); S.cool = t + 28; return; }
       if (!S.once.ahead && sc[0] - sc[1] > 150) { S.once.ahead = 1; A.say('tut.h_ahead'); S.cool = t + 20; }
     },
@@ -373,15 +379,19 @@ export const SCENARIOS = [
     id: 'pz-eye', pz: 'eye', mission: true, opp: 'dongi', day: '셋째 날', title: '갇힌 무리',
     scene1: '강가에서 한 무리를 잃은 동이는 밤새 궁리를 한 모양이었다.', scene2: '이번에는 동이가 먼저 그물을 쳐 왔다.', tag: '살리기',
     goal: '시간이 다 됐을 때 집과 포로로 앞서기', fail: '갇힌 무리를 지키지 못했습니다.',
-    tip: '열린 쪽으로 무리를 골라 빼내거나, 무리에 붙여 넉넉한 원을 그어 빈 집을 만드세요.',
+    tip: '열린 쪽 뒤에도 동이의 선이 있어 걸어 나가기는 어렵습니다. 무리에 붙여 넉넉한 원을 그어 빈 집(눈)을 만드세요.',
     time: 90, dead: true, map: 'lesson', ki: [50, 40],
     setup(A) {
-      const S = A.state, c = A.openGround(0.64, 0.5, 170, 1); S.c = c;
+      // the band stands well inside his half, between the upper bridge and the ford, so no crossing is a step away
+      const S = A.state, c = A.openGround(0.72, 0.38, 170, 1); S.c = c;
       midBoard(A, [[0.21, 0, 125, 0, 1], [0.21, 1, 125, 1, 2], [0, 0.27, 120, -0.5, 0.5], [0, 0.76, 120, -0.5, 0.5], [0.39, 0, 115, 0, 1]], [[0.21, 0, 125, 0, 1], [0.21, 1, 125, 1, 2], [0, 0.27, 120, -0.5, 0.5], [0, 0.76, 120, -0.5, 0.5]]);
       const K = A.G.sides[0].king; S.home = Math.atan2(K.y - c.y, K.x - c.x);
       // a band of ours deep in 동이's half, his soldiers round three sides of it; the side toward home is still open
       A.group(0, c.x, c.y, 18, 'hold', 'core');
       A.ring(1, c.x, c.y, 100, S.home + 0.42 * Math.PI, S.home + 1.58 * Math.PI, 24);
+      // and a second line of his behind the opening, across the way home: walking out runs into it, so the band has to
+      // fight its way through or make its eye (the line stands far enough out that the circle for the eye can be drawn)
+      A.ring(1, c.x, c.y, 230, S.home - 0.6 * Math.PI, S.home + 0.6 * Math.PI, 36, 'wall', 'rear');
       const cands = [];
       for (let a = -0.06; a <= 0.06; a += 0.03) for (const d of [86, 90]) for (const r of [52, 55]) cands.push(A.arc(c.x + Math.cos(S.home + a * Math.PI) * d, c.y + Math.sin(S.home + a * Math.PI) * d, r, 0, Math.PI * 2, 22));
       S.cands = cands; S.mark = 0;

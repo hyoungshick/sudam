@@ -408,6 +408,7 @@ const CORE = [
   './vendor/fonts/sudam-hanja-1.woff2',
   './vendor/fonts/sudam-hanja-4.woff2',
   './vendor/fonts/sudam-hanja-6.woff2',
+  './vendor/fonts/sudam-hanja-7.woff2',
   './vendor/three.module.js',
 ];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });

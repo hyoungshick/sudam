@@ -294,16 +294,16 @@
   "zh": "左上是你的栏。大数字是你的地，也就是占下的地盘大小，和围棋的目一样。"
  },
  "dr-board-4": {
-  "ko": "氣 막대는 병사를 부르는 힘일세. 병사 하나에 氣 하나가 들고, 쓰고 나면 저절로 다시 차오르네.",
-  "en": "The 氣 bar is your ki, the strength that calls soldiers. Each soldier costs one ki, and it fills again by itself.",
-  "ja": "氣の棒は兵を呼ぶ力じゃ。兵一人に気が一つ要り、使っても自然にまた満ちてくる。",
-  "zh": "氣条是召兵的力量。一个兵要一点气，用掉后会自己慢慢回满。"
+  "ko": "氣 막대는 병사를 부르는 힘일세. 병사 하나에 氣 하나가 들고, 쓰고 나면 저절로 다시 차오르네. 아래 '기 +1.0/초'가 한 초에 차오르는 양인데, 집이 넓을수록 빨라지지.",
+  "en": "The 氣 bar is your ki, the strength that calls soldiers. Each soldier costs one ki, and it fills again by itself. 'Ki +1.0/s' below is how much comes back each second, and the wider your land, the faster it fills.",
+  "ja": "氣の棒は兵を呼ぶ力じゃ。兵一人に気が一つ要り、使ってもひとりでにまた満ちる。下の「気 +1.0/秒」が一秒に満ちる量で、地が広いほど速くなる。",
+  "zh": "氣条是召兵的力量。一个兵要一点气，用掉后会自己回满。下面的“气 +1.0/秒”是每秒回复的量，地越大回得越快。"
  },
  "dr-board-5": {
-  "ko": "王 막대는 왕의 기력이네. 적에게 에워싸이면 닳고, 다 닳으면 그 자리에서 지네. 저절로 차지는 않으니 지켜야 하네.",
-  "en": "The 王 bar is your king's strength. It wears down when enemies close round him, and if it runs out you lose on the spot. It never refills, so guard him.",
-  "ja": "王の棒は王の気力じゃ。敵に囲まれると減り、尽きればその場で負けじゃ。自然には戻らぬから守らねばならん。",
-  "zh": "王条是王的气力。被敌人围住就会减少，耗尽了当场就输。它不会自己回满，要守好。"
+  "ko": "王 막대는 왕의 기력일세. 처음엔 가득 차 있고, 동이 병사가 왕 둘레를 여러 쪽에서 에워싸면 닳네. 다 닳으면 그 자리에서 지고, 저절로 차오르지 않으니 늘 지켜야 하네.",
+  "en": "The 王 bar is your king's strength. It starts full and wears down when Dongi's soldiers close round him from several sides. If it runs out you lose on the spot, and it never fills again, so guard him always.",
+  "ja": "王の棒は王の気力じゃ。初めは満ちておるが、トンイの兵に四方から囲まれると減る。尽きればその場で負け、ひとりでには戻らぬから、いつも守らねばならん。",
+  "zh": "王条是王的气力。一开始是满的，被童伊的兵从几个方向包围就会减少。耗尽了当场就输，而且不会自己回满，所以要一直守好。"
  },
  "dr-board-6": {
   "ko": "그 아래는 병사 수일세. 한 나라에 사백 명까지 둘 수 있네.",
@@ -354,10 +354,10 @@
   "zh": "不是哪里都能盖。山、石滩、童伊的地、童伊士兵的紧旁边、童伊的王附近都不行。按一下标记的童伊王旁边试试。"
  },
  "dr-seal-5": {
-  "ko": "보게, 붉은 점선 안은 막힌 땅일세. 강 건너편은 찍을 수는 있어도 氣가 한 배 반 드네.",
-  "en": "See, inside the red dotted ring the ground is closed. Across the river you may stamp, but it costs half as much ki again.",
-  "ja": "見なされ、赤い点線の内は閉ざされた地じゃ。川向こうは押せても、気が一倍半かかる。",
-  "zh": "看，红色虚线里面是不能下的地。河对岸可以盖，但要花一倍半的气。"
+  "ko": "보게, 붉게 물든 곳과 붉은 점선 안은 지금 찍을 수 없는 땅일세. 동이 왕 둘레, 동이 집, 동이 병사 바로 곁이 그렇지. 강 건너편은 찍을 수는 있어도 氣가 한 배 반 드네.",
+  "en": "See: ground washed red, and everything inside the red dotted ring, is closed to you now. That is the ground round Dongi's king, his land, and right beside his soldiers. Across the river you may stamp, but it costs half as much ki again.",
+  "ja": "見なされ、赤く染まった所と赤い点線の内は、いまは押せぬ地じゃ。トンイの王のまわり、トンイの地、トンイの兵のすぐそばがそうじゃ。川向こうは押せても、気が一倍半かかる。",
+  "zh": "看，染红的地方和红色虚线圈里面，现在都不能盖。童伊的王周围、童伊的地、童伊士兵紧旁边都是这样。河对岸可以盖，但要花一倍半的气。"
  },
  "dr-seal-6": {
   "ko": "이제 표시한 빈 땅에 하나 더 찍어 집을 넓혀 보게.",
@@ -366,10 +366,10 @@
   "zh": "现在在标记的空地上再盖一个，把地扩大。"
  },
  "dr-seal-7": {
-  "ko": "금빛 선이 판을 가로지르면 낙관 둘레가 자네 집으로 굳네. 자네 칸의 집 숫자가 느는 것을 보게.",
-  "en": "When the golden line sweeps across the board, the ground round your seals sets as your land. Watch the number in your panel grow.",
-  "ja": "金の線が盤を横切ると、落款のまわりがそなたの地として固まる。欄の地の数が増えるのを見なされ。",
-  "zh": "金线扫过棋盘时，落款周围就定成你的地。看你栏里的地数变多。"
+  "ko": "이제 금빛 선을 기다려 보게. 두 마디, 대략 5초마다 한 번씩 판을 가로지르네. 선이 방금 찍은 낙관 위를 지나는지 지켜보게.",
+  "en": "Now wait for the golden line. It sweeps across the board about every five seconds, two bars of the music. Watch it pass over the seal you just stamped.",
+  "ja": "では金の線を待ってみなされ。二小節、およそ五秒ごとに盤を横切る。いま押した落款の上を通るのを見ていなされ。",
+  "zh": "现在等金线。它大约每五秒，也就是两小节，扫过棋盘一次。看着它扫过你刚盖的落款。"
  },
  "dr-line-1": {
   "ko": "누른 채 손가락을 그으면 붓이 지나간 자리를 따라 병사들이 늘어서 진이 되네. 점선을 따라 그어 보게. 선이 짧게 끝나면 처음에 조금 더 오래 누른 뒤 긋게.",
@@ -490,5 +490,59 @@
   "en": "A king has eight ways out, like a Go stone. The more of them are blocked, the faster his strength wears down, and when it is gone you win at once, whatever the clock says. Watch the 王 bar on the right.",
   "ja": "王にも碁石のように八方の活路がある。ふさがれた方向が多いほど気力が早く減り、尽きれば時間が残っていてもその場で勝ちじゃ。右の王の棒を見なされ。",
   "zh": "王也像棋子一样有八个方向的气。堵住的方向越多，气力掉得越快，耗尽了就算还有时间也当场获胜。看右边的王条。"
+ },
+ "dr-seal-8": {
+  "ko": "보게, 금빛 선이 지나간 자리가 자네 집으로 굳었네. 집 숫자가 늘었지? 다만 지키는 병사가 떠난 집은 선이 몇 번 지나가면 사라지니, 집은 병사로 지켜야 하네.",
+  "en": "See: where the golden line passed, the ground set as your land, and your number grew. But land whose soldiers have left fades after the line passes a few more times, so keep soldiers on it.",
+  "ja": "見なされ、金の線が通った所がそなたの地として固まった。地の数が増えたじゃろう。ただし守る兵が去った地は、線が何度か通るうちに消える。地は兵で守るものじゃ。",
+  "zh": "看，金线扫过的地方定成了你的地，地数也涨了吧？不过守兵离开的地，金线再扫几次就会消失，所以地要靠兵守着。"
+ },
+ "why-place": {
+  "ko": "붉게 물든 곳은 지금 놓을 수 없는 땅일세. 동이 집 안, 동이 병사 바로 곁, 동이 왕 둘레는 막혀 있고, 산과 돌밭, 물과 다리 위도 안 되네. 다른 곳을 누르게.",
+  "en": "Ground washed red is closed to you right now: inside Dongi's land, right beside his soldiers, and round his king. Mountains, stony ground, water and bridges are closed too. Press somewhere else.",
+  "ja": "赤く染まった所は、いまは置けぬ地じゃ。トンイの地の中、トンイの兵のすぐそば、トンイの王のまわりはふさがっておる。山と石原、水と橋の上も駄目じゃ。別の所を押しなされ。",
+  "zh": "染红的地方现在不能下：童伊的地里、童伊士兵紧旁边、童伊的王周围都不行，山、石滩、水面和桥上也不行。换个地方按。"
+ },
+ "why-line": {
+  "ko": "선이 막힌 땅에 닿아 거기서 끊겼네. 붉게 물든 곳과 강, 다리, 산을 피해서 긋게.",
+  "en": "Your line touched closed ground and was cut there. Draw round the red wash, the river, the bridges and the mountains.",
+  "ja": "線がふさがった地に触れて、そこで切れた。赤く染まった所と川、橋、山を避けて引きなされ。",
+  "zh": "线碰到不能下的地，在那里断了。画的时候避开染红的地方、河、桥和山。"
+ },
+ "why-ki": {
+  "ko": "氣가 모자라네. 氣 막대가 깜박였지? 조금 기다리면 다시 차오르니, 그때 다시 누르게.",
+  "en": "Not enough ki. See the 氣 bar flash? Wait a moment for it to fill, then press again.",
+  "ja": "気が足りぬ。氣の棒が光ったじゃろう。少し待てばまた満ちるから、そのときもう一度押しなされ。",
+  "zh": "气不够了。看到氣条闪了吗？等一会儿回满了再按。"
+ },
+ "why-short": {
+  "ko": "氣가 바닥나서 병사가 더 나오지 않았네. 氣가 찰 때까지 기다렸다가 다시 하게.",
+  "en": "Your ki ran out, so no more soldiers came. Wait for it to fill, then try again.",
+  "ja": "気が尽きて、兵がそれ以上出なかった。気が満ちるまで待って、もう一度やりなされ。",
+  "zh": "气用光了，所以没再出兵。等气回满再来。"
+ },
+ "why-lineki": {
+  "ko": "氣가 모자라 선이 짧게 끝났네. 선의 길이는 그으면서 낼 수 있는 병사 수만큼이니, 氣가 찰 때까지 기다렸다 긋게.",
+  "en": "Your ki ran short, so the line ended early. A line is only as long as the soldiers you can raise while drawing, so wait for ki before you draw.",
+  "ja": "気が足りず、線が短く終わった。線の長さは引きながら出せる兵の数だけじゃから、気が満ちるまで待ってから引きなされ。",
+  "zh": "气不够，线画短了。线的长度取决于画的时候能出多少兵，所以等气回满再画。"
+ },
+ "why-cap": {
+  "ko": "병사가 사백 명으로 가득 찼네. 더 부를 수 없으니 있는 병사를 옮겨 쓰게.",
+  "en": "Your army is full at four hundred. You cannot call more, so move the soldiers you have.",
+  "ja": "兵が四百人で満ちた。これ以上は呼べぬから、いる兵を動かして使いなされ。",
+  "zh": "兵已经满四百了，不能再召，就调动现有的兵吧。"
+ },
+ "tut-h_idle_ahead": {
+  "ko": "앞서 있어도 손을 쉬면 금세 따라잡히네. 氣가 차면 아끼지 말고 쓰게.",
+  "en": "Even ahead, resting hands are soon caught up. When your ki fills, spend it.",
+  "ja": "先んじていても、手を休めればすぐ追いつかれる。気が満ちたら惜しまず使いなされ。",
+  "zh": "就算领先，手一停也很快会被追上。气满了就别省着用。"
+ },
+ "tut-move_known": {
+  "ko": "옮기는 법은 이미 아는구먼. 이번엔 무리를 강 건너 동이 왕 가까이로 보내게. 돌격하려면 왕 가까이에 우리 병사가 있어야 하네.",
+  "en": "You already know how to move. This time send a band over the river close to Dongi's king: a charge needs our soldiers near him.",
+  "ja": "動かし方はもう知っておるな。今度は一団を川向こう、トンイの王の近くへ送りなされ。突撃するには王の近くに味方の兵がいなければならん。",
+  "zh": "你已经会调兵了。这次把一队兵送过河，到童伊的王附近。要冲锋，王附近得有我们的兵。"
  }
 }

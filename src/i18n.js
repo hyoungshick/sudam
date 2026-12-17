@@ -265,7 +265,7 @@ const KO = {
   'scen.locked': '앞 단계를 마치면 열립니다', 'scen.no': '{i}단계 · {tag}', 'scen.goal': '목표 · {goal}', 'scen.time': '제한 시간 {time}',
   'rules.page': '{n}쪽', 'rules.close': '덮기', 'rules.next': '다음 ›', 'snd.off': '소리 끄기', 'snd.on': '소리 켜기',
   'tbl.terr': '집', 'tbl.pri': '포로', 'tbl.score': '점수', 'tbl.dead': '갇힌 병사 {n}',
-  team0: '홍군', team1: '청군', seal: '진', logo: '수담', doctitle: '수담 · 실시간 바둑',
+  team0: '홍군', team1: '청군', seal: '陣', logo: '수담', doctitle: '수담 · 실시간 바둑',
   tn0: '청군', tn1: '홍군', tn2: '황군', tn3: '녹군', tn4: '자군', tn5: '갈군',
   pig0: '쪽빛', pig1: '주홍', pig2: '송화', pig3: '청록', pig4: '자주', pig5: '대자', pig6: '연지', pig7: '하늘',
   lv1: '입문', lv2: '초급', lv3: '중급', lv4: '상급', lv5: '고수', lv6: '신', 'gd.tap2': '두 번 톡톡', 'gd.tap2.pc': '두 번 클릭', 'gd.press': '여기를 꾹 눌렀다 떼기', 'gd.flick': '꾹 누른 채 튕기듯 떼기', 'gd.flick.pc': '오른쪽 단추로 눌렀다 떼기', 'gd.path': '점선을 따라 긋기', 'scp.terr': '집 {a} / {b}', 'scp.pri': '포로 {a} / {b}', 'scp.left': "남은 적 {n}", 'scp.moves': "남은 수 {n}", 'scp.alive': '살아남은 병사 {n} / {b}', 'scp.hp': '왕 기력 {n}, 끝까지 지키기', 'scp.ehp': '상대 왕 기력 {n}, 50 이하로',   'sq.king': '왕 돌격', 'sq.hunt': '포위', 'sq.raid': '집 허물기', 'sq.defend': '왕 수비', 'sq.join': '합류', 'sq.rally': '집결'
