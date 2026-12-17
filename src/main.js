@@ -2294,7 +2294,7 @@ function netGuestTick(dt) {
 // ?api=<address> points elsewhere, ?api=off turns 둘이서 back into a game on one device
 const DEFAULT_API = PLATFORM === 'web' && location.hostname === 'hyoungshick.github.io' || PLATFORM === 'android' ? 'https://hersoft-sudam.fly.dev' : '';
 const ONLINE_API = Q.get('api') === 'off' ? '' : (Q.get('api') || DEFAULT_API).replace(/\/$/, '');
-let ACC = null, delArmed = 0, nickEdit = false, acctOpen = false, profOpen = false, HIST = null, listTimer = 0, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+let ACC = null, delArmed = null, nickEdit = false, acctOpen = false, profOpen = false, HIST = null, listTimer = 0, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const N_BOXES = ['nProf', 'nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
 const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' });
 // what the server said no to, in the player's words
@@ -2304,6 +2304,8 @@ const nDownMsg = () => t(navigator.onLine === false ? 'n.offline' : 'n.noServer'
 let historyPlayer = null, historyRequest = 0;
 function onlineShow(msg) {
   if (curScreen !== 'online') return;
+  // If the warning is no longer on screen, the next press must ask again.
+  if (msg !== t('n.deleteAsk')) delArmed = null;
   const p = ACC && ACC.player, cfg = ACC && ACC.config, down = !cfg || cfg.status, old = !down && cfg.net && cfg.net.min > NET_VERSION;
   // A player can switch accounts without leaving this screen.
   if (historyPlayer !== p?.id) {
@@ -2532,7 +2534,20 @@ $('nRename').onclick = () => { nickEdit = true; $('nNickIn').value = ACC.player.
 $('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async () => { await ACC.signOut(); nickEdit = false; onlineShow(); });
 $('nOthers').onclick = nDo(async () => { const r = await ACC.signOutOthers(); onlineShow(r.ok ? t('n.othersDone') : nErr(r)); });
 $('nExport').onclick = nDo(async () => { const r = await ACC.export(); if (!r.player) { onlineShow(nErr(r)); return; } delete r.status; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' })); a.download = 'sudam-my-data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
-$('nDelete').onclick = nDo(async () => { if (performance.now() - delArmed > 5000 || !delArmed) { delArmed = performance.now(); onlineShow(t('n.deleteAsk')); return; } delArmed = 0; if (NET.state === 'waiting' || NET.state === 'joining') netLeave(); { const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); } });
+$('nDelete').onclick = nDo(async () => {
+  const p = ACC?.player, cfg = ACC?.config;
+  // A queued click must not act on an account panel which is no longer visible.
+  if (curScreen !== 'online' || !p || p.state !== 'ok' || !cfg || cfg.status || cfg.net?.min > NET_VERSION ||
+      !acctOpen || profOpen || nickEdit || NET.role || waitingForMatch()) { delArmed = null; return; }
+  const now = performance.now();
+  if (!delArmed || delArmed.player !== p.id || delArmed.visit !== lobbyVisit || now - delArmed.at > 5000 ||
+      $('nMsg').textContent !== t('n.deleteAsk')) {
+    delArmed = { player: p.id, visit: lobbyVisit, at: now };
+    onlineShow(t('n.deleteAsk')); return;
+  }
+  delArmed = null;
+  const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
+});
 function endGame(winner, how) {
   if (!G || G.over) return;
   if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
@@ -3227,7 +3242,18 @@ function loadRecord(k) {
   return {};
 }
 const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* storage unavailable */ } };
-const SCEN = loadRecord('sudam.scen');
+// Progress counters were written as numbers. Accept a recoverable decimal
+// string too, but never let an invalid value hide a win or poison arithmetic.
+function loadCounts(k) {
+  const record = loadRecord(k);
+  for (const key of Object.keys(record)) {
+    const v = record[key], n = typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : v;
+    if (Number.isSafeInteger(n) && n >= 0) record[key] = n;
+    else delete record[key];
+  }
+  return record;
+}
+const SCEN = loadCounts('sudam.scen');
 const OPP = loadRecord('sudam.opp');
 // Older / partial saves can lack one counter. Keep the other rivals and
 // valid fields intact, and persist the repair only on a normal result save.
@@ -3239,13 +3265,13 @@ for (const { id } of OPPONENTS) {
   r.l = savedCount(r.l);
   r.s = Math.min(3, savedCount(r.s));
 }
-const HINTS = loadRecord('sudam.hints');
+const HINTS = loadCounts('sudam.hints');
 function saveScen() { saveJSON('sudam.scen', SCEN); }
 // misses per step (after two, the next try shows the hint from the start; after three, the step may be skipped) and skipped steps
-const FAILS = loadRecord('sudam.fails'), SKIP = loadRecord('sudam.skip');
+const FAILS = loadCounts('sudam.fails'), SKIP = loadRecord('sudam.skip');
 // gestures the hand has shown it knows: after three good ones the word under the mark ("꾹 눌렀다 떼기") is left out, and a
 // tap that misses a seal brings it back
-const LEARN = loadRecord('sudam.learn'), LEARNED = 3;
+const LEARN = loadCounts('sudam.learn'), LEARNED = 3;
 function learn(k, n) { if (G.mode === '2p') return; LEARN[k] = n === 0 ? 0 : Math.min(9, (LEARN[k] || 0) + 1); saveJSON('sudam.learn', LEARN); }
 function saveFails() { saveJSON('sudam.fails', FAILS); saveJSON('sudam.skip', SKIP); }
 function saveOpp() { saveJSON('sudam.opp', OPP); }
@@ -3265,7 +3291,7 @@ function showScreen(id) {
   // Screen button, Android Back and Escape must all cancel a pending match.
   // Practice deliberately leaves the lobby without leaving the queue.
   if (curScreen === 'online' && id !== 'online') {
-    lobbyVisit++; joinRequest++; listPoll(false);
+    delArmed = null; lobbyVisit++; joinRequest++; listPoll(false);
     if (!NET.role && !NET.practice) { PENDING_ROOM = ''; netLeave(); }
   }
   if (id === 'pause' && G && !G.over) {

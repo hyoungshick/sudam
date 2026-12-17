@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { installHost, loadGame } from './host.mjs';
 installHost();
 const get = document.getElementById, buttons = new Map();
-let screen, escape;
+let screen, escape, accountPanel;
 const pauseLabels = new Map(['k156','k157','k161'].map(key =>
   ['[data-t="' + key + '"]', { dataset: { t: key }, innerHTML: key }]
 ));
 document.getElementById = (id) => {
   if (!buttons.has(id)) {
     const el = get(id);
-    const ui = { style: {}, classList: { add: (...a) => el.classList.add(...a), remove: (k) => { if (k === 'hidden' && ['online','pause','over','title'].includes(id)) screen = id; }, toggle() {} } };
+    const ui = { style: {}, classList: { add: (...a) => el.classList.add(...a), remove: (k) => { if (k === 'hidden' && ['online','pause','over','title'].includes(id)) screen = id; }, toggle(k, on) { if (id === 'nAcct' && k === 'on') accountPanel = on; } } };
     if (id === 'pause') ui.querySelector = selector => pauseLabels.get(selector);
     buttons.set(id, new Proxy(ui, { get: (o, k) => k in o ? o[k] : el[k] }));
   }
@@ -93,6 +93,50 @@ for (const back of [R.onBack, escape]) {
     globalThis.fetch = previousFetch;
     account.load = previousLoad;
   }
+}
+
+// Deletion is a destructive action: a confirmation cannot survive a lost
+// warning, a different screen/visit, or a sign-in as another player.
+{
+  const previous = { remove: account.remove, signOut: account.signOut, dev: account.dev, games: account.games };
+  const player = account.player;
+  let deletes = 0, finishHistory;
+  const openAccount = () => { if (!accountPanel) click('nAcctBtn'); };
+  account.remove = async () => { deletes++; return { status: 200 }; };
+  account.signOut = async () => { account.player = null; };
+  account.dev = async () => { account.player = { id: 42, state: 'ok', nick: 'Other' }; return { access: 'test' }; };
+  const cases = [
+    ['Android Back and re-entry', async () => { R.onBack(); await lobby(); openAccount(); }],
+    ['Escape and re-entry', async () => { escape(); await lobby(); openAccount(); }],
+    ['close and reopen account panel', async () => { click('nAcctBtn'); click('nAcctBtn'); }],
+    ['view profile and return', async () => { click('nMe'); click('nProfBack'); }],
+    ['switch accounts', async () => { await click('nOut'); await click('nDev'); openAccount(); }],
+    ['history finishes loading', async () => { finishHistory({ record: { rated: null }, games: [] }); await turn(); }]
+  ];
+  const failures = [];
+  for (const [label, interrupt] of cases) {
+    account.player = player;
+    account.games = label === 'history finishes loading'
+      ? () => new Promise(resolve => { finishHistory = resolve; })
+      : async () => ({});
+    await lobby(); openAccount();
+    const before = deletes;
+    await click('nDelete');
+    assert.equal(deletes, before, 'first press must only show a warning');
+    const warning = document.getElementById('nMsg').textContent;
+    await interrupt();
+    await click('nDelete');
+    if (deletes !== before || document.getElementById('nMsg').textContent !== warning) {
+      failures.push(label);
+    } else {
+      await click('nDelete');
+      assert.equal(deletes, before + 1, 'two uninterrupted presses must still request deletion');
+    }
+    R.onBack();
+  }
+  Object.assign(account, previous);
+  account.player = player;
+  assert.deepEqual(failures, [], 'deletion confirmation survived an interruption');
 }
 
 // Leave during ticket acquisition and return before the previous response arrives.
