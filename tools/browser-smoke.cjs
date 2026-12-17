@@ -97,6 +97,32 @@ async function run() {
     console.log({ deniedDrag });
     assert.deepEqual(deniedDrag, { held: false, charges: 0 }, 'a skipped drag on the rival king counted as a tap');
 
+    // Pointer capture can deliver positions outside the board, where the
+    // terrain ray has no hit. An off-board swipe must not become a king tap.
+    const offBoardDrag = await page.evaluate(() => {
+      const r = window.__rts, canvas = document.querySelector('#c');
+      const k = r.G.sides[1].king;
+      const [x, y] = r.scr(k.x, k.y);
+      const fire = (type, id, outside = false) => canvas.dispatchEvent(new PointerEvent(type, {
+        pointerId: id, pointerType: 'touch', clientX: outside ? innerWidth + 100 : x,
+        clientY: outside ? -100 : y, bubbles: true
+      }));
+      const attempt = (mode) => {
+        window.dispatchEvent(new Event('blur'));
+        const before = r.G.stats.dtap;
+        fire('pointerdown', 41);
+        if (mode === 'return') fire('pointermove', 41, true);
+        fire('pointerup', 41, mode === 'release');
+        fire('pointerdown', 42); fire('pointerup', 42);
+        return r.G.stats.dtap - before;
+      };
+      const result = ['release', 'return', 'tap'].map(attempt);
+      window.dispatchEvent(new Event('blur'));
+      return result;
+    });
+    console.log({ offBoardDrag });
+    assert.deepEqual(offBoardDrag, [0, 0, 1], 'off-board swipe counted as a tap, or a true double tap was lost');
+
     // A browser can coalesce an outward-and-return swipe into a single move
     // whose final coordinates equal the press. The intermediate sample is
     // still a drag, even though a seal could not start on the enemy king.
