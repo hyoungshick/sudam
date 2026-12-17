@@ -3874,7 +3874,7 @@ function isFlick(e) {
 const evAt = (e) => { const t = e && e.timeStamp, n = performance.now(); return t > 0 && Math.abs(n - t) < 2000 ? t : n; };
 let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 300, TAP2_MS = 450, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
-let lastActAt = 0, tapSeq = 0, lastOrder = null;
+let lastActAt = 0, tapSeq = 0;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
 const movable = (s) => s.team === ME && s.mode !== 'wall' && !s.line && s.mode !== 'guard';
 function pressAt(id, x, y, pale, sx, sy, at) {
@@ -3886,19 +3886,20 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   // the second of two taps
   if (sx !== undefined && lastTap.t > 0 && now >= lastTap.t && now - lastTap.t < TAP2_MS && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
     // The first finger has already lifted. Any holds still active belong to other fingers.
-    lastTap.t = 0; tapSeq++; press.get(id).secondTap = true;
+    const ordered = lastTap.ordered;
+    lastTap = { t: 0 }; tapSeq++; press.get(id).secondTap = true;
     // the first tap sent a picked band off. Two taps where no other band of ours stands make it an attack-move: the band
     // goes on to that spot fighting whatever it meets on the way. Two taps on another band take the first back and pick
-    if (lastOrder && now - lastOrder.at < 450) {
-      const sent = new Set(lastOrder.list), other = G.soldiers.some((s) => movable(s) && !sent.has(s) && dist(s.x, s.y, x, y) < MOVE_R);
+    if (ordered) {
+      const sent = new Set(ordered), other = G.soldiers.some((s) => movable(s) && !sent.has(s) && dist(s.x, s.y, x, y) < MOVE_R);
       if (!other && !onKing) {
-        const list = lastOrder.list.filter((s) => s.mode === 'hold'); lastOrder = null;
+        const list = ordered.filter((s) => s.mode === 'hold');
         for (const s of list) { s.atk = true; s.march = true; }
         if (guest) netSend({ t: 'atk' });
         G.stats.atk = (G.stats.atk || 0) + 1; learn('atk'); atkMark(x, y); AU.cmd(ME, panOf(x)); hintOnce('atk', t('hint.atk'), 2);
         return 'atk';
       }
-      for (const s of lastOrder.list) if (s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } G.stats.cmd--; lastOrder = null; if (guest) netSend({ t: 'undo' });
+      for (const s of ordered) if (s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } G.stats.cmd--; if (guest) netSend({ t: 'undo' });
     }
     clearSel();
     if (onKing && guest) { netSend({ t: 'chg' }); return 'charge'; } // the 판주 picks the soldiers and answers
@@ -4020,7 +4021,8 @@ function releaseAt(id, light, at) {
   const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && now - p.t < TAP_MS;
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
-  if (still && quick && p.sx !== undefined && !p.secondTap) lastTap = { t: now, x: p.sx, y: p.sy };
+  const firstTap = still && quick && p.sx !== undefined && !p.secondTap;
+  if (firstTap) lastTap = { t: now, x: p.sx, y: p.sy };
   endHold(id, light || !!(h && h.pale), false, p ? now - p.t : undefined);
   if (cmdPointer.has(id)) {
     const c = G.cmds[cmdPointer.get(id)], cx = c ? c.x : 0, cy = c ? c.y : 0;
@@ -4033,7 +4035,8 @@ function releaseAt(id, light, at) {
     else if (p && (p.pick || p.order)) {
       const list = p.pick || p.order.list; G.stats.cmd++; learn('move'); praiseAt('cmd', cx, cy); hintOnce('move', t('hint.move'), 2);
       AU.cmd(ME, panOf(cx)); orderMark(cx, cy);
-      if (p.order && still && quick) lastOrder = { at: now, list };
+      // An intervening tap replaces both the coordinates and their order.
+      if (p.order && firstTap) lastTap.ordered = list;
     }
   }
   // a press where no seal may go: say why, unless it turns out to be the first of two taps
@@ -4075,7 +4078,7 @@ window.addEventListener('blur', () => {
 });
 function resetPointers() {
   press.clear(); cmdPointer.clear(); trail.clear();
-  lastTap.t = 0; lastOrder = null; tapSeq++;
+  lastTap = { t: 0 }; tapSeq++;
 }
 function cancelPointer(id) {
   trail.delete(id); press.delete(id);
