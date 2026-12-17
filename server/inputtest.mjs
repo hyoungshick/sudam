@@ -84,3 +84,30 @@ assert.deepEqual(orders, [
   ['occupied destination', 'pick', 0, false, false],
 ]);
 console.log('double taps only revise their own order');
+
+// Returning to the starting point does not turn a swipe into a king tap.
+for (const offset of [14, 15, 100]) {
+  start();
+  const { x, y } = R.G.sides[1].king;
+  assert.equal(down(41, x, y, 1000), 'deny');
+  R.moveAt(41, x, y + offset);
+  R.moveAt(41, x, y);
+  R.releaseAt(41, false, 1180);
+  assert.equal(tap(42, x, y, 1250), offset < 15 ? 'charge' : 'deny', 'excursion ' + offset);
+  if (offset >= 15) assert.equal(tap(43, x, y, 1350), 'charge');
+}
+
+// A fast closed stroke ends where it began, but is not the first tap
+// of a double tap. The next press must still be able to start a seal.
+{
+  const k = start(), x = k.x + 110, y = k.y + 150;
+  assert.equal(down(1, x, y, 3000), 'hold');
+  for (const [dx, dy] of [[110, 0], [110, 80], [0, 80], [0, 0]]) {
+    R.moveAt(1, x + dx, y + dy);
+  }
+  R.releaseAt(1, false, 3250);
+  assert.equal(R.G.stats.line, 1);
+  assert.equal(down(1, x, y, 3400), 'hold', 'closed stroke consumed the next press');
+  assert.ok(R.G.holds.has(1));
+  R.releaseAt(1, false, 3800);
+}
