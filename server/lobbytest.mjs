@@ -27,9 +27,9 @@ async function waitForResult() {
 window.addEventListener = (k, f) => { if (k === 'keydown') escape = () => f({ key: 'Escape' }); };
 const sockets = [];
 globalThis.WebSocket = class {
-  constructor() { this.readyState = 1; sockets.push(this); }
+  constructor() { this.readyState = 1; this.sent = []; sockets.push(this); }
   close() { this.readyState = 3; this.onclose(); }
-  send() {}
+  send(text) { this.sent.push(JSON.parse(text)); }
   receive(m) { this.onmessage({ data: JSON.stringify(m) }); }
 };
 const R = await loadGame('?notitle&nosw&norender&noscene&api=https://local.invalid');
@@ -195,4 +195,48 @@ const before = sockets.length;
 click('rAgain'); R.onBack(); finish(); await turn();
 assert.equal(screen, 'title');
 assert.equal(sockets.length, before);
+
+// Resigning while the guest's socket is closed must survive reconnect;
+// the host, not the guest, still determines the official outcome.
+account.load = async () => { account.config = { v: 1, legal: {} }; };
+await lobby();
+const disconnected = await wait();
+disconnected.receive({ s: 'ready', role: 'guest', kind: 'quick', seed: 33 });
+const beforeReconnect = sockets.length;
+disconnected.close();
+assert.equal(R.NET.state, 're');
+R.onBack(); click('pQuit');
+assert.ok(!R.G.over, 'a guest must wait for the host result');
+const started = performance.now();
+while (sockets.length === beforeReconnect) {
+  assert.ok(performance.now() - started < 5000, 'guest did not reconnect');
+  await new Promise(resolve => setTimeout(resolve, 25));
+}
+const resumed = sockets.at(-1);
+const resigns = ws => ws.sent.filter(m => m.t === 'rs').length;
+resumed.receive({ s: 'rejoined' });
+assert.equal(resigns(resumed), 1, 'resignation lost when the guest reconnects');
+// If the host was away as well, resend on the peer's return.
+resumed.receive({ s: 'away' });
+resumed.receive({ s: 'back' });
+assert.equal(resigns(resumed), 2, 'resignation lost when the host reconnects');
+assert.ok(!R.G.over, 'retries must not settle the guest result locally');
+R.endGame(0, 'resign');
+await waitForResult();
+resumed.receive({ s: 'back' });
+assert.equal(resigns(resumed), 2, 'a settled result must not send another resignation');
+// Reuse the same table and socket for a fresh game, without leaving the lobby.
+resumed.receive({ s: 'ready', role: 'guest', kind: 'friend', seed: 34 });
+assert.ok(!R.G.over);
+resumed.receive({ s: 'back' });
+assert.equal(resigns(resumed), 2, 'resignation carried over into the next match');
+resumed.receive({ s: 'away' });
+R.onBack(); click('pQuit');
+assert.equal(resigns(resumed), 3, 'connected guest must still send resignation immediately');
+resumed.receive({ s: 'back' });
+assert.equal(resigns(resumed), 4, 'retry an intent sent while the peer was absent');
+R.endGame(0, 'resign');
+await waitForResult();
+click('rQuit'); await turn(); R.onBack();
+
 console.log('lobby ok');

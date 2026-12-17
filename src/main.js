@@ -548,13 +548,18 @@ function splash(x, y, color, n, spread, size) { if (NET.rec && NET.ev.length < 8
 let G = null;
 // 둘이서: which side this device plays (the 판주, who runs the game, is 0; the other device is 1) and the link between them
 let ME = 0;
-const NET = { role: null, link: null, acc: 0, n: 0, bN: 0, bSent: new Map(), fSent: new Map(), bm: new Map(), fm: new Map(), byId: new Map(), overSent: false, ev: [], lead: [], last: [] };
+const NET = { role: null, link: null, resignPending: false, acc: 0, n: 0, bN: 0, bSent: new Map(), fSent: new Map(), bm: new Map(), fm: new Map(), byId: new Map(), overSent: false, ev: [], lead: [], last: [] };
 const netSend = (o) => { if (!NET.link) return; if (o && o.id !== undefined && /^h[bpec]$/.test(o.t)) o = { ...o, id: o.id + '~' + (NET.epoch || 0) }; NET.link.send(o); };
+// A guest's resignation is a match-level intent, not a disposable input event.
+// Retry after either participant reconnects; the host still settles the result.
+function netRetryResign() {
+  if (NET.role === 'guest' && NET.resignPending && G && !G.over && NET.state === 'playing' && NET.link?.open) netSend({ t: 'rs' });
+}
 // this device came back (rejoined), or the other one went away or came back
 function netPeer(m) {
-  if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else netSend({ t: 'full' }); }
+  if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else { netSend({ t: 'full' }); netRetryResign(); } }
   else if (m.s === 'away') { if (G && !G.over) { toast(t('net.away')); netDropHolds(1); } }
-  else if (m.s === 'back') { if (G && !G.over) { toast(t('net.peerBack')); netDropHolds(1); } if (NET.role === 'host') NET.full = true; }
+  else if (m.s === 'back') { if (G && !G.over) { toast(t('net.peerBack')); netDropHolds(1); } if (NET.role === 'host') NET.full = true; else netRetryResign(); }
 }
 // a lost link leaves strokes half made: the other device drops its own (they would never be finished), and the 판주 takes
 // back the other side's with their ki returned (netDropHolds), when the other device goes away, comes back, or the 판주's
@@ -2089,7 +2094,7 @@ function netClear() {
 }
 function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
-  netClear(); NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
+  netClear(); NET.resignPending = false; NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
   AU.init(); netSounds(); newGame('ai', false, { net: role, seed }); AU.playerTeam = ME;
   toast(t(role === 'host' ? 'net.sideL' : 'net.sideR'));
 }
@@ -2239,8 +2244,17 @@ function netSounds() {
   if (NET.wrapped) return; NET.wrapped = true;
   for (const k of NET_SOUNDS) { const f = AU[k]; if (typeof f !== 'function') continue; AU[k] = function (...a) { if (NET.rec && NET.ev.length < 80 && a.every((v) => v === null || typeof v !== 'object')) NET.ev.push(['au', k, a]); return f.apply(AU, a); }; }
 }
-function netResign() { showScreen(null); if (NET.role === 'guest') { netSend({ t: 'rs' }); return; } endGame(1 - ME, 'resign'); netHostTick(1); }
-function netLeave() { NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
+function netResign() {
+  showScreen(null);
+  if (NET.role === 'guest') {
+    NET.resignPending = true;
+    if (!NET.link?.open || NET.state !== 'playing') toast(t('net.retry'));
+    netRetryResign();
+    return;
+  }
+  endGame(1 - ME, 'resign'); netHostTick(1);
+}
+function netLeave() { NET.resignPending = false; NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
 
 function netGuestTick(dt) {
   G.time += dt; if (G.over) return;
@@ -2500,6 +2514,7 @@ function endGame(winner, how) {
   // the device that only draws the game reports how it saw the end too; the server compares the two reports
   if (NET.role === 'guest' && NET.link && !NET.overSent && !['left', 'lost', 'void', 'cut'].includes(how)) { NET.overSent = true; NET.link.send({ s: 'over', w: winner, how }); }
   G.over = { winner, how };
+  NET.resignPending = false;
   // A host can finish a match while browsing pause, rules or settings.
   // Retire those controls before the result animation and final board.
   if (NET.role && curScreen !== null) showScreen(null);
