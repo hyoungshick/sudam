@@ -305,6 +305,12 @@
   #tutorFace svg { width: 100%; height: 100%; display: block; }
   #tutorName { font-size: 15px; color: var(--ink3); line-height: 1; }
   #tutorText { font-size: 15px; line-height: 1.45; color: var(--ink); margin-top: 3px; }
+  #tutorNext { pointer-events: auto; cursor: pointer; float: right; margin: 6px 0 0 12px; padding: 5px 14px 6px; border: none; border-radius: 16px; background: var(--ink); color: var(--paper); font: 600 14px/1 system-ui, sans-serif; }
+  #tutorNext.hidden { display: none; }
+  /* 연습 판: the part of the screen 박 훈장 is talking about */
+  .hl { outline: 3px solid rgba(179,53,42,0.9); outline-offset: 3px; border-radius: 6px; animation: hlPulse 0.9s ease-in-out infinite alternate; }
+  @keyframes hlPulse { from { outline-color: rgba(179,53,42,0.3); } to { outline-color: rgba(179,53,42,0.95); } }
+  body.freeplay #timer.hl { visibility: visible; }
   /* when his voice is heard, he is only a small portrait in the corner (the marks on the board say what to do); a tap shows the words */
   #tutor.voiced { left: calc(12px + env(safe-area-inset-left)); transform: none; padding: 5px; border-radius: 34px; pointer-events: auto; cursor: pointer; }
   #tutor.voiced #tutorBody { display: none; }
@@ -510,7 +516,7 @@
 
 <!-- ======================= in-game HUD -->
 <div id="vign"></div>
-<div id="tutor" class="hidden"><div id="tutorFace"></div><div id="tutorBody"><div id="tutorName" class="brush"></div><div id="tutorText"></div></div></div>
+<div id="tutor" class="hidden"><div id="tutorFace"></div><div id="tutorBody"><div id="tutorName" class="brush"></div><div id="tutorText"></div><button id="tutorNext" class="hidden" type="button">다음 ›</button></div></div>
 <div id="learnIntro"><div id="liNo"></div><div id="liTitle" class="brush"></div><div id="liGoal"></div></div>
 <div id="learnCheer" class="hidden"><div id="lcWord" class="brush"></div><div id="lcStars"></div></div>
 <canvas id="guideCv"></canvas>
@@ -669,11 +675,11 @@
 
       <section class="page">
         <svg data-ta="a12" viewBox="0 0 240 160" role="img" aria-label="진한 낙관과 오래 누른 낙관"><rect class="pap" width="240" height="160" rx="4"/>
-          <rect x="44" y="54" width="22" height="22" fill="#b3352a" transform="rotate(-6 55 65)"/><text data-t="k042" x="49" y="70" font-family="Gowun Batang" font-weight="700" font-size="12" fill="#efe7d6">진</text>
+          <rect x="44" y="54" width="22" height="22" fill="#b3352a" transform="rotate(-6 55 65)"/><text data-t="k042" x="55" y="70" text-anchor="middle" font-family="Sudam Hanja" font-size="14" fill="#efe7d6">陣</text>
           <g class="b"><circle cx="34" cy="56" r="3.5"/><circle cx="76" cy="60" r="3.5"/><circle cx="56" cy="90" r="3.5"/></g>
           <text data-t="k043" class="tb" x="18" y="124">진한 낙관</text><text data-t="k044" class="t" x="14" y="142">떼면 그 자리를 지킨다</text>
           <line x1="120" y1="20" x2="120" y2="140" stroke="#201f23" stroke-opacity=".15" stroke-dasharray="3 4"/>
-          <rect x="168" y="54" width="24" height="24" fill="#b3352a" transform="rotate(-6 180 66)"/><text data-t="k045" x="174" y="71" font-family="Gowun Batang" font-weight="700" font-size="12" fill="#efe7d6">진</text>
+          <rect x="168" y="54" width="24" height="24" fill="#b3352a" transform="rotate(-6 180 66)"/><text data-t="k045" x="180" y="71" text-anchor="middle" font-family="Sudam Hanja" font-size="14" fill="#efe7d6">陣</text>
           <g class="b"><circle cx="209" cy="72" r="3.5"/><circle cx="202" cy="85" r="3.5"/><circle cx="190" cy="93" r="3.5"/><circle cx="174" cy="93" r="3.5"/><circle cx="160" cy="87" r="3.5"/><circle cx="152" cy="75" r="3.5"/><circle cx="151" cy="60" r="3.5"/><circle cx="158" cy="47" r="3.5"/><circle cx="170" cy="39" r="3.5"/><circle cx="186" cy="39" r="3.5"/><circle cx="200" cy="45" r="3.5"/><circle cx="208" cy="57" r="3.5"/><circle cx="197" cy="66" r="3.5"/><circle cx="189" cy="81" r="3.5"/><circle cx="172" cy="81" r="3.5"/><circle cx="163" cy="66" r="3.5"/><circle cx="171" cy="51" r="3.5"/><circle cx="188" cy="51" r="3.5"/></g>
           <text data-t="k046" class="tb" x="138" y="124">오래 누를수록</text><text data-t="k047" class="t" x="134" y="142">병사가 더 많이</text>
         </svg>
