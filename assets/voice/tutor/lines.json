@@ -550,5 +550,89 @@
   "en": "Below it, 'Ki +1.0/s' is how much ki comes back each second. It fills faster the wider your land, so widening your land is how you grow strong.",
   "ja": "その下の「気 +1.0/秒」は一秒に満ちる気の量じゃ。地が広いほど速く満ちるから、地を広げることが力を養う道じゃ。",
   "zh": "下面的“气 +1.0/秒”是每秒回复的气。地越大回得越快，所以扩大地盘就是积蓄力量的办法。"
+ },
+ "dr-land-1": {
+  "ko": "오늘은 땅이 어떻게 집이 되는지 보세. 동그라미 친 우리 병사 둘레가 옅게 물들었지? 이것이 세력일세. 세력만으로는 아직 집이 아니네.",
+  "en": "Today let us see how ground becomes land. See the faint wash round our soldiers in the circle? That is influence. Influence alone is not yet land.",
+  "ja": "今日は土地がどうやって地になるかを見よう。丸で囲んだ味方の兵のまわりが淡く染まっておるじゃろう。これが勢力じゃ。勢力だけではまだ地ではない。",
+  "zh": "今天来看地是怎么变成你的地的。看到圈里我们士兵周围淡淡的颜色了吗？那是势力。光有势力还不算地。"
+ },
+ "dr-land-2": {
+  "ko": "빈 땅을 빙 둘러싸면 안쪽이 통째로 집이 되네. 점선을 따라 원을 그려 보게. 끝을 처음 자리에 가까이 가져가면 원이 닫히네.",
+  "en": "Close empty ground in and all of it becomes land. Draw a circle along the dotted line, bringing the end back near the start to close it.",
+  "ja": "空き地をぐるりと囲めば、内側がまるごと地になる。点線に沿って円を描いてみなされ。終わりを始めの所に近づければ円が閉じる。",
+  "zh": "把空地整个围起来，里面就全成了你的地。沿着虚线画一个圆，最后回到起点附近，圆就闭合了。"
+ },
+ "dr-land-2-pc": {
+  "ko": "빈 땅을 빙 둘러싸면 안쪽이 통째로 집이 되네. 마우스 왼쪽 단추를 누른 채 점선을 따라 원을 그려 보게. 끝을 처음 자리에 가까이 가져가면 원이 닫히네.",
+  "en": "Close empty ground in and all of it becomes land. Hold the left mouse button and drag a circle along the dotted line, bringing the end back near the start to close it.",
+  "ja": "空き地をぐるりと囲めば、内側がまるごと地になる。マウスの左ボタンを押したまま点線に沿って円を描いてみなされ。終わりを始めの所に近づければ円が閉じる。",
+  "zh": "把空地整个围起来，里面就全成了你的地。按住鼠标左键沿着虚线拖出一个圆，最后回到起点附近，圆就闭合了。"
+ },
+ "dr-land-3": {
+  "ko": "이제 금빛 선을 기다리게. 원 안은 아직 세력일 뿐이니, 선이 지나가야 집으로 굳네.",
+  "en": "Now wait for the golden line. Inside the circle is only influence for now; it sets as land when the line passes.",
+  "ja": "では金の線を待ちなされ。円の内はまだ勢力にすぎぬ。線が通って初めて地として固まる。",
+  "zh": "现在等金线。圆里面现在还只是势力，金线扫过才会定成地。"
+ },
+ "dr-land-4": {
+  "ko": "보게, 원 안이 통째로 집이 되었네. 빈 땅을 빙 둘러싼 집은 氣를 더 빨리 채우니, 아래 '기 +/초'가 늘었을 걸세. 집이 넓으면 깃발도 꽂히고 氣가 더 빨리 차지.",
+  "en": "See: everything inside the circle became land. Land that closes in empty ground fills ki faster, so 'Ki +/s' below has gone up. Wide land also gets a banner and fills ki faster still.",
+  "ja": "見なされ、円の内がまるごと地になった。空き地をぐるりと囲んだ地は気を速く満たすから、下の「気 +/秒」が増えたはずじゃ。地が広ければ旗も立ち、気がさらに速く満ちる。",
+  "zh": "看，圆里面整个成了你的地。把空地围起来的地回气更快，所以下面的“气 +/秒”涨了。地大了还会插上旗，回气更快。"
+ },
+ "dr-land-5": {
+  "ko": "동이 무리가 자네 집 안에 뛰어들었네. 같은 싸움이라도 자기 집 안에서 싸우는 쪽은 덜 쓰러지고, 뛰어든 쪽은 더 쉽게 쓰러지네. 지켜보게.",
+  "en": "A band of Dongi's has leapt into your land. In the same fight, the side on its own land falls less and the side that leapt in falls sooner. Watch.",
+  "ja": "トンイの一団がそなたの地に飛び込んできた。同じ戦いでも、自分の地の中で戦う方は倒れにくく、飛び込んだ方は倒れやすい。見ていなされ。",
+  "zh": "童伊的一队兵冲进了你的地。同样是打仗，在自己地里打的一方不容易倒，冲进来的一方更容易倒。看着。"
+ },
+ "dr-land-6": {
+  "ko": "기억하게. 지키는 병사가 떠난 집은 금빛 선이 몇 번 지나가면 사라지네. 집은 둘러싸고, 지키고, 넓히는 것일세.",
+  "en": "Remember: land whose soldiers have left fades after the golden line passes a few times. Land is closed in, kept, and widened.",
+  "ja": "覚えておきなされ。守る兵が去った地は、金の線が何度か通るうちに消える。地とは囲み、守り、広げるものじゃ。",
+  "zh": "记住：守兵离开的地，金线扫过几次就会消失。地要围起来、守住、再扩大。"
+ },
+ "dr-king-1": {
+  "ko": "왕도 바둑돌처럼 여덟 방향 활로가 있네. 자네 왕 둘레의 고리를 보게. 적이 들어온 방향은 고리가 물드네.",
+  "en": "A king has eight ways out, like a Go stone. Look at the ring round your king: the directions enemies have entered are colored.",
+  "ja": "王にも碁石のように八方の活路がある。そなたの王のまわりの輪を見なされ。敵が入った方向は輪が染まる。",
+  "zh": "王也像棋子一样有八个方向的气。看你的王周围的圈，敌人进入的方向，圈就会染色。"
+ },
+ "dr-king-2": {
+  "ko": "동이 병사가 두 방향을 막았네. 아직은 괜찮네. 네 방향 넘게 막혀야 기력이 닳기 시작하지. 강과 판 가장자리도 막힌 방향으로 치네.",
+  "en": "Dongi's soldiers have blocked two directions. That is still safe: strength starts to wear only when four or more are blocked. The river and the edge of the board count as blocked too.",
+  "ja": "トンイの兵が二方向をふさいだ。まだ大丈夫じゃ。四方向以上ふさがれて初めて気力が減り始める。川と盤の端もふさがった方向に数える。",
+  "zh": "童伊的兵堵住了两个方向。还没关系，要堵住四个方向以上，气力才开始减少。河和棋盘边缘也算堵住的方向。"
+ },
+ "dr-king-3": {
+  "ko": "이번엔 다섯 방향일세. 王 막대가 닳는 게 보이나? 여섯이면 더 빨리, 여덟을 다 막으면 단수라 가장 빨리 닳네. 어서 표시한 곳에 진한 낙관을 찍어 왕을 지키게.",
+  "en": "Now five directions. See the 王 bar wearing down? With six it goes faster, and with all eight blocked, atari, fastest of all. Quick, stamp a dark seal on the marked spot to guard your king.",
+  "ja": "今度は五方向じゃ。王の棒が減っておるのが見えるか。六方向ならもっと速く、八方向すべてふさがれれば当たりで最も速く減る。急いで印の所に濃い落款を押して王を守りなされ。",
+  "zh": "这次是五个方向了。看到王条在减少吗？六个方向更快，八个方向全堵住就是叫吃，减得最快。快在标记的地方盖一个浓落款，守住你的王。"
+ },
+ "dr-king-3-pc": {
+  "ko": "이번엔 다섯 방향일세. 王 막대가 닳는 게 보이나? 여섯이면 더 빨리, 여덟을 다 막으면 단수라 가장 빨리 닳네. 어서 표시한 곳을 마우스 왼쪽 단추로 눌러 진한 낙관을 찍고 왕을 지키게.",
+  "en": "Now five directions. See the 王 bar wearing down? With six it goes faster, and with all eight blocked, atari, fastest of all. Quick, hold the left mouse button on the marked spot to stamp a dark seal and guard your king.",
+  "ja": "今度は五方向じゃ。王の棒が減っておるのが見えるか。六方向ならもっと速く、八方向すべてふさがれれば当たりで最も速く減る。急いで印の所をマウスの左ボタンで押して濃い落款を押し、王を守りなされ。",
+  "zh": "这次是五个方向了。看到王条在减少吗？六个方向更快，八个方向全堵住就是叫吃，减得最快。快用鼠标左键在标记的地方按住，盖一个浓落款守住你的王。"
+ },
+ "dr-king-4": {
+  "ko": "잘 막았네. 왕을 지키는 병사가 많을수록 적의 힘이 줄지. 그리고 왕 둘레의 자네 집은 성벽일세. 그 안에 들어온 적은 힘이 4분의 1 줄어드네.",
+  "en": "Well held. The more soldiers guard the king, the weaker the enemy's press. And your land round the king is a castle wall: enemies inside it press with a quarter less strength.",
+  "ja": "よく守った。王を守る兵が多いほど敵の力は弱まる。そして王のまわりのそなたの地は城壁じゃ。その中に入った敵は力が四分の一減る。",
+  "zh": "守得好。守王的兵越多，敌人的力量就越弱。而且王周围你的地就是城墙，进到里面的敌人力量会减少四分之一。"
+ },
+ "dr-king-5": {
+  "ko": "왕은 스스로 적을 피해 움직이지만, 기력은 저절로 차지 않네. 그러니 처음부터 왕 곁에 집을 짓고 지키는 병사를 두게.",
+  "en": "A king steps away from enemies by himself, but his strength never comes back. So build land and keep guards by your king from the start.",
+  "ja": "王は自ら敵を避けて動くが、気力はひとりでには戻らぬ。だから初めから王のそばに地を作り、守る兵を置きなされ。",
+  "zh": "王会自己躲开敌人，但气力不会自己回来。所以一开始就要在王旁边建地、放守兵。"
+ },
+ "dr-king-6": {
+  "ko": "동이 왕도 마찬가지일세. 가장자리나 강가로 몰린 왕은 막힌 방향이 이미 많으니, 그런 왕을 노리게. 오늘 규칙 공부는 여기까지일세.",
+  "en": "The same holds for Dongi's king. A king pushed against the edge or the river already has many sides blocked, so that is the king to go after. That is all the rules for today.",
+  "ja": "トンイの王も同じじゃ。端や川べりに追い込まれた王は、ふさがった方向がもう多い。そういう王を狙いなされ。今日の規則の稽古はここまでじゃ。",
+  "zh": "童伊的王也一样。被逼到边缘或河边的王，被堵住的方向已经很多，要盯住这样的王。今天的规则就学到这里。"
  }
 }

@@ -3667,7 +3667,7 @@ function startScenario(i, again) {
   if (!again && !Q.has('noscene')) {
     const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i, true); };
     if (sc0.prologue) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
-    if (sc0.scene1) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), seen); return; }
+    if (sc0.scene1 && !sc0.noScene) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), seen); return; } // one scene opens each day
   }
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
