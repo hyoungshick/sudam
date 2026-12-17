@@ -84,3 +84,18 @@ assert.deepEqual(orders, [
   ['occupied destination', 'pick', 0, false, false],
 ]);
 console.log('double taps only revise their own order');
+
+// A fast closed stroke ends where it began, but is not the first tap
+// of a double tap. The next press must still be able to start a seal.
+{
+  const k = start(), x = k.x + 110, y = k.y + 150;
+  assert.equal(down(1, x, y, 3000), 'hold');
+  for (const [dx, dy] of [[110, 0], [110, 80], [0, 80], [0, 0]]) {
+    R.moveAt(1, x + dx, y + dy);
+  }
+  R.releaseAt(1, false, 3250);
+  assert.equal(R.G.stats.line, 1);
+  assert.equal(down(1, x, y, 3400), 'hold', 'closed stroke consumed the next press');
+  assert.ok(R.G.holds.has(1));
+  R.releaseAt(1, false, 3800);
+}

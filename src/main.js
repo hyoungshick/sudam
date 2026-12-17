@@ -3905,7 +3905,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = at || performance.now(); if (G) lastActAt = G.time;
   if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
-  press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
+  press.set(id, { t: now, x, y, sx, sy, moved: false });
   const K = G.sides[1 - ME].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50, guest = NET.role === 'guest';
   // the second of two taps
   if (sx !== undefined && lastTap.t > 0 && now >= lastTap.t && now - lastTap.t < TAP2_MS && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
@@ -4036,13 +4036,14 @@ function chargeKing(team, list) {
 }
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
-  const p = press.get(id); if (p) { p.mx = x; p.my = y; }
+  // Returning to the start of a stroke must not turn it back into a tap.
+  const p = press.get(id); if (p && !p.moved && dist(p.x, p.y, x, y) >= 15) p.moved = true;
   // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
   if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
 }
 function releaseAt(id, light, at) {
   const h = G.holds.get(id), p = press.get(id); press.delete(id); const now = at || performance.now();
-  const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && now - p.t < TAP_MS;
+  const still = !!p && !p.moved, quick = !!p && now - p.t < TAP_MS;
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
   const firstTap = still && quick && p.sx !== undefined && !p.secondTap;
