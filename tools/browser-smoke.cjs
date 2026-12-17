@@ -159,7 +159,18 @@ async function run() {
       receive('joined', { seat: 'local' });
       ready(77);
       if (r.MAP.key !== 'seed:77') throw Error('relay map not loaded');
-      r.endGame(0, 'score');
+      // The host keeps simulating while its pause menu is visible. A
+      // resignation can arrive before an already queued Quit click.
+      const click = id => document.getElementById(id).click();
+      const hidden = id => document.getElementById(id).classList.contains('hidden');
+      click('btnPause');
+      if (hidden('pause')) throw Error('expected the host pause menu');
+      socket.onmessage({ data: JSON.stringify({ t: 'rs' }) });
+      const closedPause = hidden('pause');
+      click('pQuit');
+      const keptResult = r.G?.over?.winner === 0 && r.G.over.how === 'resign';
+      r.netHostTick(1);
+      const reported = sent.filter(m => m.s === 'over' && m.w === 0 && m.how === 'resign').length;
       const initial = again.textContent;
       receive('again');
       const invited = again.textContent !== initial;
@@ -168,12 +179,21 @@ async function run() {
       again.click();
       const requests = sent.filter(m => m.s === 'again').length;
       ready(78);
+      click('pQuit');
+      const fresh = !r.G.over;
+      click('btnPause'); click('pOpt');
+      if (hidden('opts')) throw Error('expected settings over the online game');
       r.endGame(1, 'score');
+      const closedOptions = hidden('opts');
       const reset = !again.disabled && again.textContent === initial;
       receive('gone');
       const gone = again.disabled, goneLabel = again.textContent;
       ready(79);
       r.endGame(0, 'score');
+      const capacitor = window.Capacitor;
+      let exits = 0;
+      window.Capacitor = { Plugins: { App: { exitApp() { exits++; } } } };
+      try { r.onBack(); r.onBack(); } finally { window.Capacitor = capacitor; }
       again.click();
       socket.close();
       const disconnected = again.disabled && again.textContent === goneLabel && gone;
@@ -191,10 +211,11 @@ async function run() {
       receive('gone');
       const quick = !again.disabled && again.textContent !== goneLabel;
       r.newGame('ai', false, { opp: r.OPPONENTS[0] });
-      return { closed, quick, invited, waiting, requests, reset, gone, disconnected, restored: r.MAP.key === localMap };
+      return { reported, fresh, closedPause, keptResult, closedOptions, exits, closed, quick, invited, waiting, requests, reset, gone, disconnected, restored: r.MAP.key === localMap };
     });
     console.log({ rematch });
-    assert.deepEqual(rematch, { closed: true, quick: true, invited: true, waiting: true, requests: 1, reset: true,
+    assert.deepEqual(rematch, { reported: 1, fresh: true, closedPause: true, keptResult: true, closedOptions: true, exits: 0,
+      closed: true, quick: true, invited: true, waiting: true, requests: 1, reset: true,
       gone: true, disconnected: true, restored: true });
     // Enter from the roster so the result buttons have a real restart target.
     const terrain = await page.evaluate(() => {

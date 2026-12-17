@@ -2447,10 +2447,14 @@ $('nOthers').onclick = nDo(async () => { const r = await ACC.signOutOthers(); on
 $('nExport').onclick = nDo(async () => { const r = await ACC.export(); if (!r.player) { onlineShow(nErr(r)); return; } delete r.status; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' })); a.download = 'sudam-my-data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
 $('nDelete').onclick = nDo(async () => { if (performance.now() - delArmed > 5000 || !delArmed) { delArmed = performance.now(); onlineShow(t('n.deleteAsk')); return; } delArmed = 0; if (NET.state === 'waiting' || NET.state === 'joining') netLeave(); { const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); } });
 function endGame(winner, how) {
+  if (!G || G.over) return;
   if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
   // the device that only draws the game reports how it saw the end too; the server compares the two reports
   if (NET.role === 'guest' && NET.link && !NET.overSent && !['left', 'lost', 'void', 'cut'].includes(how)) { NET.overSent = true; NET.link.send({ s: 'over', w: winner, how }); }
   G.over = { winner, how };
+  // A host can finish a match while browsing pause, rules or settings.
+  // Retire those controls before the result animation and final board.
+  if (NET.role && curScreen !== null) showScreen(null);
   if (G.mode === '2p') nextSente = winner >= 0 ? 1 - winner : 1 - G.sente;
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
@@ -3238,6 +3242,8 @@ function onBack() {
   if (curScreen === null && G && !G.over) { go('pause'); return; }
   if (curScreen === 'pause') { showScreen(null); return; }
   if (curScreen && curScreen !== 'title') { if (curScreen === 'over') { quitResult(); return; } if (curScreen === 'ending' || curScreen === 'reveal') { clearGame(); go('title'); refreshTitle(); return; } showScreen(back[curScreen] === undefined ? 'title' : back[curScreen]); return; }
+  // No screen is active between the final move and the result panel.
+  if (curScreen !== 'title') return;
   const now = performance.now(); const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
   if (backAt !== null && now - backAt < 2000 && app) { backAt = null; app.exitApp(); return; }
   backAt = now; toast(t('back.exit'));
@@ -3682,11 +3688,21 @@ window.addEventListener('keydown', (e) => {
 $('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true }); };
 $('btnPause').onclick = () => { if (G && !G.over) go('pause'); };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
-$('pResume').onclick = () => showScreen(null);
-$('pOpt').onclick = () => openOpts();
-$('pRules').onclick = () => openRules(0);
-$('pRestart').onclick = () => restart();
-$('pQuit').onclick = () => { if (NET.role && G && !G.over) { netResign(); return; } if (NET.practice) { AU.hush(); clearGame(); NET.practice = false; seekShow(); openOnline(); return; } AU.hush(); clearGame(); showScreen('title'); };
+// A queued tap from a dismissed pause menu must not affect the result
+// or the next match after a rematch starts.
+function pauseAction(action) {
+  return () => { if (curScreen === 'pause' && G && !G.over) action(); };
+}
+$('pResume').onclick = pauseAction(() => showScreen(null));
+$('pOpt').onclick = pauseAction(openOpts);
+$('pRules').onclick = pauseAction(() => openRules(0));
+$('pRestart').onclick = pauseAction(() => restart());
+$('pQuit').onclick = pauseAction(() => {
+  if (NET.role) { netResign(); return; }
+  AU.hush(); clearGame();
+  if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; }
+  showScreen('title');
+});
 function restart(same) { if (NET.role || !lastStart) return; if (!lastStart.opts.scenario && same !== 'same') rerollMap(); if (lastStart.opts.scenario) startScenario(SCENARIOS.indexOf(lastStart.opts.scenario), true); else { AU.init(); newGame(lastStart.mode, true, { ...lastStart.opts, sameTerrain: same === 'same' }); } }
 
 // result
