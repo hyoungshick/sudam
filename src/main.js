@@ -4071,7 +4071,17 @@ canvas.addEventListener('pointermove', (e) => {
   if (G.holds.has(e.pointerId) && e.getCoalescedEvents) { const ce = e.getCoalescedEvents(); for (let i = 0; i < ce.length - 1; i++) { const q = pickFast(ce[i]); if (q) moveAt(e.pointerId, q.x, q.y); } }
   const p = pickGround(e); if (p) moveAt(e.pointerId, p.x, p.y);
 });
-const release = (e) => { if (!G) return; pushTrail(e); releaseAt(e.pointerId, e.type === 'pointerup' && isFlick(e), evAt(e)); };
+const release = (e) => {
+  if (!G) return;
+  const id = e.pointerId;
+  // A quick drag can end beyond the last pointermove, or have none at all.
+  if (!G.over && cmdPointer.has(id)) {
+    const p = pickGround(e);
+    if (p) moveAt(id, p.x, p.y);
+  }
+  pushTrail(e);
+  releaseAt(id, isFlick(e), evAt(e));
+};
 // Losing window focus may leave the page visible with no pointerup.
 function cancelLocalInput() {
   for (const [key, h] of G.holds) if (!NET.role || h.team === ME) cancelHold(key);
