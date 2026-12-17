@@ -269,6 +269,47 @@ async function run() {
     console.log({ retry, next });
     assert.deepEqual(retry, { preserved: true, same: true });
     assert.deepEqual(next, { switched: true, lateStart: false });
+    // Exercise story navigation with scenes enabled. Reproduce a queued
+    // Continue click after Back and a hint requested before the intro timer.
+    await page.evaluate(() => localStorage.setItem('sudam.scen', JSON.stringify({ 'first-game': 1 })));
+    // A requested hint must still play after the 1.5s automatic-line cutoff.
+    await page.route('**/pz-river-hint-*.mp3', async route => {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      await route.continue();
+    });
+    await page.goto('http://127.0.0.1:8231/?notitle&nosw&seed=11');
+    await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
+    const lesson = await page.evaluate(() => {
+      const r = window.__rts, click = selector => document.querySelector(selector).click();
+      click('#mScen'); click('#scenCards .card:nth-child(2)');
+      if (document.querySelector('#prologue').classList.contains('hidden')) throw Error('scene not shown');
+      r.onBack();
+      const list = !document.querySelector('#scen').classList.contains('hidden');
+      click('#prGo');
+      const cancelled = !r.G && !JSON.parse(localStorage.getItem('sudam.scenes') || '{}')['pz-river'];
+      if (!list || !cancelled) throw Error('dismissed lesson advanced');
+      click('#scenCards .card:nth-child(2)');
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      if (document.querySelector('#scen').classList.contains('hidden')) throw Error('Escape lost lesson list');
+      click('#scenCards .card:nth-child(2)'); click('#prGo');
+      click('#btnHint');
+      return { list, cancelled };
+    });
+    assert.deepEqual(lesson, { list: true, cancelled: true });
+    // Restart while the hint is actually playing, after the scheduled
+    // introduction has had a chance to overwrite it.
+    await page.waitForFunction(() => {
+      const { G, AU } = window.__rts;
+      return G.tutor?.key === 'pz.river.hint' && performance.now() - G.tutor.at > 1000 && AU.voiceWait() > 1;
+    });
+    const remaining = await page.evaluate(() => {
+      document.querySelector('#btnPause').click();
+      document.querySelector('#pRestart').click();
+      return window.__rts.AU.voiceWait();
+    });
+    assert.ok(remaining < 0.05, 'previous hint still playing after restart: ' + remaining + 's');
+    await page.waitForFunction(() => window.__rts.G.tutor?.key === 'pz.river.intro');
+    console.log({ lesson, remaining });
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }
