@@ -645,7 +645,7 @@ function newGame(mode, keepMap, opts) {
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
   // noAI: a mission whose rival has sent everything out and has nobody thinking at home
-  G.aiOn = mode === 'ai' && !opts.net && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission)));
+  G.aiOn = mode === 'ai' && !opts.net && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission || sc.drill))); hudMark([]);
   G.frozen = !!(sc && (sc.puzzle || sc.mission)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory();
@@ -2542,6 +2542,7 @@ function endGame(winner, how) {
 }
 function endScenario(result, how) {
   if (G.over) return;
+  hudMark([]);
   G.over = { winner: result === 'win' ? 0 : 1, how: how || 'scenario', result }; document.body.classList.remove('fastfwd');
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
@@ -2696,7 +2697,11 @@ function scenarioAPI() {
     soften: (tag, w) => { for (const s of G.soldiers) if (s.tag === tag) s.infl = w; },
     tagged: (tag) => { let n = 0; for (const s of G.soldiers) if (s.tag === tag) n++; return n; },
     // a tagged band that has an eye of its own (alive for good, as in Go)
-    eyed: (tag) => G.soldiers.some((s) => s.tag === tag && G.time - (s.eyed ?? -9) < 3)
+    eyed: (tag) => G.soldiers.some((s) => s.tag === tag && G.time - (s.eyed ?? -9) < 3),
+    // 연습 판 (drills): the 다음 button pressed since a moment, a press refused since a moment, score panels to point at
+    next: (since) => (G.tutorNextAt || 0) > since, denied: (since) => (G.deniedAt || 0) > since, hud: (ids) => hudMark(ids), kingHP: CFG.kingHP, kingNoSeal: CFG.kingNoSeal,
+    center: (tag) => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.tag === tag) { x += s.x; y += s.y; n++; } return n ? { x: x / n, y: y / n, n } : null; },
+    walkable: (x, y) => walkable(x, y), pc: () => isPC(), unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }
   };
 }
 
@@ -2729,7 +2734,7 @@ function showDeny(team, x, y, kind) {
     for (let dy = -168; dy <= 168; dy += 14) for (let dx = -168; dx <= 168; dx += 14) { const d = Math.hypot(dx, dy); if (d <= 168 && lineGround(x + dx, y + dy) && (G.holds.size ? !lineOK(team, x + dx, y + dy) : placeWhy(team, x + dx, y + dy))) fx.pts.push([x + dx, y + dy, d]); }
   }
   if (kind === 'ki' || kind === 'cap') { const sx = team ? 'R' : 'L', el = kind === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
-  G.denyFx = fx;
+  G.denyFx = fx; G.deniedAt = performance.now();
 }
 // the closed ground shows as a faint wash that fades away; overlapping spots are merged first so the wash stays even
 const denyCv = document.createElement('canvas'), dx2 = denyCv.getContext('2d');
@@ -2796,6 +2801,7 @@ function drawZones(now) {
   const fx = G.denyFx, k = G.sides[1].king; let a = 0;
   for (const h of G.holds.values()) if (h.team === 0) { const e = h.path && h.path.length ? h.path[h.path.length - 1] : [h.x, h.y], d = dist(e[0], e[1], k.x, k.y) - CFG.kingNoSeal; a = Math.max(a, 0.45 * clamp(1 - (d - 80) / 220, 0, 1)); }
   if (fx && fx.kind === 'place' && dist(fx.x, fx.y, k.x, k.y) < CFG.kingNoSeal + 60) a = Math.max(a, 0.9 * (1 - (now - fx.t0) / 1300));
+  if (G.zoneOn) a = Math.max(a, 0.75); // a drill keeps the ring in view while 박 훈장 explains it
   if (a <= 0.02) return;
   gx.save(); gx.setLineDash([4, 7]); gx.lineDashOffset = -now / 80; gx.strokeStyle = 'rgba(155,47,34,' + (a * 0.7).toFixed(3) + ')'; gx.lineWidth = 2; gx.beginPath();
   for (let i = 0; i <= 64; i++) { const an = i / 64 * Math.PI * 2, [x, y] = scr(k.x + Math.cos(an) * CFG.kingNoSeal, k.y + Math.sin(an) * CFG.kingNoSeal); i ? gx.lineTo(x, y) : gx.moveTo(x, y); }
@@ -2820,7 +2826,7 @@ function drawGuide(now) {
     gx.setLineDash([7, 7]); gx.lineDashOffset = -t * 30; gx.lineCap = 'round';
     gx.beginPath(); P.forEach(([x, y], i) => i ? gx.lineTo(x, y) : gx.moveTo(x, y)); gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3.5; gx.stroke(); gx.setLineDash([]);
     // the word goes over the whole stroke (not on it), or under it when the stroke is near the top
-    if ((sc.coach || sc.puzzle || sc.mission) && !(LEARN.path >= LEARNED)) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
+    if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.path >= LEARNED)) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
     ring(P[0][0], P[0][1], 14 + 4 * Math.sin(t * 4), 0.7, 2.5);
     // a finger dot travelling the path
     let L = 0; const seg = []; for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); L += l; }
@@ -2829,10 +2835,12 @@ function drawGuide(now) {
   }
   if (!g.at) return;
   const [x, y] = scr(g.at.x, g.at.y);
+  if (g.kind === 'look') { const ph = (t * 0.7) % 1; ring(x, y, 34 + ph * 26, 0.6 * (1 - ph), 2.5); ring(x, y, 34, 0.85, 3); return; } // 박 훈장 points at something to see, nothing to do
+  if (g.kind === 'tap') { const ph = (t * 1.2) % 1; ring(x, y, 12 + ph * 26, 0.75 * (1 - ph), 3); ring(x, y, 14, 0.9, 3); gx.beginPath(); gx.arc(x, y, 6, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill(); if (!(LEARN.tap >= LEARNED)) guideWord(x, y - 30 < 112 ? y + 34 : y - 30, isPC() ? 'gd.tap.pc' : 'gd.tap'); return; }
   if (g.kind === 'press' || g.kind === 'flick') {
     if (g.area) { const [ax] = scr(g.at.x + g.area, g.at.y), R = Math.abs(ax - x); gx.setLineDash([5, 6]); gx.lineDashOffset = -t * 12; ring(x, y, R, 0.55, 2); gx.setLineDash([]); gx.beginPath(); gx.arc(x, y, R, 0, Math.PI * 2); gx.fillStyle = red + '0.07)'; gx.fill(); }
     const ph = (t * 0.8) % 1; ring(x, y, 12 + ph * 34, 0.75 * (1 - ph), 3); ring(x, y, 16, 0.9, 3);
-    if ((sc.coach || sc.puzzle || sc.mission) && !(LEARN[g.kind] >= LEARNED)) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : 'gd.press');
+    if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN[g.kind] >= LEARNED)) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : 'gd.press');
     gx.beginPath(); gx.arc(x, y, 7, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill();
     if (g.kind === 'flick' && isPC()) {
       gx.save(); gx.translate(x + 24, y - 40); gx.scale(1.6, 1.6); gx.lineWidth = 1.2; gx.strokeStyle = ink + '0.9)'; gx.fillStyle = 'rgba(247,241,228,0.95)';
@@ -2848,8 +2856,8 @@ function drawGuide(now) {
     for (const o of [0, 0.18]) { const q = k - o; if (q > 0 && q < 0.35) ring(x, y, 16 + q * 80, 0.8 * (1 - q / 0.35), 3); }
     // a move to somewhere else: where to drag the second tap
     if (g.kind === 'move' && g.to) { const [tx, ty] = scr(g.to.x, g.to.y), d = Math.hypot(tx - x, ty - y) || 1, ux = (tx - x) / d, uy = (ty - y) / d; gx.save(); gx.setLineDash([6, 7]); gx.lineDashOffset = -now / 40; gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3; gx.beginPath(); gx.moveTo(x + ux * 22, y + uy * 22); gx.lineTo(tx, ty); gx.stroke(); gx.setLineDash([]); gx.fillStyle = red + '0.9)'; gx.beginPath(); gx.moveTo(tx + ux * 12, ty + uy * 12); gx.lineTo(tx - uy * 8, ty + ux * 8); gx.lineTo(tx + uy * 8, ty - ux * 8); gx.closePath(); gx.fill(); gx.restore(); }
-    if (g.kind === 'move') { if ((sc.coach || sc.puzzle || sc.mission) && !(LEARN.move >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.move.pc' : 'gd.move'); }
-    else if ((sc.coach || sc.puzzle || sc.mission) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
+    if (g.kind === 'move') { if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.move >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.move.pc' : 'gd.move'); }
+    else if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
   }
 }
 function drawFrame(dt) {
@@ -3011,7 +3019,7 @@ function fitCamera() {
 
 // ===================================================================== HUD, menu, input
 let toastT = null;
-function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, 1400); }
+function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, Math.min(4200, 1400 + Math.max(0, String(msg).length - 16) * 70)); } // a longer reason stays long enough to read
 // PC: a small card of the five mouse controls during play (click to fold)
 const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
 let pcKeysLang = '';
@@ -3545,7 +3553,7 @@ function renderScen() {
     const prev = i > 0 ? SCENARIOS[i - 1].id : null, locked = i > 0 && !(SCEN[prev] > 0) && !SKIP[prev] && !(st > 0) && !SKIP[sc.id];
     const nextUp = !locked && !(st > 0) && !SKIP[sc.id] && !SCENARIOS.slice(0, i).some((p) => !(SCEN[p.id] > 0) && !SKIP[p.id]);
     const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '') + (nextUp ? ' next' : '');
-    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${sn(sc, 'day')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sc.scene2 ? sn(sc, 'scene2') : ''}</span><span class="st">${st > 0 ? '<i class="stamp hz">勝</i>' : SKIP[sc.id] ? t('scen.skipped') : '<i class="stamp todo"></i>'}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
+    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${sn(sc, 'day')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sc.scene2 ? sn(sc, 'scene2') : sc.sum ? sn(sc, 'sum') : ''}</span><span class="st">${st > 0 ? '<i class="stamp hz">勝</i>' : SKIP[sc.id] ? t('scen.skipped') : '<i class="stamp todo"></i>'}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
     if (locked) b.disabled = true; else b.onclick = () => startScenario(i);
     box.appendChild(b);
   });
@@ -3601,7 +3609,7 @@ function showScene(sc, then) {
 }
 // the story begins once: the first day at the mountain school, 박 훈장 seats 동이 across from the player
 function showPrologue(then, quick) {
-  showScene({ slow: !quick, day: tx('sc.first-game.day', '첫째 날'), cast: ['hunjang', 'dongi'], go: t('pro.go'),
+  showScene({ slow: !quick, day: sn(SCENARIOS.find((s) => s.prologue) || SCENARIOS[0], 'day'), cast: ['hunjang', 'dongi'], go: t('pro.go'),
     lines: [{ text: t('pro.1') }, { text: t('pro.2') }, { who: 'hunjang', text: t('pro.3'), voice: ['tutor', `pro-3-${getLang()}.mp3`] }] },
   () => { saveJSON('sudam.prologue', 1); then(); });
 }
@@ -3630,7 +3638,7 @@ function startScenario(i, again) {
   $('tutor').classList.remove('talking');
   if (!again && !Q.has('noscene')) {
     const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i, true); };
-    if (i === 0) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
+    if (sc0.prologue) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
     if (sc0.scene1) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), seen); return; }
   }
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
@@ -3673,6 +3681,17 @@ const tutorBusy = () => performance.now() < tutorVoiceEnd || tutorPending.size >
 let tutorT = 0;
 const tutorLen = (key) => { const b = TUTV[`${tutorKey(key)}-${getLang()}.mp3`]; return b ? b.duration * 1000 : 6000; };
 $('tutor').addEventListener('pointerdown', (e) => { const el = $('tutor'); if (!el.classList.contains('voiced')) return; e.stopPropagation(); e.preventDefault(); el.classList.toggle('open'); });
+// the parts of the score panels a drill can point at (a bar is marked as a whole)
+const HUD_PART = { kiL: 'kiL', hpL: 'hpL', kiR: 'kiR', hpR: 'hpR' };
+function hudMark(ids) {
+  if (HEADLESS) return;
+  const want = new Set((ids || []).map((id) => HUD_PART[id] ? $(id).parentNode : $(id)).filter(Boolean));
+  for (const el of [...document.querySelectorAll('.hl')]) if (!want.has(el)) el.classList.remove('hl');
+  for (const el of want) el.classList.add('hl');
+}
+// a line read at the player's own pace: the 다음 button (or Enter or Space) goes on
+$('tutorNext').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); if (G && !G.over) { G.tutorNextAt = performance.now(); AU.stone(false); } });
+window.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && curScreen === null && G && !G.over && !$('tutorNext').classList.contains('hidden') && !$('tutor').classList.contains('hidden')) { e.preventDefault(); G.tutorNextAt = performance.now(); } });
 function tutorSay(key, opt) {
   opt = opt || {};
   // Check again after text loading and voice waits. An explicit hint wins
@@ -3695,12 +3714,13 @@ function tutorSay(key, opt) {
   G.tutor = { key, at: performance.now(), sticky: !!opt.sticky };
   const el = $('tutor'); if (!el.dataset.face) { $('tutorFace').innerHTML = portrait('hunjang'); el.dataset.face = '1'; } $('tutorName').textContent = tx('op.hunjang.name', '박 훈장'); $('tutorText').textContent = txt; el.classList.remove('hidden', 'out'); void el.offsetWidth; el.classList.add('in');
   // heard: a small portrait in the corner; not heard (sound off, or no recording yet): the words in a bubble
-  const heard = tutorHeard(key); el.classList.toggle('voiced', heard); el.classList.remove('open');
+  const heard = tutorHeard(key) && !opt.next; el.classList.toggle('voiced', heard); el.classList.remove('open'); // a line read at one's own pace keeps its words in view
+  $('tutorNext').classList.toggle('hidden', !opt.next); if (opt.next) $('tutorNext').textContent = t('tut.next');
   tutorVoice(key, opt.requestedHint);
   clearTimeout(tutorT); if (!opt.sticky) tutorT = setTimeout(() => tutorHide(), heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
 }
 function tutorHide(now) {
-  clearTimeout(tutorT); const el = $('tutor'); if (!el) return; if (G) G.tutor = null;
+  clearTimeout(tutorT); $('tutorNext').classList.add('hidden'); const el = $('tutor'); if (!el) return; if (G) G.tutor = null;
   if (now) { el.classList.add('hidden'); el.classList.remove('in', 'out'); return; }
   el.classList.remove('in'); el.classList.add('out'); setTimeout(() => { if (el.classList.contains('out')) el.classList.add('hidden'); }, 400);
 }
@@ -3905,7 +3925,11 @@ function pressAt(id, x, y, pale, sx, sy, at) {
     if (onKing) { if (chargeKing(ME)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } return 'charge'; }
     const pick = G.soldiers.filter((s) => movable(s) && dist(s.x, s.y, x, y) < MOVE_R);
     showPickRange(x, y);
-    if (!pick.length) { sayWhy(t('deny.nomove')); AU.deny(); return 'deny'; }
+    if (!pick.length) {
+      // say why when the only soldiers here are a line's wall or the king's guards: they keep their place by rule
+      const kept = G.soldiers.filter((s) => s.team === ME && dist(s.x, s.y, x, y) < MOVE_R);
+      sayWhy(t(kept.some((s) => s.mode === 'wall' || s.line) ? 'deny.wall' : kept.some((s) => s.mode === 'guard') ? 'deny.guard' : 'deny.nomove')); AU.deny(); return 'deny';
+    }
     // lifted at once it is a pick; dragged, the band follows the finger from here
     leadBand(id, x, y, pick, false); press.get(id).pick = pick;
     return 'pick';

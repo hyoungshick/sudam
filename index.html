@@ -303,6 +303,12 @@
   #tutorFace svg { width: 100%; height: 100%; display: block; }
   #tutorName { font-size: 15px; color: var(--ink3); line-height: 1; }
   #tutorText { font-size: 15px; line-height: 1.45; color: var(--ink); margin-top: 3px; }
+  #tutorNext { pointer-events: auto; cursor: pointer; float: right; margin: 6px 0 0 12px; padding: 5px 14px 6px; border: none; border-radius: 16px; background: var(--ink); color: var(--paper); font: 600 14px/1 system-ui, sans-serif; }
+  #tutorNext.hidden { display: none; }
+  /* 연습 판: the part of the screen 박 훈장 is talking about */
+  .hl { outline: 3px solid rgba(179,53,42,0.9); outline-offset: 3px; border-radius: 6px; animation: hlPulse 0.9s ease-in-out infinite alternate; }
+  @keyframes hlPulse { from { outline-color: rgba(179,53,42,0.3); } to { outline-color: rgba(179,53,42,0.95); } }
+  body.freeplay #timer.hl { visibility: visible; }
   /* when his voice is heard, he is only a small portrait in the corner (the marks on the board say what to do); a tap shows the words */
   #tutor.voiced { left: calc(12px + env(safe-area-inset-left)); transform: none; padding: 5px; border-radius: 34px; pointer-events: auto; cursor: pointer; }
   #tutor.voiced #tutorBody { display: none; }
@@ -507,7 +513,7 @@
 
 <!-- ======================= in-game HUD -->
 <div id="vign"></div>
-<div id="tutor" class="hidden"><div id="tutorFace"></div><div id="tutorBody"><div id="tutorName" class="brush"></div><div id="tutorText"></div></div></div>
+<div id="tutor" class="hidden"><div id="tutorFace"></div><div id="tutorBody"><div id="tutorName" class="brush"></div><div id="tutorText"></div><button id="tutorNext" class="hidden" type="button">다음 ›</button></div></div>
 <div id="learnIntro"><div id="liNo"></div><div id="liTitle" class="brush"></div><div id="liGoal"></div></div>
 <div id="learnCheer" class="hidden"><div id="lcWord" class="brush"></div><div id="lcStars"></div></div>
 <canvas id="guideCv"></canvas>

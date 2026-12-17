@@ -28,7 +28,128 @@ function midBoard(A, mine, his, noYard) {
   A.settle();
 }
 
+// 연습 판 (drills): the first day of 익히기 is a row of short drills, one gesture or one part of the screen each, before
+// any real game. There is no clock and 동이 sits still. 박 훈장 goes through a list of steps; each says a line
+// (assets/voice/tutor/lines.json, dr-<id>-<n>), may point at the score panels (hud) or at the board (look, or a gesture
+// mark from guide), and waits for the 다음 button (next) or for done(A, S). A step whose gesture has not come after
+// 45 seconds offers the 다음 button too, so nobody is held up by one gesture.
+function drill(id, steps) {
+  const key = (i) => 'dr.' + id + '.' + (i + 1);
+  const start = (A, S) => {
+    const st = A.stats; S.at = performance.now(); S.t0 = A.t; S.offered = false;
+    S.base = { dark: st.dark, line: st.line, cmd: st.cmd, atk: st.atk || 0, dtap: st.dtap };
+    const s = steps[S.i]; if (s.start) s.start(A, S);
+    A.say(key(S.i), { sticky: true, again: true, next: !!s.next }); A.hud(s.hud || []);
+  };
+  return {
+    drill: true, free: true, noAI: true, opp: 'dongi', map: 'lesson', time: 180, ki: [100, 0],
+    tick(A) {
+      const S = A.state; if (S.i === undefined) { S.i = -1; S.born = performance.now(); }
+      if (S.i >= steps.length) return;
+      if (S.i < 0) { if (performance.now() - S.born > 1400) { S.i = 0; start(A, S); } return; }
+      const s = steps[S.i], since = performance.now() - S.at;
+      if (s.tick) s.tick(A, S);
+      if (!s.next && !S.offered && since > 45000) { S.offered = true; A.say(key(S.i), { sticky: true, again: true, next: true }); }
+      const done = since > 500 && ((s.next || S.offered) && A.next(S.at) || (s.done && s.done(A, S)));
+      if (!done) return;
+      S.i++; if (S.i < steps.length) start(A, S); else { S.end = performance.now(); A.hud([]); }
+    },
+    guide(A) {
+      const S = A.state, s = S.i >= 0 && S.i < steps.length ? steps[S.i] : null; if (!s) return null;
+      if (s.guide) return s.guide(A, S);
+      if (s.look) { const p = s.look(A, S); return p ? { kind: 'look', at: p } : null; }
+      return null;
+    },
+    // the last line stays a moment after the 다음 button, then the day goes on
+    check: (A) => A.state.end && performance.now() - A.state.end > 600 ? 'win' : null,
+    timeout: () => 'win',
+    setup() {}
+  };
+}
+const KING = (A, tm) => A.G.sides[tm].king;
+
+const DRILLS = [
+  Object.assign(drill('board', [
+    { next: true },
+    { next: true, look: (A) => KING(A, 0) },
+    { next: true, hud: ['nameL', 'scoreL'] },
+    { next: true, hud: ['kiL'] },
+    { next: true, hud: ['hpL'] },
+    { next: true, hud: ['metaL'] },
+    { next: true, hud: ['timer'] },
+    { next: true, hud: ['sideR'] }
+  ]), { id: 'd-board', prologue: true, day: '첫째 날', title: '판 읽기', tag: '조작', sum: '목표와 화면 보는 법' }),
+
+  Object.assign(drill('seal', [
+    { start: (A, S) => { S.p = A.bestSeal(sealBox(A), 10, []) || A.near(KING(A, 0).x + 140, KING(A, 0).y - 90); },
+      guide: (A, S) => ({ kind: 'press', at: S.p, area: 60 }), done: (A, S) => A.stats.dark > S.base.dark },
+    // the seal must hold more than fifteen: each new seal is counted as it is stamped; three tries are enough
+    { start: (A, S) => { S.pre = new Set(A.G.barracks); S.made = new Set(); S.big = 0; S.p2 = A.bestSeal(sealBox(A), 16, [S.p]) || A.near(KING(A, 0).x + 160, KING(A, 0).y + 110); },
+      tick: (A, S) => { for (const b of A.G.barracks) if (b.team === 0 && !b.anchors && !S.pre.has(b) && !S.made.has(b)) { S.made.add(b); S.big = Math.max(S.big, b.total); } },
+      guide: (A, S) => ({ kind: 'press', at: S.p2, area: 60 }), done: (A, S) => S.big >= 15 || S.made.size >= 3 },
+    { next: true, hud: ['kiL'] },
+    // a press by 동이's king: refused, and the closed ground shows
+    { start: (A, S) => { const E = KING(A, 1), dir = A.riverX(E.y) < E.x ? -1 : 1; S.q = { x: E.x + dir * 150, y: E.y + 40 }; },
+      guide: (A, S) => ({ kind: 'press', at: S.q }), done: (A, S) => A.denied(S.at) || A.stats.dark > S.base.dark },
+    { next: true, start: (A) => A.zone(true) },
+    { start: (A, S) => { A.zone(false); S.p3 = A.bestSeal(sealBox(A), 12, [S.p, S.p2]) || A.near(KING(A, 0).x + 260, KING(A, 0).y); },
+      guide: (A, S) => ({ kind: 'press', at: S.p3, area: 60 }), done: (A, S) => A.stats.dark > S.base.dark },
+    { next: true, hud: ['scoreL'] }
+  ]), { id: 'd-seal', day: '첫째 날', title: '낙관 찍기', tag: '조작', sum: '꾹 눌러 병사 부르기', ki: [120, 0] }),
+
+  Object.assign(drill('line', [
+    { start: (A, S) => { S.w = A.bestWall(bankArcs(A, 0.2, 0.8)) || A.bestWall(bankArcs(A, 0.1, 0.9).concat(A.edgeArcs())); },
+      tick: (A, S) => { if (!A.drawable(S.w) && performance.now() - (S.wt || 0) > 600) { S.wt = performance.now(); S.w = A.bestWall(bankArcs(A, 0.1, 0.9)) || A.bestWall(A.edgeArcs()) || S.w; } },
+      guide: (A, S) => S.w ? { kind: 'path', pts: S.w } : null, done: (A, S) => A.stats.line > S.base.line },
+    { next: true, hud: ['scoreL'] },
+    { start: (A, S) => { S.w = A.bestWall(A.edgeArcs()) || A.bestWall(bankArcs(A, 0.1, 0.9)); },
+      tick: (A, S) => { if (!A.drawable(S.w) && performance.now() - (S.wt || 0) > 600) { S.wt = performance.now(); S.w = A.bestWall(A.edgeArcs()) || A.bestWall(bankArcs(A, 0.1, 0.9)) || S.w; } },
+      guide: (A, S) => S.w ? { kind: 'path', pts: S.w } : null, done: (A, S) => A.stats.line > S.base.line },
+    { next: true }
+  ]), { id: 'd-line', day: '첫째 날', title: '선 긋기', tag: '조작', sum: '그어서 진 치기', ki: [140, 0] }),
+
+  Object.assign(drill('move', [
+    { guide: (A) => { const c = A.center('band'); return c ? { kind: 'tap2', at: c } : null; }, done: (A) => !!A.G.sel },
+    { start: (A, S) => { const c = A.center('band') || KING(A, 0); S.t1 = A.near(c.x + 170, c.y + 40); },
+      guide: (A, S) => A.G.sel ? { kind: 'tap', at: S.t1 } : bandMark(A), done: (A, S) => A.stats.cmd > S.base.cmd },
+    { start: (A, S) => { S.t2 = A.near(A.state.home.x + 120, A.state.home.y - 170); },
+      guide: (A, S) => { const c = A.center('band'); return c ? { kind: 'move', at: c, to: S.t2 } : null; }, done: (A, S) => A.stats.cmd > S.base.cmd },
+    // the attack-move: 동이's few soldiers stand in the way, on our side of the river
+    { start: (A, S) => { const c = A.center('band') || KING(A, 0), K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1; S.foe = A.near(c.x + dir * 150, c.y + 60); A.group(1, S.foe.x, S.foe.y, 5, 'hold', 'foe'); S.t3 = A.near(S.foe.x + dir * 110, S.foe.y + 10); },
+      guide: (A, S) => A.G.sel ? { kind: 'tap2', at: S.t3 } : bandMark(A), done: (A, S) => A.stats.atk > S.base.atk },
+    { start: (A) => A.unpick(), guide: (A) => { const c = A.center('wall'); return c ? { kind: 'tap2', at: c } : null; },
+      done: (A, S) => A.G.soldiers.some((s) => s.tag === 'wall' && s.fixAt !== undefined && s.fixAt >= S.t0) },
+    { next: true }
+  ]), { id: 'd-move', day: '첫째 날', title: '옮기기', tag: '조작', sum: '무리를 골라 옮기기',
+    setup(A) {
+      // a band of ours raised by seals, near the king toward the river, and a line of ours below it (a wall: it cannot be picked)
+      const K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1, S = A.state;
+      S.home = A.near(K.x + dir * 230, K.y - 40); A.group(0, S.home.x, S.home.y, 14, 'hold', 'band');
+      A.ring(0, K.x + dir * 200, K.y + 200, 80, Math.PI * 1.15, Math.PI * 1.85, 11, 'wall', 'wall'); A.settle();
+    } }),
+
+  Object.assign(drill('charge', [
+    { next: true, look: (A) => A.center('raid') },
+    { guide: (A) => ({ kind: 'tap2', at: KING(A, 1) }), done: (A, S) => A.stats.dtap > S.base.dtap },
+    // the day ends when 동이's king falls (a king brought down wins at once), or with the 다음 button if the charge stalls
+    { hud: ['hpR'], done: () => false }
+  ]), { id: 'd-charge', day: '첫째 날', title: '돌격', tag: '조작', sum: '왕을 에워싸 꺾기',
+    setup(A) {
+      // a band of ours already over the river, a little way in front of 동이's king, who has nobody at home
+      const E = KING(A, 1), dir = A.riverX(E.y) < E.x ? -1 : 1, at = { x: E.x + dir * 250, y: E.y };
+      A.group(0, at.x, at.y - 40, 14, 'hold', 'raid'); A.group(0, at.x, at.y + 50, 14, 'hold', 'raid');
+    } })
+];
+// our side of the river near our king, where a first seal makes the most land
+function sealBox(A) { const K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1, x0 = K.x + dir * 60, x1 = K.x + dir * 380; return { x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: K.y - 220, y1: K.y + 220 }; }
+// half rings leaning on our bank of the river. A press must start a little further from the water than a line may run
+// (A.riverArcs starts at the bank itself, where no press is allowed), so these start and end 20 paces from the bank
+function bankArcs(A, y0, y1) { const o = [], K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1; for (let y = y0 * A.H; y <= y1 * A.H; y += 30) for (const r of [90, 110, 130]) { const x = A.riverX(y) - dir * (A.riverHalf + 22); o.push(dir > 0 ? A.arc(x, y, r, Math.PI * 0.5, Math.PI * 1.5, 14) : A.arc(x, y, r, Math.PI * 1.5, Math.PI * 2.5, 14)); } return o; }
+// two taps on the band again, when the pick was let go
+function bandMark(A) { const c = A.center('band'); return c ? { kind: 'tap2', at: c } : null; }
+
 export const SCENARIOS = [
+  ...DRILLS,
   // the first game: a real three-minute game against 동이 as he plays in 혼자서, with 박 훈장 at the player's side.
   // Each new gesture is taught the first time the game calls for it (the board slows until the player has made it,
   // and is skipped with a word if the player already knows it); after that he only puts in a word when the board

@@ -274,5 +274,221 @@
   "en": "You did it on your own. Now you know what encircling is.",
   "ja": "自分でやってのけたな。これで包囲がわかったじゃろう。",
   "zh": "你自己做到了。现在你明白包围是怎么回事了。"
+ },
+ "dr-board-1": {
+  "ko": "어서 오게. 오늘은 수담 두는 법을 처음부터 하나씩 짚어 주겠네. 다 읽었으면 '다음'을 누르게.",
+  "en": "Welcome. Today I will show you Sudam from the very beginning, one thing at a time. Press 'Next' when you have read each word.",
+  "ja": "よく来たな。今日は手談の打ち方を最初から一つずつ教えよう。読み終えたら「次へ」を押しなされ。",
+  "zh": "来了啊。今天我从头一样一样教你下手谈。读完了就按“下一步”。"
+ },
+ "dr-board-2": {
+  "ko": "동그라미 친 이가 자네 왕일세. 강 이쪽이 자네 진영이고, 강 건너가 동이 진영이네.",
+  "en": "The one in the circle is your king. This side of the river is yours; the far bank is Dongi's.",
+  "ja": "丸で囲んだのがそなたの王じゃ。川のこちらがそなたの陣、向こう岸がトンイの陣じゃ。",
+  "zh": "圈起来的就是你的王。河这边是你的阵营，河对岸是童伊的阵营。"
+ },
+ "dr-board-3": {
+  "ko": "위 왼편이 자네 칸일세. 큰 숫자가 자네 집, 곧 차지한 땅의 넓이네. 바둑의 집과 같지.",
+  "en": "The panel at the top left is yours. The big number is your land, the ground you hold, just as in Go.",
+  "ja": "左上がそなたの欄じゃ。大きな数がそなたの地、つまり取った土地の広さじゃ。囲碁の地と同じよ。",
+  "zh": "左上是你的栏。大数字是你的地，也就是占下的地盘大小，和围棋的目一样。"
+ },
+ "dr-board-4": {
+  "ko": "氣 막대는 병사를 부르는 힘일세. 병사 하나에 氣 하나가 들고, 쓰고 나면 저절로 다시 차오르네.",
+  "en": "The 氣 bar is your ki, the strength that calls soldiers. Each soldier costs one ki, and it fills again by itself.",
+  "ja": "氣の棒は兵を呼ぶ力じゃ。兵一人に気が一つ要り、使っても自然にまた満ちてくる。",
+  "zh": "氣条是召兵的力量。一个兵要一点气，用掉后会自己慢慢回满。"
+ },
+ "dr-board-5": {
+  "ko": "王 막대는 왕의 기력이네. 적에게 에워싸이면 닳고, 다 닳으면 그 자리에서 지네. 저절로 차지는 않으니 지켜야 하네.",
+  "en": "The 王 bar is your king's strength. It wears down when enemies close round him, and if it runs out you lose on the spot. It never refills, so guard him.",
+  "ja": "王の棒は王の気力じゃ。敵に囲まれると減り、尽きればその場で負けじゃ。自然には戻らぬから守らねばならん。",
+  "zh": "王条是王的气力。被敌人围住就会减少，耗尽了当场就输。它不会自己回满，要守好。"
+ },
+ "dr-board-6": {
+  "ko": "그 아래는 병사 수일세. 한 나라에 사백 명까지 둘 수 있네.",
+  "en": "Below that is your number of soldiers. A side may have up to four hundred.",
+  "ja": "その下は兵の数じゃ。一つの国に四百人まで置ける。",
+  "zh": "下面是士兵数。一方最多可以有四百个兵。"
+ },
+ "dr-board-7": {
+  "ko": "가운데는 시계일세. 한 판은 삼 분이고, 시간이 다 되면 집과 포로를 더해 많은 쪽이 이기네. 연습하는 동안은 시계를 멈춰 두겠네.",
+  "en": "In the middle is the clock. A game lasts three minutes; when time is up, land and prisoners are added and the larger total wins. I will stop the clock while you practise.",
+  "ja": "真ん中は時計じゃ。一局は三分、時間が来たら地と捕虜を足して多い方の勝ちじゃ。稽古の間は時計を止めておこう。",
+  "zh": "中间是时钟。一局三分钟，时间到了把地和俘虏加起来，多的一方赢。练习时我先把时钟停住。"
+ },
+ "dr-board-8": {
+  "ko": "오른편은 동이 칸일세. 늘 두 칸을 견주어 보게. 이기는 길은 둘, 집을 더 넓히거나 왕을 꺾는 것이네. 이제 손을 써 보세.",
+  "en": "On the right is Dongi's panel. Always compare the two. There are two ways to win: hold more land, or bring down the king. Now let us use our hands.",
+  "ja": "右はトンイの欄じゃ。いつも二つを見比べなされ。勝つ道は二つ、地を広くするか王を倒すかじゃ。さあ、手を動かしてみよう。",
+  "zh": "右边是童伊的栏。要常常比一比两边。赢的路有两条：地更大，或者打倒王。现在动手试试吧。"
+ },
+ "dr-seal-1": {
+  "ko": "빈 땅을 꾹 누르고 있으면 낙관이 찍히고, 누르는 동안 박자에 맞춰 병사가 늘어나네. 표시한 곳을 꾹 눌렀다가 병사가 열 명쯤 모이면 떼게.",
+  "en": "Press and hold on empty ground and a seal is stamped; soldiers gather to the beat while you hold. Press the marked spot, and let go when about ten have gathered.",
+  "ja": "空き地をぐっと押し続けると落款が押され、押している間、拍子に合わせて兵が増える。印の所を押して、兵が十人ほど集まったら離しなされ。",
+  "zh": "在空地上按住，就会盖下落款，按着的时候士兵随着节拍增加。按住标记的地方，聚到十个左右再松手。"
+ },
+ "dr-seal-1-pc": {
+  "ko": "빈 땅에 마우스 왼쪽 단추를 누르고 있으면 낙관이 찍히고, 누르는 동안 박자에 맞춰 병사가 늘어나네. 표시한 곳을 누르고 있다가 병사가 열 명쯤 모이면 떼게.",
+  "en": "Hold the left mouse button on empty ground and a seal is stamped; soldiers gather to the beat while you hold. Hold on the marked spot, and let go when about ten have gathered.",
+  "ja": "空き地でマウスの左ボタンを押し続けると落款が押され、押している間、拍子に合わせて兵が増える。印の所で押し続け、兵が十人ほど集まったら離しなされ。",
+  "zh": "在空地上按住鼠标左键，就会盖下落款，按着的时候士兵随着节拍增加。在标记处按住，聚到十个左右再松开。"
+ },
+ "dr-seal-2": {
+  "ko": "그렇지. 손을 떼면 병사들이 낙관 둘레에 모여 그 자리를 지키네. 이번엔 더 오래 눌러 병사를 열다섯 넘게 모아 보게.",
+  "en": "Just so. When you let go, the soldiers gather round the seal and hold that place. This time hold longer and gather more than fifteen.",
+  "ja": "そうじゃ。離すと兵は落款のまわりに集まってその場を守る。今度はもっと長く押して、十五人より多く集めてみなされ。",
+  "zh": "对了。松手后士兵会围在落款周围守住那里。这次按久一点，聚十五个以上。"
+ },
+ "dr-seal-3": {
+  "ko": "氣 막대를 보게. 병사 하나에 氣 하나씩 들었네. 기다리면 다시 차오르니 아끼지 말고 쓰게.",
+  "en": "Look at the 氣 bar. Each soldier took one ki. It fills again as you wait, so do not hoard it.",
+  "ja": "氣の棒を見なされ。兵一人に気一つずつ使った。待てばまた満ちるから、惜しまず使いなされ。",
+  "zh": "看氣条。每个兵用掉了一点气。等一会儿就会回满，别舍不得用。"
+ },
+ "dr-seal-4": {
+  "ko": "아무 데나 찍을 수는 없네. 산과 돌밭, 동이 집, 동이 병사 바로 옆, 동이 왕 근처는 막혀 있지. 표시한 동이 왕 곁을 눌러 보게.",
+  "en": "You cannot stamp just anywhere. Mountains, stony ground, Dongi's land, right beside his soldiers and near his king are all closed. Press the marked spot by Dongi's king.",
+  "ja": "どこにでも押せるわけではない。山と石原、トンイの地、トンイの兵のすぐ隣、トンイの王の近くはふさがっておる。印をつけたトンイの王のそばを押してみなされ。",
+  "zh": "不是哪里都能盖。山、石滩、童伊的地、童伊士兵的紧旁边、童伊的王附近都不行。按一下标记的童伊王旁边试试。"
+ },
+ "dr-seal-5": {
+  "ko": "보게, 붉은 점선 안은 막힌 땅일세. 강 건너편은 찍을 수는 있어도 氣가 한 배 반 드네.",
+  "en": "See, inside the red dotted ring the ground is closed. Across the river you may stamp, but it costs half as much ki again.",
+  "ja": "見なされ、赤い点線の内は閉ざされた地じゃ。川向こうは押せても、気が一倍半かかる。",
+  "zh": "看，红色虚线里面是不能下的地。河对岸可以盖，但要花一倍半的气。"
+ },
+ "dr-seal-6": {
+  "ko": "이제 표시한 빈 땅에 하나 더 찍어 집을 넓혀 보게.",
+  "en": "Now stamp one more on the marked ground and widen your land.",
+  "ja": "では印の空き地にもう一つ押して、地を広げてみなされ。",
+  "zh": "现在在标记的空地上再盖一个，把地扩大。"
+ },
+ "dr-seal-7": {
+  "ko": "금빛 선이 판을 가로지르면 낙관 둘레가 자네 집으로 굳네. 자네 칸의 집 숫자가 느는 것을 보게.",
+  "en": "When the golden line sweeps across the board, the ground round your seals sets as your land. Watch the number in your panel grow.",
+  "ja": "金の線が盤を横切ると、落款のまわりがそなたの地として固まる。欄の地の数が増えるのを見なされ。",
+  "zh": "金线扫过棋盘时，落款周围就定成你的地。看你栏里的地数变多。"
+ },
+ "dr-line-1": {
+  "ko": "누른 채 손가락을 그으면 붓이 지나간 자리를 따라 병사들이 늘어서 진이 되네. 점선을 따라 그어 보게. 선이 짧게 끝나면 처음에 조금 더 오래 누른 뒤 긋게.",
+  "en": "Hold and draw with your finger, and soldiers line up along the brush stroke. Draw along the dotted line. If the line ends short, hold a little longer at the start before drawing.",
+  "ja": "押したまま指でなぞると、筆の通った跡に兵が並んで陣になる。点線をなぞってみなされ。線が短く終わったら、最初に少し長く押してから引きなされ。",
+  "zh": "按住用手指画，士兵就沿着笔迹排成阵。沿着虚线画画看。线画短了的话，开头多按一会儿再画。"
+ },
+ "dr-line-1-pc": {
+  "ko": "마우스 왼쪽 단추를 누른 채 끌면 지나간 자리를 따라 병사들이 늘어서 진이 되네. 점선을 따라 끌어 보게. 선이 짧게 끝나면 처음에 조금 더 오래 누른 뒤 끌게.",
+  "en": "Hold the left mouse button and drag, and soldiers line up along the way. Drag along the dotted line. If the line ends short, hold a little longer at the start before dragging.",
+  "ja": "マウスの左ボタンを押したまま引くと、通った跡に兵が並んで陣になる。点線に沿って引いてみなされ。線が短く終わったら、最初に少し長く押してから引きなされ。",
+  "zh": "按住鼠标左键拖动，士兵就沿着拖过的地方排成阵。沿着虚线拖拖看。线短了的话，开头多按一会儿再拖。"
+ },
+ "dr-line-2": {
+  "ko": "보게. 강과 판 가장자리는 공짜 담장일세. 강에 기대어 반원을 그으면 적은 병사로 넓은 집을 짓지. 선으로 둘러싼 땅이 집이 되네.",
+  "en": "See: the river and the edge of the board are walls for free. A half ring leaning on the river makes wide land with few soldiers. Ground closed in by lines becomes land.",
+  "ja": "見なされ。川と盤の端はただの塀じゃ。川に寄せて半円を引けば、少ない兵で広い地ができる。線で囲んだ土地が地になるのじゃ。",
+  "zh": "看，河和棋盘边缘都是现成的墙。靠着河画个半圆，用很少的兵就能围出大片地。用线围起来的地就成了你的地。"
+ },
+ "dr-line-3": {
+  "ko": "선의 길이는 그으면서 낼 수 있는 병사 수만큼이네. 이번엔 판 가장자리에 기대어 하나 더 그어 보게.",
+  "en": "A line is only as long as the soldiers you can raise while drawing it. This time draw one more leaning on the edge of the board.",
+  "ja": "線の長さは引きながら出せる兵の数だけじゃ。今度は盤の端に寄せてもう一本引いてみなされ。",
+  "zh": "线的长度取决于画的时候能出多少兵。这次靠着棋盘边缘再画一条。"
+ },
+ "dr-line-4": {
+  "ko": "선 병사는 담장일세. 다가온 적만 상대하고 자리를 떠나지 않네. 짧게 긋고 오래 누르면 남는 병사가 옆에 한 줄 더 서서 벽이 두꺼워지지.",
+  "en": "Line soldiers are a wall. They fight only enemies who come close and never leave their place. Draw short and hold long, and the spare soldiers stand in a second row to thicken the wall.",
+  "ja": "線の兵は塀じゃ。近づく敵だけを相手にし、持ち場を離れぬ。短く引いて長く押せば、余った兵がもう一列並んで塀が厚くなる。",
+  "zh": "线上的兵就是城墙，只对付靠近的敌人，不离开原地。画短一点、按久一点，多出来的兵会在旁边再站一排，墙就更厚。"
+ },
+ "dr-move-1": {
+  "ko": "병사를 옮기려면 먼저 무리를 고르네. 표시한 우리 무리를 두 번 톡톡 누르게.",
+  "en": "To move soldiers, first pick their band. Tap the marked band of ours twice.",
+  "ja": "兵を動かすには、まず一団を選ぶ。印をつけた味方の一団を二度たたきなされ。",
+  "zh": "要调兵，先选中队伍。连点两下标记的我方队伍。"
+ },
+ "dr-move-1-pc": {
+  "ko": "병사를 옮기려면 먼저 무리를 고르네. 표시한 우리 무리를 더블클릭하게.",
+  "en": "To move soldiers, first pick their band. Double-click the marked band of ours.",
+  "ja": "兵を動かすには、まず一団を選ぶ。印をつけた味方の一団をダブルクリックしなされ。",
+  "zh": "要调兵，先选中队伍。双击标记的我方队伍。"
+ },
+ "dr-move-2": {
+  "ko": "골라졌네. 둘레에 고리가 보이지? 이제 갈 곳을 한 번 누르면 무리 모양 그대로 가네. 표시한 곳을 누르게.",
+  "en": "Picked. See the ring round them? Now tap once where they should go, and the band marches there as it stands. Tap the marked spot.",
+  "ja": "選べたな。まわりに輪が見えるじゃろう。行き先を一度押せば、一団はその形のまま進む。印の所を押しなされ。",
+  "zh": "选中了。看到周围的圈了吧？现在点一下要去的地方，队伍就保持原样走过去。点标记的地方。"
+ },
+ "dr-move-2-pc": {
+  "ko": "골라졌네. 둘레에 고리가 보이지? 이제 갈 곳을 한 번 클릭하면 무리 모양 그대로 가네. 표시한 곳을 클릭하게.",
+  "en": "Picked. See the ring round them? Now click once where they should go, and the band marches there as it stands. Click the marked spot.",
+  "ja": "選べたな。まわりに輪が見えるじゃろう。行き先を一度クリックすれば、一団はその形のまま進む。印の所をクリックしなされ。",
+  "zh": "选中了。看到周围的圈了吧？现在单击要去的地方，队伍就保持原样走过去。单击标记的地方。"
+ },
+ "dr-move-3": {
+  "ko": "끌어서 옮길 수도 있네. 무리를 두 번 톡톡 누르되, 두 번째에 손을 떼지 말고 표시한 곳까지 끌어다 놓게.",
+  "en": "You can also drag them. Tap the band twice, keep the second tap down, and drag to the marked spot.",
+  "ja": "引いて動かすこともできる。一団を二度たたき、二度目は指を離さずに印の所まで引いて置きなされ。",
+  "zh": "也可以拖过去。连点两下队伍，第二下别松手，拖到标记的地方再放开。"
+ },
+ "dr-move-3-pc": {
+  "ko": "끌어서 옮길 수도 있네. 무리를 두 번 클릭하되, 두 번째에 단추를 누른 채 표시한 곳까지 끌어다 놓게.",
+  "en": "You can also drag them. Click the band twice, hold the button on the second click, and drag to the marked spot.",
+  "ja": "引いて動かすこともできる。一団を二度クリックし、二度目はボタンを押したまま印の所まで引いて置きなされ。",
+  "zh": "也可以拖过去。双击队伍，第二下按住按键，拖到标记的地方再松开。"
+ },
+ "dr-move-4": {
+  "ko": "갈 곳을 두 번 톡톡 누르면 가는 길에 만나는 적과 싸우며 가네. 무리를 고른 뒤, 동이 병사 너머 표시한 곳을 두 번 톡톡 누르게.",
+  "en": "Tap the destination twice and the band fights whatever it meets on the way. Pick the band, then tap twice on the marked spot beyond Dongi's soldiers.",
+  "ja": "行き先を二度たたけば、道で出会う敵と戦いながら進む。一団を選んでから、トンイの兵の向こうの印を二度たたきなされ。",
+  "zh": "在目的地连点两下，队伍就会一路和遇到的敌人边打边走。先选中队伍，再连点两下童伊士兵后面标记的地方。"
+ },
+ "dr-move-4-pc": {
+  "ko": "갈 곳을 더블클릭하면 가는 길에 만나는 적과 싸우며 가네. 무리를 고른 뒤, 동이 병사 너머 표시한 곳을 더블클릭하게.",
+  "en": "Double-click the destination and the band fights whatever it meets on the way. Pick the band, then double-click the marked spot beyond Dongi's soldiers.",
+  "ja": "行き先をダブルクリックすれば、道で出会う敵と戦いながら進む。一団を選んでから、トンイの兵の向こうの印をダブルクリックしなされ。",
+  "zh": "双击目的地，队伍就会一路和遇到的敌人边打边走。先选中队伍，再双击童伊士兵后面标记的地方。"
+ },
+ "dr-move-5": {
+  "ko": "이번엔 표시한 선 병사를 두 번 톡톡 눌러 보게.",
+  "en": "Now tap the marked line soldiers twice.",
+  "ja": "今度は印をつけた線の兵を二度たたいてみなされ。",
+  "zh": "这次连点两下标记的线上的兵试试。"
+ },
+ "dr-move-5-pc": {
+  "ko": "이번엔 표시한 선 병사를 더블클릭해 보게.",
+  "en": "Now double-click the marked line soldiers.",
+  "ja": "今度は印をつけた線の兵をダブルクリックしてみなされ。",
+  "zh": "这次双击标记的线上的兵试试。"
+ },
+ "dr-move-6": {
+  "ko": "안 골라지지? 선으로 세운 병사는 담장이라 옮길 수 없네. 옮기면 담장에 구멍이 나서 집이 무너지거든. 왕을 지키는 병사도 마찬가지일세. 옮기는 것은 낙관으로 부른 병사뿐이네.",
+  "en": "They would not be picked, would they? Soldiers set by a line are a wall and cannot be moved: moving them would break the wall and your land would fall. The king's guards stay too. Only soldiers raised by a seal can be moved.",
+  "ja": "選べなかったじゃろう。線で並べた兵は塀ゆえ動かせぬ。動かせば塀に穴があいて地が崩れるからじゃ。王を守る兵も同じじゃ。動かせるのは落款で呼んだ兵だけじゃ。",
+  "zh": "选不中吧？用线布下的兵是城墙，不能移动，动了墙就会破，地也就没了。守王的兵也一样。能调动的只有落款召来的兵。"
+ },
+ "dr-charge-1": {
+  "ko": "강 건너 동이 왕 가까이에 우리 병사들이 와 있네. 강은 걸어서 못 건너니, 다리 둘과 여울 하나로 건너왔지.",
+  "en": "Our soldiers have come across the river near Dongi's king. No one can wade the river: they came over one of the two bridges or the ford.",
+  "ja": "川向こうのトンイの王の近くに味方の兵が来ておる。川は歩いて渡れぬから、二つの橋か浅瀬を通って来たのじゃ。",
+  "zh": "我们的兵已经过河来到童伊的王附近了。河不能直接走过去，他们是从两座桥或浅滩过来的。"
+ },
+ "dr-charge-2": {
+  "ko": "동이 왕을 두 번 톡톡 누르게. 강 건너에서 왕 가까이 있는 우리 병사가 모두 여러 쪽에서 에워싸며 돌격하네.",
+  "en": "Tap Dongi's king twice. Every soldier of ours near him across the river charges, closing in from several sides.",
+  "ja": "トンイの王を二度たたきなされ。川向こうで王の近くにいる味方の兵が皆、四方から囲んで突撃するぞ。",
+  "zh": "连点两下童伊的王。河对岸靠近王的我方士兵会全部从几个方向包围冲锋。"
+ },
+ "dr-charge-2-pc": {
+  "ko": "동이 왕을 더블클릭하게. 강 건너에서 왕 가까이 있는 우리 병사가 모두 여러 쪽에서 에워싸며 돌격하네.",
+  "en": "Double-click Dongi's king. Every soldier of ours near him across the river charges, closing in from several sides.",
+  "ja": "トンイの王をダブルクリックしなされ。川向こうで王の近くにいる味方の兵が皆、四方から囲んで突撃するぞ。",
+  "zh": "双击童伊的王。河对岸靠近王的我方士兵会全部从几个方向包围冲锋。"
+ },
+ "dr-charge-3": {
+  "ko": "왕도 바둑돌처럼 여덟 방향 활로가 있네. 막힌 방향이 많을수록 기력이 빨리 닳고, 다 닳으면 시간이 남아도 그 자리에서 이기네. 오른편 王 막대를 보게.",
+  "en": "A king has eight ways out, like a Go stone. The more of them are blocked, the faster his strength wears down, and when it is gone you win at once, whatever the clock says. Watch the 王 bar on the right.",
+  "ja": "王にも碁石のように八方の活路がある。ふさがれた方向が多いほど気力が早く減り、尽きれば時間が残っていてもその場で勝ちじゃ。右の王の棒を見なされ。",
+  "zh": "王也像棋子一样有八个方向的气。堵住的方向越多，气力掉得越快，耗尽了就算还有时间也当场获胜。看右边的王条。"
  }
 }

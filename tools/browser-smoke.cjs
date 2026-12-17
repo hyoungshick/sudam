@@ -80,7 +80,7 @@ async function run() {
     for (let i = 0; i < 2; i++) {
       await page.tap('#btnPause');
       await page.tap('#pRestart');
-      await page.waitForFunction(() => window.__rts.G?.scen?.id === 'first-game' &&
+      await page.waitForFunction(() => window.__rts.G?.scen === window.__rts.SCENARIOS[0] &&
         performance.now() - window.__rts.G.readyAt > 600);
       assert.equal(await page.evaluate(() => window.__rts.G.holds.size), 0);
     }
@@ -271,7 +271,8 @@ async function run() {
     assert.deepEqual(next, { switched: true, lateStart: false });
     // Exercise story navigation with scenes enabled. Reproduce a queued
     // Continue click after Back and a hint requested before the intro timer.
-    await page.evaluate(() => localStorage.setItem('sudam.scen', JSON.stringify({ 'first-game': 1 })));
+    // Every lesson before 강가의 무리 is done, so its card opens with its scene.
+    await page.evaluate(() => { const r = window.__rts, done = {}; for (const sc of r.SCENARIOS) { if (sc.id === 'pz-river') break; done[sc.id] = 1; } localStorage.setItem('sudam.scen', JSON.stringify(done)); });
     // A requested hint must still play after the 1.5s automatic-line cutoff.
     await page.route('**/pz-river-hint-*.mp3', async route => {
       await new Promise(resolve => setTimeout(resolve, 2000));
@@ -281,17 +282,18 @@ async function run() {
     await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
     const lesson = await page.evaluate(() => {
       const r = window.__rts, click = selector => document.querySelector(selector).click();
-      click('#mScen'); click('#scenCards .card:nth-child(2)');
+      const river = '#scenCards .card:nth-child(' + (r.SCENARIOS.findIndex(sc => sc.id === 'pz-river') + 1) + ')';
+      click('#mScen'); click(river);
       if (document.querySelector('#prologue').classList.contains('hidden')) throw Error('scene not shown');
       r.onBack();
       const list = !document.querySelector('#scen').classList.contains('hidden');
       click('#prGo');
       const cancelled = !r.G && !JSON.parse(localStorage.getItem('sudam.scenes') || '{}')['pz-river'];
       if (!list || !cancelled) throw Error('dismissed lesson advanced');
-      click('#scenCards .card:nth-child(2)');
+      click(river);
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       if (document.querySelector('#scen').classList.contains('hidden')) throw Error('Escape lost lesson list');
-      click('#scenCards .card:nth-child(2)'); click('#prGo');
+      click(river); click('#prGo');
       click('#btnHint');
       return { list, cancelled };
     });
@@ -310,6 +312,22 @@ async function run() {
     assert.ok(remaining < 0.05, 'previous hint still playing after restart: ' + remaining + 's');
     await page.waitForFunction(() => window.__rts.G.tutor?.key === 'pz.river.intro');
     console.log({ lesson, remaining });
+    // The first drill is read at the player's pace: each 다음 shows the next line and marks part of the
+    // screen, Enter works like the button, and the last one leads on to the next drill.
+    await page.goto('http://127.0.0.1:8231/?notitle&nosw&noscene&seed=11');
+    await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
+    await page.evaluate(() => { localStorage.removeItem('sudam.scen'); window.__rts.startScenario(0, true); });
+    const marks = [];
+    for (let i = 0; i < 8; i++) {
+      await page.waitForFunction(i => window.__rts.G.scState.i === i && !document.querySelector('#tutorNext').classList.contains('hidden'), i);
+      await page.waitForTimeout(550);
+      marks.push(await page.evaluate(() => [...document.querySelectorAll('.hl')].map(e => e.id || e.firstElementChild?.id).join(',')));
+      if (i === 3) await page.keyboard.press('Enter');
+      else await page.locator('#tutorNext').dispatchEvent('pointerdown');
+    }
+    await page.waitForFunction(() => window.__rts.G?.scen?.id === window.__rts.SCENARIOS[1].id, null, { timeout: 10000 });
+    console.log({ marks });
+    assert.deepEqual(marks, ['', '', 'nameL,scoreL', 'kiL', 'hpL', 'metaL', 'timer', 'sideR']);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 }
