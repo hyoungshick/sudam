@@ -34,12 +34,12 @@ function midBoard(A, mine, his, noYard) {
 // mark from guide), and waits for the 다음 button (next) or for done(A, S). A step whose gesture has not come after
 // 45 seconds offers the 다음 button too, so nobody is held up by one gesture.
 function drill(id, steps) {
-  const key = (i) => 'dr.' + id + '.' + (i + 1);
+  const key = (i) => steps[i].key || 'dr.' + id + '.' + (i + 1);
   const start = (A, S) => {
     const st = A.stats; S.at = performance.now(); S.t0 = A.t; S.offered = false;
     S.base = { dark: st.dark, line: st.line, cmd: st.cmd, atk: st.atk || 0, dtap: st.dtap };
     const s = steps[S.i]; if (s.start) s.start(A, S);
-    A.say(key(S.i), { sticky: true, again: true, next: !!s.next }); A.hud(s.hud || []);
+    A.say(key(S.i), { sticky: true, again: true, next: !!s.next, show: true }); A.hud(s.hud || []);
   };
   return {
     drill: true, free: true, noAI: true, opp: 'dongi', map: 'lesson', time: 180, ki: [100, 0],
@@ -49,8 +49,8 @@ function drill(id, steps) {
       if (S.i < 0) { if (performance.now() - S.born > 1400) { S.i = 0; start(A, S); } return; }
       const s = steps[S.i], since = performance.now() - S.at;
       if (s.tick) s.tick(A, S);
-      if (!A.G.tutor && since > 800) A.say(key(S.i), { sticky: true, again: true, next: !!s.next || S.offered }); // back after a word on why something failed
-      if (!s.next && !S.offered && since > 45000) { S.offered = true; A.say(key(S.i), { sticky: true, again: true, next: true }); }
+      if (!A.G.tutor && since > 800) A.say(key(S.i), { sticky: true, again: true, next: !!s.next || S.offered, show: true, quiet: true }); // back after a word on why something failed
+      if (!s.next && !S.offered && since > 45000) { S.offered = true; A.say(key(S.i), { sticky: true, again: true, next: true, show: true, quiet: true }); }
       const done = since > 500 && ((s.next || S.offered) && A.next(S.at) || (s.done && s.done(A, S)));
       if (!done) return;
       S.i++; if (S.i < steps.length) start(A, S); else { S.end = performance.now(); A.hud([]); }
@@ -74,11 +74,12 @@ const DRILLS = [
     { next: true },
     { next: true, look: (A) => KING(A, 0) },
     { next: true, hud: ['nameL', 'scoreL'] },
-    { next: true, hud: ['kiL', 'metaL'] },
-    { next: true, hud: ['hpL'] },
-    { next: true, hud: ['metaL'] },
-    { next: true, hud: ['timer'] },
-    { next: true, hud: ['sideR'] }
+    { next: true, hud: ['kiL'], key: 'dr.board.4' },
+    { next: true, hud: ['metaL'], key: 'dr.board.4b' },
+    { next: true, hud: ['hpL'], key: 'dr.board.5' },
+    { next: true, hud: ['metaL'], key: 'dr.board.6' },
+    { next: true, hud: ['timer'], key: 'dr.board.7' },
+    { next: true, hud: ['sideR'], key: 'dr.board.8' }
   ]), { id: 'd-board', prologue: true, day: '첫째 날', title: '판 읽기', tag: '조작', sum: '목표와 화면 보는 법' }),
 
   Object.assign(drill('seal', [
@@ -92,14 +93,16 @@ const DRILLS = [
     // a press by 동이's king: refused, and the closed ground shows
     { start: (A, S) => { const E = KING(A, 1), dir = A.riverX(E.y) < E.x ? -1 : 1; S.q = { x: E.x + dir * 150, y: E.y + 40 }; },
       guide: (A, S) => ({ kind: 'press', at: S.q }), done: (A, S) => A.denied(S.at) || A.stats.dark > S.base.dark },
-    { next: true, start: (A) => A.zone(true) },
-    { start: (A, S) => { A.zone(false); S.p3 = A.bestSeal(sealBox(A), 12, [S.p, S.p2]) || A.near(KING(A, 0).x + 260, KING(A, 0).y); },
+    // the red wash first (박 훈장 has just said it, with the button to read it at one's pace), then the ring and the river
+    { next: true, start: (A) => A.zone(true), key: 'why.place' },
+    { next: true, key: 'dr.seal.5' },
+    { key: 'dr.seal.6', start: (A, S) => { A.zone(false); S.p3 = A.bestSeal(sealBox(A), 12, [S.p, S.p2]) || A.near(KING(A, 0).x + 260, KING(A, 0).y); },
       guide: (A, S) => ({ kind: 'press', at: S.p3, area: 60 }), done: (A, S) => A.stats.dark > S.base.dark },
     // the golden line is watched, not just named: the step waits until it has crossed the last seal
     { start: (A, S) => { const b = [...A.G.barracks].reverse().find((o) => o.team === 0 && !o.anchors); S.seal = b ? { x: b.x, y: b.y } : S.p3; S.sx = A.sweepX(); S.crossed = false; },
       tick: (A, S) => { const x = A.sweepX(); if (S.sx >= 0 && x >= 0 && ((S.sx < S.seal.x && x >= S.seal.x) || (S.sx > x && x >= S.seal.x))) S.crossed = true; S.sx = x; },
-      look: (A, S) => S.seal, done: (A, S) => S.crossed && performance.now() - S.at > 2500 },
-    { next: true, hud: ['scoreL'] }
+      look: (A, S) => S.seal, done: (A, S) => S.crossed && performance.now() - S.at > 2500, key: 'dr.seal.7' },
+    { next: true, hud: ['scoreL'], key: 'dr.seal.8' }
   ]), { id: 'd-seal', day: '첫째 날', title: '낙관 찍기', tag: '조작', sum: '꾹 눌러 병사 부르기', ki: [120, 0] }),
 
   Object.assign(drill('line', [
@@ -203,7 +206,7 @@ export const SCENARIOS = [
       const finish = (okKey) => { S.done[S.cur] = 1; S.cur = null; S.g = null; A.slow(false); if (okKey) A.say(okKey, { again: true }); else A.hush(); S.cool = t + 5; };
       // a lesson in progress: its pointer, and its end when the gesture is made (or after a while, so nobody is stuck)
       if (S.cur) {
-        if (!G.tutor && S.curKey && performance.now() - S.real > 800) A.say(S.curKey, { sticky: true, again: true });
+        if (!G.tutor && S.curKey && performance.now() - S.real > 800) A.say(S.curKey, { sticky: true, again: true, quiet: true });
         const gave = performance.now() - S.real > 24000;
         aim();
         if (S.cur === 'seal') { if (st.dark > 0 || gave) { finish(st.dark > 0 ? 'tut.seal_ok' : null); S.cool = t + (st.dark > 0 ? 2.5 : 0.5); } }

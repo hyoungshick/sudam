@@ -3742,9 +3742,9 @@ function tutorSay(key, opt) {
   G.tutor = { key, at: performance.now(), sticky: !!opt.sticky };
   const el = $('tutor'); if (!el.dataset.face) { $('tutorFace').innerHTML = portrait('hunjang'); el.dataset.face = '1'; } $('tutorName').textContent = tx('op.hunjang.name', '박 훈장'); $('tutorText').textContent = txt; el.classList.remove('hidden', 'out'); void el.offsetWidth; el.classList.add('in');
   // heard: a small portrait in the corner; not heard (sound off, or no recording yet): the words in a bubble
-  const heard = tutorHeard(key) && !opt.next; el.classList.toggle('voiced', heard); el.classList.remove('open'); // a line read at one's own pace keeps its words in view
+  const heard = tutorHeard(key) && !opt.next && !opt.show; el.classList.toggle('voiced', heard); el.classList.remove('open'); // a line read at one's own pace keeps its words in view
   $('tutorNext').classList.toggle('hidden', !opt.next); if (opt.next) $('tutorNext').textContent = t('tut.next');
-  tutorVoice(key, opt.requestedHint);
+  if (!opt.quiet) tutorVoice(key, opt.requestedHint); // (quiet: a line shown again after a word on something else)
   clearTimeout(tutorT); if (!opt.sticky) tutorT = setTimeout(() => tutorHide(), heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
 }
 function tutorHide(now) {
