@@ -4045,7 +4045,10 @@ function chargeKing(team, list) {
 }
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
-  const p = press.get(id); if (p) { p.mx = x; p.my = y; }
+  const p = press.get(id); if (p) {
+    p.mx = x; p.my = y;
+    if (!p.moved && dist(p.x, p.y, x, y) >= 15) p.moved = true;
+  }
   // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
   if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
 }
@@ -4054,7 +4057,7 @@ function releaseAt(id, light, at) {
   const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && now - p.t < TAP_MS;
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
-  const firstTap = still && quick && p.sx !== undefined && !p.secondTap;
+  const firstTap = still && !p.moved && quick && p.sx !== undefined && !p.secondTap;
   if (firstTap) lastTap = { t: now, x: p.sx, y: p.sy };
   endHold(id, light || !!(h && h.pale), false, p ? now - p.t : undefined);
   if (cmdPointer.has(id)) {
@@ -4103,7 +4106,12 @@ const release = (e) => {
   if (!G) return;
   const id = e.pointerId;
   // A quick drag can end beyond the last pointermove, or have none at all.
-  if (!G.over && cmdPointer.has(id)) {
+  const h = G.holds.get(id);
+  // Complete a stroke at lift, even when the browser skipped every move.
+  // Don't start filling a new line for a short slip or flick on release.
+  const stroke = h && !h.ghost && (h.line ||
+    Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > (e.pointerType === 'touch' || h.pale ? FLICK_MAX_PX : LINE_MIN_PX));
+  if (!G.over && (cmdPointer.has(id) || stroke)) {
     const p = pickGround(e);
     if (p) moveAt(id, p.x, p.y);
   }
