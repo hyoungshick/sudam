@@ -4094,7 +4094,12 @@ const release = (e) => {
   if (!G) return;
   const id = e.pointerId;
   // A quick drag can end beyond the last pointermove, or have none at all.
-  if (!G.over && cmdPointer.has(id)) {
+  const h = G.holds.get(id);
+  // Complete a stroke at lift, even when the browser skipped every move.
+  // Don't start filling a new line for a short slip or flick on release.
+  const stroke = h && !h.ghost && (h.line ||
+    Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > (e.pointerType === 'touch' || h.pale ? FLICK_MAX_PX : LINE_MIN_PX));
+  if (!G.over && (cmdPointer.has(id) || stroke)) {
     const p = pickGround(e);
     if (p) moveAt(id, p.x, p.y);
   }
