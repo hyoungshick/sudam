@@ -77,6 +77,26 @@ async function run() {
     console.log({ gestures, errors });
     assert.deepEqual(gestures, { started: true, kept: true, second: true, released: true, beforeBlur: true, remaining: 0 });
 
+    // A denied press that moves only on release must not be a first tap.
+    const deniedDrag = await page.evaluate(() => {
+      const r = window.__rts, canvas = document.querySelector('#c');
+      const k = r.G.sides[1].king, before = r.G.stats.dtap;
+      r.scenarioAPI().group(0, k.x - 100, k.y, 6, 'hold', 'denied-drag');
+      const fire = (type, id, dy) => {
+        const [clientX, clientY] = r.scr(k.x, k.y + dy);
+        canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX, clientY, bubbles: true }));
+      };
+      fire('pointerdown', 24, 0);
+      const held = r.G.holds.has(24);
+      fire('pointerup', 24, 190);
+      fire('pointerdown', 25, 0);
+      fire('pointerup', 25, 0);
+      window.dispatchEvent(new Event('blur'));
+      return { held, charges: r.G.stats.dtap - before };
+    });
+    console.log({ deniedDrag });
+    assert.deepEqual(deniedDrag, { held: false, charges: 0 }, 'a skipped drag on the rival king counted as a tap');
+
     // The release may be the first sample past the drag threshold.
     const drag = await page.evaluate(() => {
       const r = window.__rts, canvas = document.querySelector('#c');
