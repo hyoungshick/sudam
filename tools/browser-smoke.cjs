@@ -77,6 +77,26 @@ async function run() {
     console.log({ gestures, errors });
     assert.deepEqual(gestures, { started: true, kept: true, second: true, released: true, beforeBlur: true, remaining: 0 });
 
+    // The release may be the first sample past the drag threshold.
+    const drag = await page.evaluate(() => {
+      const r = window.__rts, canvas = document.querySelector('#c');
+      const k = r.G.sides[0].king, x = k.x + 90, y = k.y;
+      r.scenarioAPI().group(0, x, y, 1, 'hold', 'release');
+      const unit = r.G.soldiers.at(-1), before = r.G.stats.cmd;
+      const fire = (type, pointerId, dy) => {
+        const [clientX, clientY] = r.scr(x, y + dy);
+        canvas.dispatchEvent(new PointerEvent(type, { pointerId, pointerType: 'touch', clientX, clientY, bubbles: true }));
+      };
+      fire('pointerdown', 21, 0);
+      fire('pointerup', 21, 0);
+      fire('pointerdown', 22, 0);
+      const picked = unit.mode === 'cmd';
+      fire('pointerup', 22, 120);
+      return { picked, orders: r.G.stats.cmd - before, selected: !!r.G.sel, moved: unit.ay > y + 90 };
+    });
+    console.log({ drag });
+    assert.deepEqual(drag, { picked: true, orders: 1, selected: false, moved: true });
+
     for (let i = 0; i < 2; i++) {
       await page.tap('#btnPause');
       await page.tap('#pRestart');
