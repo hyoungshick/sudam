@@ -99,13 +99,24 @@ for (const back of [R.onBack, escape]) {
 await lobby();
 const count = sockets.length;
 let finish;
-account.ticket = () => new Promise(resolve => { finish = resolve; });
+const tickets = [];
+account.ticket = () => new Promise(resolve => { tickets.push(resolve); });
 const request = click('nQuick');
 escape();
 await lobby();
-finish('late');
+const freshRequest = click('nFriend');
+assert.equal(tickets.length, 2, 'abandoned ticket request blocked the new lobby button');
+tickets[0]('late');
 await request;
-assert.equal(sockets.length, count);
+assert.equal(sockets.length, count, 'abandoned ticket opened a socket');
+// The old request's completion must not unlock the still-pending new one.
+const repeated = click('nQuick');
+assert.equal(tickets.length, 2, 'old completion unlocked a pending match request');
+tickets[1]('current');
+await freshRequest;
+await repeated;
+assert.equal(sockets.length, count + 1);
+assert.equal(R.NET.how, 'friend', 'a queued click replaced the new match');
 account.ticket = async () => 'test';
 R.onBack();
 
