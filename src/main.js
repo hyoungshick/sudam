@@ -3734,13 +3734,13 @@ function hudMark(ids) {
   for (const el of want) el.classList.add('hl');
 }
 // a line read at the player's own pace: the 다음 button (or Enter or Space) goes on
-$('tutorNext').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); if (G && !G.over) { G.tutorNextAt = performance.now(); AU.stone(false); } });
+$('tutorNext').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); if (curScreen === null && G && !G.over && !$('tutorNext').classList.contains('hidden') && !$('tutor').classList.contains('hidden')) { G.tutorNextAt = performance.now(); AU.stone(false); } });
 window.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && curScreen === null && G && !G.over && !$('tutorNext').classList.contains('hidden') && !$('tutor').classList.contains('hidden')) { e.preventDefault(); G.tutorNextAt = performance.now(); } });
 function tutorSay(key, opt) {
   opt = opt || {};
   // Check again after text loading and voice waits. An explicit hint wins
   // over an earlier automatic introduction, even on a slow connection.
-  if (!G || (opt.intro && (G.over || G.hintRequested))) return;
+  if (!G || (opt.current && !opt.current()) || (opt.intro && (G.over || G.hintRequested))) return;
   // the lines may still be loading at the very start of the first game: try again shortly rather than lose the line
   if (!Object.keys(TUTL).length && (opt.tries || 0) < 20) {
     const lesson = G;

@@ -35,11 +35,16 @@ function midBoard(A, mine, his, noYard) {
 // 45 seconds offers the 다음 button too, so nobody is held up by one gesture.
 function drill(id, steps) {
   const key = (i) => steps[i].key || 'dr.' + id + '.' + (i + 1);
+  const tell = (A, S, opt) => {
+    const i = S.i;
+    A.say(key(i), { sticky: true, again: true, show: true, ...opt, current: () => S.i === i });
+  };
   const start = (A, S) => {
     const st = A.stats; S.at = performance.now(); S.t0 = A.t; S.offered = false;
     S.base = { dark: st.dark, line: st.line, cmd: st.cmd, atk: st.atk || 0, dtap: st.dtap };
     const s = steps[S.i]; if (s.start) s.start(A, S);
-    A.say(key(S.i), { sticky: true, again: true, next: !!s.next, show: true }); A.hud(s.hud || []);
+    // A previous recording can delay the new text. Retire its Next button at once.
+    A.hush(); tell(A, S, { next: !!s.next }); A.hud(s.hud || []);
   };
   return {
     drill: true, free: true, noAI: true, opp: 'dongi', map: 'lesson', time: 180, ki: [100, 0],
@@ -49,9 +54,12 @@ function drill(id, steps) {
       if (S.i < 0) { if (performance.now() - S.born > 1400) { S.i = 0; start(A, S); } return; }
       const s = steps[S.i], since = performance.now() - S.at;
       if (s.tick) s.tick(A, S);
-      if (!A.G.tutor && since > 800) A.say(key(S.i), { sticky: true, again: true, next: !!s.next || S.offered, show: true, quiet: true }); // back after a word on why something failed
-      if (!s.next && !S.offered && since > 45000) { S.offered = true; A.say(key(S.i), { sticky: true, again: true, next: true, show: true, quiet: true }); }
-      const done = since > 500 && ((s.next || S.offered) && A.next(S.at) || (s.done && s.done(A, S)));
+      if (!A.G.tutor && since > 800) tell(A, S, { next: !!s.next || S.offered, quiet: true }); // back after a word on why something failed
+      if (!s.next && !S.offered && since > 45000) { S.offered = true; tell(A, S, { next: true, quiet: true }); }
+      const line = A.G.tutor;
+      // Only a press made after this step's line is actually displayed counts.
+      const next = (s.next || S.offered) && line?.key === key(S.i) && line.at >= S.at && A.next(line.at);
+      const done = since > 500 && (next || (s.done && s.done(A, S)));
       if (!done) return;
       S.i++; if (S.i < steps.length) start(A, S); else { S.end = performance.now(); A.hud([]); }
     },

@@ -9,5 +9,6 @@ console.log(JSON.stringify({ ok, over: G.over, time: Math.round(G.time), score: 
 if (ok) {
   await import('./replaytest.mjs');
   await import('./inputtest.mjs');
+  await import('./lessontest.mjs');
 }
 process.exit(ok ? 0 : 1);
