@@ -730,5 +730,59 @@
   "en": "That is a bridge end held. In the next board Dolsoe will come over the bridges, so watch which one he takes and shut its end.",
   "ja": "これが橋口じゃ。次の盤ではトルセが橋を渡って押し寄せてくる。どの橋から来るかを見て、その端をふさぎなされ。",
   "zh": "这就是桥头。下一盘石头会过桥冲过来，看清他从哪座桥来，就堵住那一头。"
+ },
+ "dr-end-1": {
+  "ko": "오늘은 처음부터 끝까지 두는 날일세. 먼저 끝이 어떻게 셈해지는지 보세. 시간이 다 되면 바둑의 계가처럼 집과 포로를 세네.",
+  "en": "Today we play games from start to finish. First let us see how the end is counted: when time is up, land and prisoners are counted, as in counting a game of Go.",
+  "ja": "今日は始めから終わりまで打つ日じゃ。まず終わりがどう数えられるかを見よう。時間が来たら、囲碁の整地のように地と捕虜を数える。",
+  "zh": "今天要从头到尾下完整盘。先来看结束时怎么数：时间到了，就像围棋数子一样，数地和俘虏。"
+ },
+ "dr-end-2": {
+  "ko": "자네 집 안에 동이 병사 몇이 남아 있지? 대국이 끝났을 때 상대 집 안에 남아 있는 병사는 그 집 임자의 포로가 되네. 바둑에서 죽은 돌을 들어내는 것과 같지.",
+  "en": "See the few soldiers of Dongi's left inside your land? When the game ends, soldiers left inside the other side's land become prisoners of that land's owner, like dead stones taken off in Go.",
+  "ja": "そなたの地の中にトンイの兵が少し残っておるじゃろう。対局が終わったとき、相手の地の中に残った兵はその地の主の捕虜になる。囲碁で死に石を取り上げるのと同じじゃ。",
+  "zh": "看到你的地里还留着几个童伊的兵吗？对局结束时，留在对方地里的兵会成为那块地主人的俘虏，就像围棋里提走死子一样。"
+ },
+ "dr-end-3": {
+  "ko": "거꾸로, 강 건너 동이 집 안에 남은 우리 병사는 끝나는 순간 동이의 포로가 되네.",
+  "en": "The other way round, our soldiers left inside Dongi's land across the river become his prisoners the moment the game ends.",
+  "ja": "逆に、川向こうのトンイの地の中に残った味方の兵は、終わった瞬間にトンイの捕虜になる。",
+  "zh": "反过来，留在河对岸童伊地里的我们的兵，在结束的那一刻就成了童伊的俘虏。"
+ },
+ "dr-end-4": {
+  "ko": "저 무리를 살리세. 두 번 톡톡 눌러 고르고, 우리 땅의 표시한 곳을 한 번 눌러 데려오게.",
+  "en": "Let us save that band. Tap it twice to pick it, then tap the marked spot on our land once to bring it home.",
+  "ja": "あの一団を救おう。二度たたいて選び、味方の地の印の所を一度押して連れ戻しなされ。",
+  "zh": "把那队兵救回来。连点两下选中，再点一下我们地里标记的地方，把它带回来。"
+ },
+ "dr-end-4-pc": {
+  "ko": "저 무리를 살리세. 두 번 클릭해 고르고, 우리 땅의 표시한 곳을 한 번 클릭해 데려오게.",
+  "en": "Let us save that band. Double-click it to pick it, then click the marked spot on our land to bring it home.",
+  "ja": "あの一団を救おう。ダブルクリックで選び、味方の地の印の所を一度クリックして連れ戻しなされ。",
+  "zh": "把那队兵救回来。双击选中，再单击我们地里标记的地方，把它带回来。"
+ },
+ "dr-end-5": {
+  "ko": "점수는 집과 포로를 더한 것일세. 위 두 칸의 집 숫자에, 끝날 때 잡힌 포로가 더해지지. 이제 시계를 돌리겠네.",
+  "en": "The score is land plus prisoners: the land in the two panels above, plus the prisoners taken at the end. Now I will start the clock.",
+  "ja": "点は地と捕虜を足したものじゃ。上の二つの欄の地の数に、終わったときに取った捕虜が足される。では時計を動かそう。",
+  "zh": "分数是地加上俘虏：上面两栏的地数，再加上结束时抓到的俘虏。现在我让时钟走起来。"
+ },
+ "dr-end-6": {
+  "ko": "마지막 열 초는 큰 숫자로 세네. 끝나는 순간 자네 집 안의 동이 병사가 포로로 바뀌는 것을 보게.",
+  "en": "The last ten seconds are counted down in big numbers. Watch Dongi's soldiers inside your land turn into prisoners the moment it ends.",
+  "ja": "最後の十秒は大きな数字で数える。終わった瞬間、そなたの地の中のトンイの兵が捕虜に変わるのを見なされ。",
+  "zh": "最后十秒会用大数字倒数。看着结束的那一刻，你地里童伊的兵变成俘虏。"
+ },
+ "dr-end-end": {
+  "ko": "보게, 집에 포로를 더해 셈이 났네. 끝나기 전에 내 병사는 빼내고, 상대 병사는 내 집 안에 가두어 두게. 이제 동이와 한 판 제대로 두세.",
+  "en": "See: land plus prisoners, and the count is made. Before the end, bring your soldiers out and keep the other side's shut inside your land. Now let us play a proper game with Dongi.",
+  "ja": "見なされ、地に捕虜を足して勘定が出た。終わる前に自分の兵は引き上げ、相手の兵は自分の地の中に閉じ込めておきなされ。では、トンイとちゃんと一局打とう。",
+  "zh": "看，地加上俘虏，数出来了。结束前要把自己的兵撤出来，把对方的兵关在自己地里。现在跟童伊好好下一盘吧。"
+ },
+ "tut-real": {
+  "ko": "이제 배운 것을 모두 써서 동이와 한 판 두세. 삼 분 뒤 집과 포로가 많은 쪽이 이기고, 그 전에 왕을 꺾어도 이기네. 막힐 때만 한마디씩 거들겠네.",
+  "en": "Now use everything you have learnt in a game with Dongi. In three minutes the side with more land and prisoners wins, or bring down his king before that. I will only put in a word when you are stuck.",
+  "ja": "では、学んだことをすべて使ってトンイと一局打とう。三分後に地と捕虜が多い方が勝ち、その前に王を倒しても勝ちじゃ。困ったときだけ一言添えよう。",
+  "zh": "现在用上学过的一切，和童伊下一盘。三分钟后地和俘虏多的一方赢，在那之前打倒王也算赢。你卡住的时候我才插一句。"
  }
 }

@@ -1687,7 +1687,7 @@ function updateGame(dt) {
   G.time += dt;
   if (G.over) return;
   if (snapOn() && G.time - (G.snapT ?? -99) >= SNAP_EVERY) takeSnap();
-  if (!(G.scen && G.scen.free)) G.timeLeft -= dt; // the first lessons have no clock: nothing to lose while learning a gesture
+  if (!(G.scen && G.scen.free) || G.clockOn) G.timeLeft -= dt; // drills have no clock (nothing to lose while learning a gesture) until one starts it
   // Anchor a new board to the music, then advance by elapsed beats only. Audio keeps
   // running in menus and during replay selection. Never settle those skipped columns.
   const audio = AU.running() && SPEEDUP === 1 ? Math.max(0, AU.clockTime()) : null;
@@ -2616,6 +2616,13 @@ function endScenario(result, how) {
     showOverIn(1800);
     return;
   }
+  if (win && sc.count) {
+    // a drill that ends on the count shows it, land and prisoners side by side, with 박 훈장's last word on it
+    fillResult({ big: '勝', small: t('sc.ok', { title: sn(sc, 'title') }), reason: '', stars: null, note: tutorText('dr.' + sc.id.slice(2) + '.end'), table: true,
+      next: next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : null });
+    showOverIn(1400);
+    return;
+  }
   if (win && next) { for (let i = 0; i < 24; i++) setTimeout(() => { if (G) splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2); }, i * 30); setTimeout(() => cheerNext(SCENARIOS.indexOf(next)), 500); return; }
   fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
   showOverIn(1400);
@@ -2726,7 +2733,7 @@ function scenarioAPI() {
     // 연습 판 (drills): the 다음 button pressed since a moment, a press refused since a moment, score panels to point at
     next: (since) => (G.tutorNextAt || 0) > since, denied: (since) => (G.deniedAt || 0) > since, hud: (ids) => hudMark(ids), kingHP: CFG.kingHP, kingNoSeal: CFG.kingNoSeal,
     center: (tag) => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.tag === tag) { x += s.x; y += s.y; n++; } return n ? { x: x / n, y: y / n, n } : null; },
-    walkable: (x, y) => walkable(x, y), pc: () => isPC(), ground: (x, y) => { const t = gridT(x, y); return t === T.MOUNT ? 'mount' : t === T.STONE ? 'stone' : t === T.FOREST ? 'forest' : t === T.BRIDGE ? 'bridge' : t === T.FORD ? 'ford' : t === T.RIVER ? 'river' : 'grass'; }, unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }, sweepX: () => G.sweepCol < 0 ? -1 : (G.sente ? TW - 1 - G.sweepCol : G.sweepCol) * TC + TC / 2
+    walkable: (x, y) => walkable(x, y), pc: () => isPC(), ground: (x, y) => { const t = gridT(x, y); return t === T.MOUNT ? 'mount' : t === T.STONE ? 'stone' : t === T.FOREST ? 'forest' : t === T.BRIDGE ? 'bridge' : t === T.FORD ? 'ford' : t === T.RIVER ? 'river' : 'grass'; }, unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }, clock: (secs) => { G.timeLeft = secs; G.clockOn = true; document.body.classList.remove('freeplay'); }, sweepX: () => G.sweepCol < 0 ? -1 : (G.sente ? TW - 1 - G.sweepCol : G.sweepCol) * TC + TC / 2
   };
 }
 
