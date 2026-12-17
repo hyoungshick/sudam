@@ -156,8 +156,61 @@ function bankArcs(A, y0, y1) { const o = [], K = KING(A, 0), dir = A.riverX(K.y)
 // two taps on the band again, when the pick was let go
 function bandMark(A) { const c = A.center('band'); return c ? { kind: 'tap2', at: c } : null; }
 
-export const SCENARIOS = [
+// 둘째 날 (규칙): what makes land and how a king falls, around the two puzzles of taking and saving a band (rulebook 5 to 7)
+const RULES = [
+  Object.assign(drill('land', [
+    { next: true, look: (A) => A.center('band') },
+    // a whole circle in open ground: its inside becomes land in one go (a closed ring fills ki faster than land against a wall)
+    { start: (A, S) => { S.ring = ringSpot(A); if (S.ring) S.rc = S.ring.c; },
+      tick: (A, S) => { if (!A.drawable(S.ring) && performance.now() - (S.rt || 0) > 700) { S.rt = performance.now(); S.ring = ringSpot(A) || S.ring; if (S.ring) S.rc = S.ring.c; } },
+      guide: (A, S) => S.ring ? { kind: 'path', pts: S.ring } : null, done: (A, S) => A.stats.line > S.base.line },
+    { start: (A, S) => { S.mid = S.rc || A.center('band'); S.sx = A.sweepX(); S.crossed = false; },
+      tick: (A, S) => { const x = A.sweepX(); if (S.sx >= 0 && x >= 0 && ((S.sx < S.mid.x && x >= S.mid.x) || (S.sx > x && x >= S.mid.x))) S.crossed = true; S.sx = x; },
+      look: (A, S) => S.mid, done: (A, S) => S.crossed && performance.now() - S.at > 2500 },
+    { next: true, hud: ['scoreL', 'metaL'] },
+    // 동이's few soldiers leap into the new land: on our own land ours fall less and they fall sooner
+    { start: (A, S) => { const c = S.rc || A.center('band'); A.group(1, c.x, c.y, 7, 'hold', 'foe'); S.c = c; },
+      look: (A, S) => A.center('foe') || S.c, done: (A) => A.tagged('foe') === 0 },
+    { next: true }
+  ]), { id: 'd-land', day: '둘째 날', title: '집과 금빛 선', tag: '규칙', sum: '둘러싸서 집 짓기', ki: [150, 0],
+    scene1: '이튿날 아침, 동이는 어제 진 것이 분했는지 먼저 와 있었다.', scene2: '박 훈장은 오늘은 땅이 집이 되는 법과 왕이 무너지는 법을 가르치겠다고 했다.',
+    setup(A) { const K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1, p = A.near(K.x + dir * 240, K.y - 170); A.group(0, p.x, p.y, 12, 'hold', 'band'); } }),
+
+  keepKing(Object.assign(drill('king', [
+    { next: true, look: (A) => KING(A, 0) },
+    { start: (A, S) => kingPress(A, S, [0.125, -0.125]), next: true, look: (A) => KING(A, 0) },
+    // five sides: his strength wears; a dark seal by him answers it, and the step ends when the press is beaten off
+    { start: (A, S) => { kingPress(A, S, [0.375, -0.375, 0.875]); const K = KING(A, 0); S.p = A.near(K.x + Math.cos(S.toward) * 60, K.y + Math.sin(S.toward) * 60); S.sealAt = 0; },
+      // (the king steps away from the press, so the spot by him is found again whenever it is no longer free)
+      tick: (A, S) => { if (!S.sealAt && A.stats.dark > S.base.dark) S.sealAt = performance.now(); const K = KING(A, 0); if (!S.sealAt && (!A.can(S.p) || Math.hypot(S.p.x - K.x, S.p.y - K.y) > 110)) S.p = A.near(K.x + Math.cos(S.toward) * 60, K.y + Math.sin(S.toward) * 60); },
+      hud: ['hpL'], guide: (A, S) => S.sealAt ? { kind: 'look', at: KING(A, 0) } : { kind: 'press', at: S.p, area: 50 },
+      done: (A, S) => !!S.sealAt && (A.tagged('press') === 0 || (!KING(A, 0).dps && performance.now() - S.sealAt > 6000)) },
+    { next: true, hud: ['hpL'] },
+    { next: true, look: (A) => KING(A, 0) },
+    { next: true, look: (A) => KING(A, 1) }
+  ]), { id: 'd-king', day: '둘째 날', title: '왕', tag: '규칙', sum: '활로와 왕 지키기', ki: [80, 0] }))
+];
+// a drill is not lost: our king's strength is kept from running out while the player learns to answer
+function keepKing(d) { const tick = d.tick; d.tick = (A) => { const K = KING(A, 0); K.hp = Math.max(K.hp, 30); tick(A); }; return d; }
+// a closed circle in open ground on our side, toward the river from our king
+function ringSpot(A) {
+  const K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1;
+  for (const [dx, dy] of [[300, 120], [280, -40], [330, 200], [260, 160], [360, 40]]) {
+    const c = A.openGround((K.x + dir * dx) / A.W, (K.y + dy) / A.H, 100, 0), p = A.arc(c.x, c.y, 80, -Math.PI * 0.5, Math.PI * 1.45, 22);
+    if (A.drawable(p)) { p.c = c; return p; }
+  }
+  return null;
+}
+// 동이's soldiers close on our king from the given directions (in half turns either side of the way toward the river), each
+// in the middle of one of the king's eight sectors (their edges fall on whole eighths of a turn), so each blocks one
+function kingPress(A, S, dirs) {
+  const K = KING(A, 0); S.toward = A.riverX(K.y) > K.x ? 0 : Math.PI;
+  for (const a of dirs) { const an = S.toward + a * Math.PI; A.group(1, K.x + Math.cos(an) * 50, K.y + Math.sin(an) * 50, 3, 'hold', 'press'); }
+}
+
+const LESSONS = [
   ...DRILLS,
+  ...RULES,
   // the first game: a real three-minute game against 동이 as he plays in 혼자서, with 박 훈장 at the player's side.
   // Each new gesture is taught the first time the game calls for it (the board slows until the player has made it,
   // and is skipped with a word if the player already knows it); after that he only puts in a word when the board
@@ -326,7 +379,7 @@ export const SCENARIOS = [
   // The board waits while the player reads it and starts with the first touch; 박 훈장's hint (the 훈수 button) shows
   // marks for a sensible next step, again and again as the board changes.
   {
-    id: 'pz-river', pz: 'river', mission: true, opp: 'dongi', day: '둘째 날', title: '강가의 무리',
+    id: 'pz-river', pz: 'river', mission: true, opp: 'dongi', day: '둘째 날', noScene: true, title: '강가의 무리',
     scene1: '동이는 아침부터 판을 펴 놓고 기다리고 있었다.', scene2: '서두르던 동이의 무리 둘이 강을 건너와 자리를 잡았다.', tag: '잡기',
     goal: '시간이 다 됐을 때 집과 포로로 앞서기', fail: '시간 안에 동이 무리를 다 잡지 못했습니다.',
     tip: '강도 담장입니다. 강을 등진 무리는 반원 하나로 갇힙니다. 기가 모자라면 찰 때까지 기다리세요.',
@@ -379,7 +432,7 @@ export const SCENARIOS = [
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   },
   {
-    id: 'pz-eye', pz: 'eye', mission: true, opp: 'dongi', day: '셋째 날', title: '갇힌 무리',
+    id: 'pz-eye', pz: 'eye', mission: true, opp: 'dongi', day: '둘째 날', noScene: true, title: '갇힌 무리',
     scene1: '강가에서 한 무리를 잃은 동이는 밤새 궁리를 한 모양이었다.', scene2: '이번에는 동이가 먼저 그물을 쳐 왔다.', tag: '살리기',
     goal: '시간이 다 됐을 때 집과 포로로 앞서기', fail: '갇힌 무리를 지키지 못했습니다.',
     tip: '열린 쪽 뒤에도 동이의 선이 있어 걸어 나가기는 어렵습니다. 무리에 붙여 넉넉한 원을 그어 빈 집(눈)을 만드세요.',
@@ -518,3 +571,7 @@ export const SCENARIOS = [
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   }
 ];
+// the order of 익히기: 첫째 날 the controls, 둘째 날 the rules (land, taking a band, saving one, the king), then the rest
+const ORDER = ['d-board', 'd-seal', 'd-line', 'd-move', 'd-charge', 'd-land', 'pz-river', 'pz-eye', 'd-king', 'first-game', 'pz-ford', 'pz-counter'];
+export const SCENARIOS = ORDER.map((id) => LESSONS.find((sc) => sc.id === id));
+if (SCENARIOS.some((sc) => !sc) || SCENARIOS.length !== LESSONS.length) throw Error('익히기 order is missing a lesson');

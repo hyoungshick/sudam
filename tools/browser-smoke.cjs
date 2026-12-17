@@ -350,7 +350,8 @@ async function run() {
     assert.deepEqual(next, { switched: true, lateStart: false });
     // Exercise story navigation with scenes enabled. Reproduce a queued
     // Continue click after Back and a hint requested before the intro timer.
-    // Every lesson before 강가의 무리 is done, so its card opens with its scene.
+    // Every lesson before 강가의 무리 is done. The second day's scene opens its first lesson (집과 금빛 선);
+    // 강가의 무리 itself starts on the board.
     await page.evaluate(() => { const r = window.__rts, done = {}; for (const sc of r.SCENARIOS) { if (sc.id === 'pz-river') break; done[sc.id] = 1; } localStorage.setItem('sudam.scen', JSON.stringify(done)); });
     // A requested hint must still play after the 1.5s automatic-line cutoff.
     await page.route('**/pz-river-hint-*.mp3', async route => {
@@ -361,18 +362,20 @@ async function run() {
     await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
     const lesson = await page.evaluate(() => {
       const r = window.__rts, click = selector => document.querySelector(selector).click();
-      const river = '#scenCards .card:nth-child(' + (r.SCENARIOS.findIndex(sc => sc.id === 'pz-river') + 1) + ')';
-      click('#mScen'); click(river);
+      const card = id => '#scenCards .card:nth-child(' + (r.SCENARIOS.findIndex(sc => sc.id === id) + 1) + ')';
+      const river = card('pz-river'), day = card('d-land');
+      click('#mScen'); click(day);
       if (document.querySelector('#prologue').classList.contains('hidden')) throw Error('scene not shown');
       r.onBack();
       const list = !document.querySelector('#scen').classList.contains('hidden');
       click('#prGo');
-      const cancelled = !r.G && !JSON.parse(localStorage.getItem('sudam.scenes') || '{}')['pz-river'];
+      const cancelled = !r.G && !JSON.parse(localStorage.getItem('sudam.scenes') || '{}')['d-land'];
       if (!list || !cancelled) throw Error('dismissed lesson advanced');
-      click(river);
+      click(day);
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
       if (document.querySelector('#scen').classList.contains('hidden')) throw Error('Escape lost lesson list');
-      click(river); click('#prGo');
+      click(river);
+      if (r.G?.scen?.id !== 'pz-river') throw Error('river lesson did not start on the board');
       click('#btnHint');
       return { list, cancelled };
     });
