@@ -29,5 +29,6 @@ b.close(); assert.equal((await next(a)).s, 'away');
 const b2 = await open('ROOM1&seat=' + jb.seat); assert.equal((await next(b2)).role, rb.role); assert.equal((await next(a)).s, 'back');
 const bad = await open('ROOM1&seat=nope'); assert.equal((await next(bad)).why, 'gone');
 a.close(); b2.close(); wss.close();
+await import('./stalltest.mjs');
 await import('./lobbytest.mjs');
 console.log('net ok'); process.exit(0);

@@ -2085,7 +2085,7 @@ function netRating(m) {
 function netClear() {
   for (const o of NET.bm.values()) { if (o.mesh) { scene.remove(o.mesh); o.mesh.material.dispose(); } if (o.stroke) { scene.remove(o.stroke); o.stroke.geometry.dispose(); } }
   for (const m of NET.fm.values()) { scene.remove(m); disposeGroup(m); }
-  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false; NET.ev = []; NET.lead = []; NET.last = []; NET.sent = new Map(); NET.land = null; NET.full = false; NET.bytes = 0; NET.gotAt = 0;
+  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false; NET.ev = []; NET.lead = []; NET.last = []; NET.sent = new Map(); NET.land = null; NET.full = false; NET.bytes = 0; NET.gotAt = null;
 }
 function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
@@ -2168,8 +2168,10 @@ function netHostInput(m) {
 // ---- the other device
 function netApply(buf) {
   if (!G) return; let S; try { S = decodeSnap(buf, G.settled.length); } catch (_) { return; }
-  const h = S.head; NET.gotAt = performance.now(); NET.bytes += buf.byteLength;
+  const h = S.head;
   if (h.full) { const role = NET.role, code = NET.code, seat = NET.seat, link = NET.link, state = NET.state; G.soldiers = []; netClear(); Object.assign(NET, { role, code, seat, link, state }); } // everything again after a break
+  // A full snapshot clears network counters; record its arrival after that reset.
+  NET.gotAt = performance.now(); NET.bytes += buf.byteLength;
   for (const r of S.sol) {
     let s = NET.byId.get(r.id);
     if (!s) { s = { id: r.id, team: r.team, x: r.x, y: r.y, vx: 0, vy: 0, mode: 'hold', ax: r.x, ay: r.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: NET.n ? 0 : 1, flash: 0, rethink: 9, dodge: 1, engaged: 0, yaw: r.yaw, atari: 0 }; NET.byId.set(r.id, s); G.soldiers.push(s); }
@@ -2252,9 +2254,11 @@ function netGuestTick(dt) {
   // the shading of whose ground it is becoming is worked out here from the soldiers drawn, as the 판주 does
   G.terrT = (G.terrT || 0) - dt; if (G.terrT <= 0) { G.terrT = 0.25; computeTerritory(); }
   for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 0.5);
-  if (NET.gotAt && NET.state === 'playing' && performance.now() - NET.gotAt > 4000 && performance.now() - (NET.stallAt || 0) > 6000) { NET.stallAt = performance.now(); toast(t('net.stall')); }
+  // Until the first board arrives, measure from when this match was ready.
+  const now = performance.now(), lastBoardAt = NET.gotAt ?? G.readyAt;
+  if (NET.state === 'playing' && now - lastBoardAt > 4000 && now - (NET.stallAt || 0) > 6000) { NET.stallAt = now; toast(t('net.stall')); }
   // nothing at all for ten seconds: the link may be dead without the network having said so (a phone that changed from Wi-Fi to mobile data). Open a new one; the seat is kept
-  if (NET.gotAt && NET.state === 'playing' && NET.link && performance.now() - NET.gotAt > 10000) { NET.gotAt = performance.now(); NET.link.drop(); }
+  if (NET.state === 'playing' && NET.link && now - lastBoardAt > 10000) { NET.gotAt = now; NET.link.drop(); }
   updateHud();
 }
 // ---- the online screen: sign in, choose a name, make or join a room
