@@ -208,9 +208,54 @@ function kingPress(A, S, dirs) {
   for (const a of dirs) { const an = S.toward + a * Math.PI; A.group(1, K.x + Math.cos(an) * 50, K.y + Math.sin(an) * 50, 3, 'hold', 'press'); }
 }
 
+// 셋째 날 (지형): reading the ground on 굽은 강, the board 혼자서 starts on (rulebook 8 and 9), then holding a bridge end.
+// The spots below are on our side of 굽은 강 (maps/river-bend.json); each is searched for nearby in case the map changes.
+const RB = { mount: { x: 665, y: 380 }, stones: { x: 452, y: 284 }, forest: { x: 517, y: 610 } };
+const TERRAIN = [
+  Object.assign(drill('terrain', [
+    { next: true, look: (A) => KING(A, 0) },
+    // a press on the mountain and one on the stones: both refused, and 박 훈장 says what each ground does
+    { start: (A, S) => { S.m = groundOf(A, RB.mount, 'mount'); }, guide: (A, S) => ({ kind: 'press', at: S.m }), done: (A, S) => A.denied(S.at) },
+    { next: true, look: (A, S) => S.m },
+    { start: (A, S) => { S.s = groundOf(A, RB.stones, 'stone'); }, guide: (A, S) => ({ kind: 'press', at: S.s }), done: (A, S) => A.denied(S.at) },
+    // a band sent straight over the mountain: it slows on the slope for all to see
+    { start: (A, S) => { const m = S.m, c = A.center('band'); S.to = A.near(m.x + (m.x - c.x) * 0.6, m.y + (m.y - c.y) * 0.6); },
+      guide: (A, S) => { const c = A.center('band'); return c ? { kind: 'move', at: c, to: S.to } : null; }, done: (A, S) => A.stats.cmd > S.base.cmd },
+    { next: true, look: (A) => A.center('band') },
+    { next: true, look: (A) => groundOf(A, RB.forest, 'forest') },
+    { next: true, look: (A, S) => S.m }
+  ]), { id: 'd-terrain', day: '셋째 날', title: '산과 숲', tag: '지형', sum: '땅의 생김새 읽기', map: 'river-bend', opp: 'dolsoe', ki: [100, 0],
+    scene1: '나뭇짐을 지고 지나가던 돌쇠가 마루 끝에 걸터앉았다.', scene2: '구경만 하겠다던 그가 어느새 동이 자리에 앉아 있었다.', sceneSay: 'hello',
+    setup(A) { const K = KING(A, 0); const p = A.near(K.x + 160, K.y + 10); A.group(0, p.x, p.y, 12, 'hold', 'band'); } }),
+
+  Object.assign(drill('cross', [
+    { next: true, look: (A) => crossing(A, 0) },
+    { next: true, look: (A) => crossing(A, 0) },
+    { next: true, look: (A) => crossing(A, 2) },
+    { start: (A, S) => { S.b = crossing(A, 1); }, guide: (A, S) => ({ kind: 'press', at: S.b }), done: (A, S) => A.denied(S.at) },
+    // a half ring before our end of the bridge, open toward the river: the way over is shut with few soldiers
+    { start: (A, S) => { S.ring = bridgeRing(A, 1); }, guide: (A, S) => S.ring ? { kind: 'path', pts: S.ring } : null, done: (A, S) => A.stats.line > S.base.line },
+    { next: true, look: (A) => crossing(A, 1) }
+  ]), { id: 'd-cross', day: '셋째 날', title: '다리와 여울', tag: '지형', sum: '세 길목과 다리 끝 막기', map: 'river-bend', opp: 'dolsoe', ki: [120, 0] })
+];
+// the ground of a kind nearest a spot (the spot itself when the map has moved it)
+function groundOf(A, p, kind) {
+  for (let r = 0; r <= 120; r += 10) for (let a = 0; a < 6.28; a += 0.4) { const x = p.x + Math.cos(a) * r, y = p.y + Math.sin(a) * r; if (A.ground(x, y) === kind) return { x, y }; }
+  return p;
+}
+// the two bridges (0 and 1, top first) and the ford (2), where they cross the river
+function crossing(A, i) { const C = A.crossings(), y = C[i]; return { x: A.riverX(y), y }; }
+// a half ring on our bank before a bridge, its ends on the bank and its middle a little way inland
+function bridgeRing(A, i) {
+  const K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1, b = crossing(A, i), cx = b.x - dir * (A.riverHalf + 24);
+  for (const r of [80, 90, 70, 100]) { const p = dir > 0 ? A.arc(cx, b.y, r, Math.PI * 0.5, Math.PI * 1.5, 14) : A.arc(cx, b.y, r, -Math.PI * 0.5, Math.PI * 0.5, 14); if (A.drawable(p)) return p; }
+  return null;
+}
+
 const LESSONS = [
   ...DRILLS,
   ...RULES,
+  ...TERRAIN,
   // the first game: a real three-minute game against 동이 as he plays in 혼자서, with 박 훈장 at the player's side.
   // Each new gesture is taught the first time the game calls for it (the board slows until the player has made it,
   // and is skipped with a word if the player already knows it); after that he only puts in a word when the board
@@ -487,7 +532,7 @@ const LESSONS = [
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   },
   {
-    id: 'pz-ford', pz: 'ford', mission: true, noAI: true, opp: 'dolsoe', day: '넷째 날', title: '다리목',
+    id: 'pz-ford', pz: 'ford', mission: true, noAI: true, opp: 'dolsoe', day: '셋째 날', title: '다리목', noScene: true, // (its scene, 돌쇠 sitting down, now opens the third day)
     scene1: '나뭇짐을 지고 지나가던 돌쇠가 마루 끝에 걸터앉았다.', scene2: '구경만 하겠다던 그가 어느새 동이 자리에 앉아 있었다.', sceneSay: 'hello', tag: '수비',
     goal: '시간이 다 됐을 때 집과 포로로 앞서기', fail: '왕 기력이 절반 아래로 떨어졌습니다.',
     tip: '적이 어느 다리로 오는지 보고 다리 끝을 선으로 막으세요. 왕 곁에는 진한 낙관을 찍으세요.',
@@ -571,7 +616,8 @@ const LESSONS = [
     timeout: (A) => A.G.score[0] > A.G.score[1] ? 'win' : 'lose'
   }
 ];
-// the order of 익히기: 첫째 날 the controls, 둘째 날 the rules (land, taking a band, saving one, the king), then the rest
-const ORDER = ['d-board', 'd-seal', 'd-line', 'd-move', 'd-charge', 'd-land', 'pz-river', 'pz-eye', 'd-king', 'first-game', 'pz-ford', 'pz-counter'];
+// the order of 익히기: 첫째 날 the controls, 둘째 날 the rules (land, taking a band, saving one, the king), 셋째 날 the
+// ground (mountains, forests, stones, the crossings, holding a bridge end), then the rest
+const ORDER = ['d-board', 'd-seal', 'd-line', 'd-move', 'd-charge', 'd-land', 'pz-river', 'pz-eye', 'd-king', 'd-terrain', 'd-cross', 'pz-ford', 'first-game', 'pz-counter'];
 export const SCENARIOS = ORDER.map((id) => LESSONS.find((sc) => sc.id === id));
 if (SCENARIOS.some((sc) => !sc) || SCENARIOS.length !== LESSONS.length) throw Error('익히기 order is missing a lesson');

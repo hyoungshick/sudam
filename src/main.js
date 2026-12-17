@@ -2726,7 +2726,7 @@ function scenarioAPI() {
     // 연습 판 (drills): the 다음 button pressed since a moment, a press refused since a moment, score panels to point at
     next: (since) => (G.tutorNextAt || 0) > since, denied: (since) => (G.deniedAt || 0) > since, hud: (ids) => hudMark(ids), kingHP: CFG.kingHP, kingNoSeal: CFG.kingNoSeal,
     center: (tag) => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.tag === tag) { x += s.x; y += s.y; n++; } return n ? { x: x / n, y: y / n, n } : null; },
-    walkable: (x, y) => walkable(x, y), pc: () => isPC(), unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }, sweepX: () => G.sweepCol < 0 ? -1 : (G.sente ? TW - 1 - G.sweepCol : G.sweepCol) * TC + TC / 2
+    walkable: (x, y) => walkable(x, y), pc: () => isPC(), ground: (x, y) => { const t = gridT(x, y); return t === T.MOUNT ? 'mount' : t === T.STONE ? 'stone' : t === T.FOREST ? 'forest' : t === T.BRIDGE ? 'bridge' : t === T.FORD ? 'ford' : t === T.RIVER ? 'river' : 'grass'; }, unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }, sweepX: () => G.sweepCol < 0 ? -1 : (G.sente ? TW - 1 - G.sweepCol : G.sweepCol) * TC + TC / 2
   };
 }
 
