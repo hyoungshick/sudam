@@ -31,4 +31,5 @@ const bad = await open('ROOM1&seat=nope'); assert.equal((await next(bad)).why, '
 a.close(); b2.close(); wss.close();
 await import('./stalltest.mjs');
 await import('./lobbytest.mjs');
+await import('./accounttest.mjs');
 console.log('net ok'); process.exit(0);
