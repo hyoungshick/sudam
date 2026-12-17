@@ -7,7 +7,10 @@ export function makeAccount(api) {
   const A = { api, access: null, refresh: null, player: null, config: null };
   try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && j.refresh) A.refresh = j.refresh; } catch (_) { /* no storage, or the older form */ }
   const keep = () => { try { if (A.refresh) localStorage.setItem(KEY, JSON.stringify({ refresh: A.refresh })); else localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
-  const clear = () => { A.access = null; A.refresh = null; A.player = null; keep(); };
+  // Requests started by the lobby can outlive logout and another login.
+  let generation = 0;
+  const current = (g) => { if (g !== generation) throw new Error('session changed'); };
+  const clear = () => { generation++; A.access = null; A.refresh = null; A.player = null; keep(); };
   const raw = async (method, path, body) => {
     // ten seconds, then the call is given up: a server that takes the connection and never answers must not hang the screen
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 10000);
@@ -16,24 +19,59 @@ export function makeAccount(api) {
     return { ...(j && typeof j === 'object' && !Array.isArray(j) ? j : {}), status: r.status };
   };
   const took = (r) => { if (r.access) { A.access = r.access; A.refresh = r.refresh; A.player = r.player; keep(); } return r; };
-  // one renewal at a time: two calls that find the short key run out share the same new pair
+  // Share a renewal only within the same login. An old renewal must not
+  // write keys (or clear the new renewal) after the player changes.
   let turning = null;
-  const renew = () => turning || (turning = (async () => { try { const r = took(await raw('POST', '/auth/refresh', { refresh: A.refresh })); if (r.status === 401) clear(); return !!r.access; } catch (_) { return false; } finally { turning = null; } })());
+  const renew = (g) => {
+    current(g);
+    if (turning?.generation === g) return turning.promise;
+    const attempt = { generation: g, promise: null };
+    turning = attempt;
+    attempt.promise = (async () => {
+      try {
+        const r = await raw('POST', '/auth/refresh', { refresh: A.refresh });
+        current(g);
+        if (r.status === 401) { clear(); return 'expired'; }
+        return !!took(r).access;
+      } catch (_) { return false; }
+      finally { if (turning === attempt) turning = null; }
+    })();
+    return attempt.promise;
+  };
   const call = async (method, path, body) => {
     if (OPEN.test(path)) return raw(method, path, body);
-    // renewing can fail in two ways: the server says no (then the keys are gone and the player signs in again), or the
-    // network fails (then the keys are kept and the call is reported as failed, to be tried again)
-    if (!A.access && A.refresh && !(await renew()) && A.refresh) throw new Error('network');
+    const g = generation;
+    // An expired login requires sign-in; a failed network keeps its keys.
+    if (!A.access && A.refresh) {
+      const renewed = await renew(g);
+      if (renewed === 'expired') return { status: 401 };
+      current(g);
+      if (!renewed) throw new Error('network');
+    }
     let r = await raw(method, path, body);
-    if (r.status === 401 && A.refresh) { if (await renew()) r = await raw(method, path, body); else if (A.refresh) throw new Error('network'); }
+    current(g);
+    if (r.status === 401 && A.refresh) {
+      const renewed = await renew(g);
+      if (renewed === 'expired') return r;
+      current(g);
+      if (!renewed) throw new Error('network');
+      r = await raw(method, path, body);
+      current(g);
+    }
     if (r.status === 401) clear(); else if (r.player) A.player = r.player;
+    return r;
+  };
+  const signIn = async (path, body) => {
+    const g = generation, r = await call('POST', path, body);
+    current(g);
+    if (r.access) { generation++; took(r); }
     return r;
   };
   // (a page that is not our server, such as a Wi-Fi sign-in page, answers without our fields: that counts as no server)
   A.load = async () => { const c = await call('GET', '/config'); if (!c.v || !c.legal) throw new Error('not the server'); A.config = c; if (A.refresh) await call('GET', '/me'); return A; };
   A.nonce = async () => (await call('POST', '/auth/nonce', {})).nonce || '';
-  A.google = async (idToken, nonce) => took(await call('POST', '/auth/google', { idToken, nonce, platform: PLATFORM, device: navigator.userAgent.replace(/^Mozilla\/5\.0 \(([^)]*)\).*$/, '$1').slice(0, 60) }));
-  A.dev = async (id) => took(await call('POST', '/auth/dev', { id, platform: PLATFORM }));
+  A.google = (idToken, nonce) => signIn('/auth/google', { idToken, nonce, platform: PLATFORM, device: navigator.userAgent.replace(/^Mozilla\/5\.0 \(([^)]*)\).*$/, '$1').slice(0, 60) });
+  A.dev = (id) => signIn('/auth/dev', { id, platform: PLATFORM });
   A.me = () => call('GET', '/me');
   A.consent = (b) => call('POST', '/me/consent', b);
   A.resend = () => call('POST', '/me/guardian/resend', {});
@@ -41,9 +79,9 @@ export function makeAccount(api) {
   A.rooms = (v) => call('GET', '/rooms?v=' + v);
   A.games = () => call('GET', '/me/games');
   A.ticket = async () => (await call('POST', '/ticket', {})).ticket || null;
-  A.signOut = async () => { try { await call('POST', '/auth/logout', {}); } catch (_) { /* offline: the keys go from this device all the same */ } clear(); };
+  A.signOut = async () => { const g = generation; try { await call('POST', '/auth/logout', {}); } catch (_) { /* offline: the keys go from this device all the same */ } if (g === generation) clear(); };
   A.signOutOthers = () => call('POST', '/auth/logout-others', {});
-  A.remove = async () => { const r = await call('DELETE', '/me'); if (r.gone) clear(); return r; };
+  A.remove = async () => { const g = generation, r = await call('DELETE', '/me'); if (r.gone && g === generation) clear(); return r; };
   A.restore = () => call('POST', '/me/restore', {});
   A.export = () => call('GET', '/me/export');
   A.ws = () => api.replace(/^http/, 'ws') + '/play';
