@@ -2141,7 +2141,15 @@ function netHostInput(m) {
   if (m.t === 'rs') { endGame(0, 'resign'); return; }
   const band = (ids) => { if (!Array.isArray(ids)) return []; const set = new Set(ids.slice(0, 400)); return G.soldiers.filter((s) => s.team === tm && set.has(s.id) && s.mode !== 'wall' && !s.line && s.mode !== 'guard'); };
   const X = clamp(+m.x || 0, 0, W), Y = clamp(+m.y || 0, 0, H);
-  if (m.t === 'lead') { const pick = band(m.ids); if (pick.length) { bandTo(tm, X, Y, pick, !!m.away); NET.lead = pick; } return; }
+  if (m.t === 'lead') {
+    const pick = band(m.ids);
+    // A new pointer supersedes the previous command, even if the guest's
+    // snapshot still contains soldiers that no longer exist on the host.
+    NET.last = []; NET.lead = pick;
+    if (pick.length) bandTo(tm, X, Y, pick, !!m.away);
+    else if (G.cmds[tm]?.move) endCmd(tm);
+    return;
+  }
   if (m.t === 'lm') { const c = G.cmds[tm]; if (c && c.move) { c.x = X; c.y = Y; } return; }
   if (m.t === 'le') { const c = G.cmds[tm]; if (c && c.move) { if (!m.stay) { c.x = X; c.y = Y; } endCmd(tm); if (m.stay) for (const s of NET.lead) { s.ax = s.x; s.ay = s.y; s.march = false; } else NET.last = NET.lead; } return; }
   if (m.t === 'atk') { for (const s of NET.last) if (s.team === tm && s.mode === 'hold') { s.atk = true; s.march = true; } return; }

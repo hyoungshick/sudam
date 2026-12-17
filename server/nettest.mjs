@@ -30,6 +30,7 @@ const b2 = await open('ROOM1&seat=' + jb.seat); assert.equal((await next(b2)).ro
 const bad = await open('ROOM1&seat=nope'); assert.equal((await next(bad)).why, 'gone');
 a.close(); b2.close(); wss.close();
 await import('./stalltest.mjs');
+await import('./bandtest.mjs');
 await import('./lobbytest.mjs');
 await import('./accounttest.mjs');
 console.log('net ok'); process.exit(0);
