@@ -634,5 +634,101 @@
   "en": "The same holds for Dongi's king. A king pushed against the edge or the river already has many sides blocked, so that is the king to go after. That is all the rules for today.",
   "ja": "トンイの王も同じじゃ。端や川べりに追い込まれた王は、ふさがった方向がもう多い。そういう王を狙いなされ。今日の規則の稽古はここまでじゃ。",
   "zh": "童伊的王也一样。被逼到边缘或河边的王，被堵住的方向已经很多，要盯住这样的王。今天的规则就学到这里。"
+ },
+ "dr-terrain-1": {
+  "ko": "오늘은 땅의 생김새를 읽는 날일세. 이 판은 굽은 강, 혼자서에서 처음 만나는 판이네. 강 이쪽에도 산과 숲, 돌밭이 있지.",
+  "en": "Today we read the lie of the land. This board is the Bending River, the first one you meet in solo play. Even on our side of the river there are mountains, forests and stony ground.",
+  "ja": "今日は土地の形を読む日じゃ。この盤は曲がり川、ひとりで打つとき最初に出会う盤じゃ。川のこちらにも山と林と石原がある。",
+  "zh": "今天来学看地形。这张棋盘是弯河，单人对局最先遇到的就是它。河这边也有山、树林和石滩。"
+ },
+ "dr-terrain-2": {
+  "ko": "산은 걸음이 절반 아래로 느려지고, 낙관도 선도 둘 수 없네. 표시한 산을 눌러 보게.",
+  "en": "On a mountain soldiers walk at less than half pace, and neither seals nor lines can go there. Press the marked mountain.",
+  "ja": "山では歩みが半分より遅くなり、落款も線も置けぬ。印をつけた山を押してみなされ。",
+  "zh": "在山上，士兵走得不到一半快，落款和线都不能放。按一下标记的山试试。"
+ },
+ "dr-terrain-3": {
+  "ko": "보게, 산에는 놓을 수 없지. 다만 비탈에서 맞붙으면 위에 선 쪽이 유리하니, 산자락은 싸움터로 쓸 만하네.",
+  "en": "See, nothing can go on the mountain. But in a fight on a slope the side above has the edge, so the foot of a mountain is good ground to fight on.",
+  "ja": "見なされ、山には置けぬ。ただし斜面でぶつかれば上に立つ方が有利じゃから、山のすそは戦い場として使える。",
+  "zh": "看，山上不能放。不过在坡上交战，站在上面的一方占优，所以山脚是打仗的好地方。"
+ },
+ "dr-terrain-4": {
+  "ko": "돌밭은 걸을 수는 있지만, 산처럼 낙관도 선도 둘 수 없네. 표시한 돌밭을 눌러 보게.",
+  "en": "Stony ground can be walked on, but as on a mountain, neither seals nor lines can go there. Press the marked stones.",
+  "ja": "石原は歩けるが、山と同じく落款も線も置けぬ。印をつけた石原を押してみなされ。",
+  "zh": "石滩可以走，但和山一样，落款和线都不能放。按一下标记的石滩试试。"
+ },
+ "dr-terrain-5": {
+  "ko": "이번엔 우리 무리를 산 너머로 보내 보게. 무리 곁을 두 번 톡톡 누르되, 두 번째에 손을 떼지 말고 표시한 곳까지 끌어다 놓게.",
+  "en": "Now send our band over the mountain. Tap twice beside the band, keep the second tap down, and drag to the marked spot.",
+  "ja": "今度は味方の一団を山の向こうへ送ってみなされ。一団のそばを二度たたき、二度目は指を離さずに印の所まで引いて置きなされ。",
+  "zh": "这次把我们的队伍送到山那边。在队伍旁边连点两下，第二下别松手，拖到标记的地方再放开。"
+ },
+ "dr-terrain-5-pc": {
+  "ko": "이번엔 우리 무리를 산 너머로 보내 보게. 무리를 두 번 클릭하되, 두 번째에 단추를 누른 채 표시한 곳까지 끌어다 놓게.",
+  "en": "Now send our band over the mountain. Click the band twice, hold the button on the second click, and drag to the marked spot.",
+  "ja": "今度は味方の一団を山の向こうへ送ってみなされ。一団を二度クリックし、二度目はボタンを押したまま印の所まで引いて置きなされ。",
+  "zh": "这次把我们的队伍送到山那边。双击队伍，第二下按住按键，拖到标记的地方再松开。"
+ },
+ "dr-terrain-6": {
+  "ko": "산을 넘는 무리가 느려진 게 보이나? 급할 때는 산을 돌아가는 편이 빠를 때가 많네.",
+  "en": "See how the band slows as it climbs? When time is short, going round the mountain is often quicker.",
+  "ja": "山を越える一団が遅くなったのが見えるか。急ぐときは山を回る方が速いことが多い。",
+  "zh": "看到翻山的队伍变慢了吗？赶时间的时候，绕过山往往更快。"
+ },
+ "dr-terrain-7": {
+  "ko": "숲에서는 걸음이 조금 느려지고, 숲 속 싸움은 양쪽 모두 더디게 쓰러져 오래 가네. 숲에 진을 치면 적은 병사로도 오래 버틸 수 있지.",
+  "en": "In a forest soldiers walk a little slower, and a fight there drags on because both sides fall more slowly. Set up in a forest and a few soldiers can hold out a long time.",
+  "ja": "林では歩みが少し遅くなり、林の中の戦いは両方とも倒れにくくて長引く。林に陣を張れば、少ない兵でも長く持ちこたえられる。",
+  "zh": "在树林里走得稍慢，林中的战斗双方都不容易倒，会打很久。在树林里布阵，兵少也能撑很久。"
+ },
+ "dr-terrain-8": {
+  "ko": "산은 길을 막고, 숲은 싸움을 늦추고, 돌밭은 진을 못 치게 하네. 판을 보면 먼저 이 셋이 어디 있는지 읽게.",
+  "en": "Mountains block the way, forests slow the fighting, and stony ground keeps you from setting up. When you see a board, first read where these three are.",
+  "ja": "山は道をふさぎ、林は戦いを遅らせ、石原は陣を張らせぬ。盤を見たら、まずこの三つがどこにあるかを読みなされ。",
+  "zh": "山挡路，林拖慢战斗，石滩不让布阵。看到棋盘，先看清这三样在哪里。"
+ },
+ "dr-cross-1": {
+  "ko": "강은 걸어서 건널 수 없네. 판마다 다리 둘과 여울 하나, 이 세 길목뿐이니 모든 공격과 원정은 여기를 지나지.",
+  "en": "No one can wade the river. Every board has two bridges and one ford, only these three crossings, so every attack and every raid passes through them.",
+  "ja": "川は歩いて渡れぬ。どの盤にも橋が二つと浅瀬が一つ、この三つの渡り口しかない。だから攻めも遠征もすべてここを通る。",
+  "zh": "河不能直接走过去。每张棋盘只有两座桥和一处浅滩这三个渡口，所有进攻和远征都要经过这里。"
+ },
+ "dr-cross-2": {
+  "ko": "다리는 평지처럼 빠르지만 폭이 좁아 줄지어 건너네. 줄지어 건너오는 적을 다리 끝에서 둘러싸면 둘러싼 쪽이 유리하지.",
+  "en": "A bridge is as quick as open ground but narrow, so soldiers cross in file. Close round the enemy at the end of the bridge as they come over in file, and the side that closes round has the edge.",
+  "ja": "橋は平地のように速いが幅が狭く、一列になって渡る。一列で渡ってくる敵を橋の端で囲めば、囲んだ方が有利じゃ。",
+  "zh": "桥上走得和平地一样快，但很窄，只能排成一列过。在桥头把排队过来的敌人围住，围的一方占优。"
+ },
+ "dr-cross-3": {
+  "ko": "여울은 넓지만 걸음이 절반 아래로 느려지고, 물속에 선 병사는 잘 쓰러지네. 여울로 건너오는 적은 강둑에서 맞게.",
+  "en": "The ford is wide, but soldiers wade at less than half pace, and those standing in the water fall easily. Meet enemies crossing the ford on the bank.",
+  "ja": "浅瀬は広いが、歩みが半分より遅くなり、水の中に立つ兵は倒れやすい。浅瀬を渡ってくる敵は川岸で迎えなされ。",
+  "zh": "浅滩很宽，但走得不到一半快，站在水里的兵容易倒。从浅滩过来的敌人，要在河岸上迎击。"
+ },
+ "dr-cross-4": {
+  "ko": "다리와 여울 위에는 낙관도 선도 놓을 수 없네. 표시한 다리 위를 눌러 보게.",
+  "en": "Neither seals nor lines can go on a bridge or a ford. Press on the marked bridge.",
+  "ja": "橋と浅瀬の上には落款も線も置けぬ。印をつけた橋の上を押してみなされ。",
+  "zh": "桥上和浅滩上都不能放落款和线。按一下标记的桥试试。"
+ },
+ "dr-cross-5": {
+  "ko": "그래서 다리 끝 앞에 반원으로 진을 치네. 점선을 따라 그어 보게. 적은 병사로도 길목을 막을 수 있지.",
+  "en": "So we set a half ring before the end of the bridge. Draw along the dotted line: a few soldiers can shut the crossing.",
+  "ja": "だから橋の端の前に半円の陣を張る。点線に沿って引いてみなされ。少ない兵でも渡り口をふさげる。",
+  "zh": "所以要在桥头前布一个半圆阵。沿着虚线画画看。兵不多也能堵住渡口。"
+ },
+ "dr-cross-5-pc": {
+  "ko": "그래서 다리 끝 앞에 반원으로 진을 치네. 마우스 왼쪽 단추를 누른 채 점선을 따라 끌어 보게. 적은 병사로도 길목을 막을 수 있지.",
+  "en": "So we set a half ring before the end of the bridge. Hold the left mouse button and drag along the dotted line: a few soldiers can shut the crossing.",
+  "ja": "だから橋の端の前に半円の陣を張る。マウスの左ボタンを押したまま点線に沿って引いてみなされ。少ない兵でも渡り口をふさげる。",
+  "zh": "所以要在桥头前布一个半圆阵。按住鼠标左键沿着虚线拖动。兵不多也能堵住渡口。"
+ },
+ "dr-cross-6": {
+  "ko": "이것이 다리목일세. 다음 판에서 돌쇠가 다리를 건너 몰려오니, 어느 다리로 오는지 보고 그 끝을 막게.",
+  "en": "That is a bridge end held. In the next board Dolsoe will come over the bridges, so watch which one he takes and shut its end.",
+  "ja": "これが橋口じゃ。次の盤ではトルセが橋を渡って押し寄せてくる。どの橋から来るかを見て、その端をふさぎなされ。",
+  "zh": "这就是桥头。下一盘石头会过桥冲过来，看清他从哪座桥来，就堵住那一头。"
  }
 }
