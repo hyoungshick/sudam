@@ -1,0 +1,154 @@
+// Seeded screen fuzzer: random buttons, held keys, Back, forced game ends and
+// main-thread stalls (so input is handled late, as on a busy phone).
+// Serve the checkout on port 8231, then: node tools/fuzz-ui.cjs [seeds] [steps]
+// Invariants checked after every step:
+//   - no page error
+//   - at most one screen is visible
+//   - nothing is stuck: no screen and no live game, or a finished game whose
+//     result never shows
+//   - saved progress is erased only after two presses of the reset button
+//     while the settings screen is open
+//   - match voices are not heard where there is no match (title, lists, setup)
+const assert = require('node:assert/strict');
+const BASE = process.env.SUDAM_URL || 'http://127.0.0.1:8231/';
+const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
+const QUIET = new Set(['title', 'maps', 'roster', 'setup', 'scen', 'online', 'opts', 'rules']);
+const PROGRESS = ['sudam.scen', 'sudam.opp', 'sudam.learn'];
+
+function rng(seed) { let s = seed * 2654435761 >>> 0 || 1; return (n) => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) % n; }; }
+
+async function state(page) {
+  return page.evaluate(({ SCREENS, PROGRESS }) => {
+    const r = window.__rts, G = r && r.G;
+    const shown = SCREENS.filter((id) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); });
+    const prog = {}; for (const k of PROGRESS) prog[k] = localStorage.getItem(k);
+    const cause = G && G.over ? (window.__fz.ended.has(G) ? 'fuzz' : G.over.how) : '';
+    const resets = window.__fz.resets.splice(0);
+    return { resets, shown, cause, live: !!(G && !G.over), over: !!(G && G.over), game: G ? G.__id || (G.__id = Math.random()) : 0, prog, voices: window.__fz.voices.splice(0) };
+  }, { SCREENS, PROGRESS });
+}
+
+async function fuzz(browser, seed, steps) {
+  const page = await browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, locale: 'ko-KR' });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => d.dismiss());
+  await page.addInitScript((all) => {
+    window.__fz = { voices: [], ended: new WeakSet(), resets: [] };
+    // clicks the page let through (registered last, on the way back up): the controls that really acted
+    window.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest && e.target.closest('#oReset');
+      if (b) window.__fz.resets.push({ t: performance.now(), opts: !document.getElementById('opts').classList.contains('hidden') });
+    });
+    if (sessionStorage.getItem('fz.seeded')) return; sessionStorage.setItem('fz.seeded', '1');
+    const opp = all ? { dongi: { w: 1, l: 0, s: 2 }, dolsoe: { w: 1, l: 1, s: 1 }, hunjang: { w: 2, l: 0, s: 3 }, guksu: { w: 1, l: 3, s: 1 } } : { dongi: { w: 1, l: 0, s: 1 } };
+    try { localStorage.clear(); localStorage.setItem('sudam.scen', JSON.stringify({ 'first-game': 1 })); localStorage.setItem('sudam.opp', JSON.stringify(opp)); localStorage.setItem('sudam.learn', JSON.stringify({ press: 3 })); } catch (_) {}
+  }, seed % 2 === 0);
+  const rnd = rng(seed), log = [];
+  const fail = (what, extra) => { throw new Error(JSON.stringify({ seed, what, extra, last: log.slice(-14) })); };
+  try {
+    await page.goto(BASE + '?notitle&nosw&noscene&lang=ko&seed=' + seed, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.__rtsBooted && window.__rts && !document.getElementById('title').classList.contains('hidden'));
+    await page.evaluate(() => {
+      const AU = window.__rts.AU, say = AU.say.bind(AU);
+      AU.say = (k, ...a) => { const r = window.__rts, G = r.G;
+        const shown = [...document.querySelectorAll('section, div')].filter((el) => el.id && !el.classList.contains('hidden') && ['title','maps','roster','setup','scen','online','opts','rules','over','pause'].includes(el.id)).map((el) => el.id);
+        window.__fz.voices.push({ k, shown, game: !!G, over: !!(G && G.over) }); return say(k, ...a); };
+    });
+    const controls = () => page.evaluate(() => { for (const el of document.querySelectorAll('[data-fz]')) delete el.dataset.fz; return [...document.querySelectorAll('button, [role=button], .card, .opp-card, .scen-card, .opp')]
+      .filter((b) => { if (b.disabled || b.closest('.hidden')) return false; const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).pointerEvents !== 'none'; })
+      .filter((b) => !b.closest('a[href]') && !['oPrivacy', 'oPpol', 'oOss', 'oAbout', 'nExport'].includes(b.id))
+      .map((b, k) => { const r = b.getBoundingClientRect(); return [k, b.id || b.className, Math.round(r.x + r.width / 2), Math.round(r.y + Math.min(r.height / 2, 20))]; }); });
+    let resetPresses = [], overSince = 0, idleSince = 0, prev = await state(page);
+    for (let i = 0; i < steps; i++) {
+      const a = rnd(100);
+      let what;
+      if (a < 12) {
+        // a burst: several inputs land together while the page is busy, the way a
+        // phone delivers taps queued behind a slow frame
+        const n = 2 + rnd(3), picks = [];
+        const ids = await controls();
+        for (let k = 0; k < n && ids.length; k++) picks.push(ids[rnd(ids.length)]);
+        what = 'burst ' + picks.map((p) => p[1]).join(',');
+        const busy = page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 300); });
+        await page.waitForTimeout(5);
+        const queued = []; for (const p of picks) queued.push(page.mouse.click(p[2], p[3]).catch(() => {}));
+        if (rnd(2)) queued.push(page.keyboard.press(rnd(2) ? 'Escape' : 'Enter'));
+        await Promise.all([busy, ...queued]);
+      } else if (a < 45) {
+        // a visible, enabled control
+        const ids = await controls();
+        if (false) await page.evaluate(() => [...document.querySelectorAll('button, [role=button], .card, .opp-card, .scen-card')]
+          .filter((b) => { if (b.disabled || b.closest('.hidden')) return false; const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).pointerEvents !== 'none'; })
+          .filter((b) => !b.closest('a[href]') && !['oPrivacy', 'oPpol', 'oOss', 'oAbout', 'nExport'].includes(b.id))
+          .map((b, k) => { b.dataset.fz = String(k); return [k, b.id || b.className]; }));
+        if (!ids.length) { what = 'noButton'; }
+        else {
+          const [k, name, cx, cy] = ids[rnd(ids.length)];
+          const jank = rnd(4) === 0;
+          what = 'click ' + name + (jank ? ' (busy)' : '');
+          const click = page.mouse.click(cx, cy).catch(() => {});
+          if (jank) await Promise.all([page.evaluate(() => { const t = performance.now(); while (performance.now() - t < 350); }), click]); else await click;
+        }
+      } else if (a < 55) { what = 'Escape'; await page.keyboard.press('Escape'); }
+      else if (a < 60) { what = 'Escape held'; await page.keyboard.down('Escape'); await page.keyboard.down('Escape'); await page.keyboard.up('Escape'); }
+      else if (a < 66) { what = 'Enter held'; await page.keyboard.down('Enter'); await page.keyboard.down('Enter'); await page.keyboard.down('Enter'); await page.keyboard.up('Enter'); }
+      else if (a < 74) { what = 'back'; await page.evaluate(() => window.__rts.onBack()); }
+      else if (a < 80) {
+        // the match ends at a random moment, also with a menu open
+        what = 'end game';
+        await page.evaluate((w) => { const r = window.__rts; const menu = [...document.querySelectorAll('#pause, #opts, #rules')].some((el) => !el.classList.contains('hidden'));
+          // offline the clock stops under a menu, so a match only ends with the board in view
+          if (r.G && !r.G.over && !r.NET.role && !menu) { window.__fz.ended.add(r.G); r.endGame(w, 'king'); } }, rnd(3) - 1);
+      } else if (a < 90) {
+        what = 'tap board';
+        await page.evaluate((p) => { const c = document.querySelector('#c'), x = 120 + p % 600, y = 60 + (p * 7) % 280;
+          for (const type of ['pointerdown', 'pointerup']) c.dispatchEvent(new PointerEvent(type, { pointerId: 30, pointerType: 'touch', clientX: x, clientY: y, bubbles: true })); }, rnd(100000));
+      } else { what = 'wait'; await page.waitForTimeout(200 + rnd(700)); }
+      await page.waitForTimeout(rnd(3) ? 20 : 200);
+      const s = await state(page);
+      log.push([i, what, s.shown.join('+') || (s.live ? 'game' : s.over ? 'over-board' : 'none')]);
+      if (errors.length) fail('page error', errors);
+      if (s.shown.length > 1) fail('two screens at once', s.shown);
+      // offline, a match ends by the fuzzer's hand, a fallen king, the clock or a lesson's own rule: never by a stale resignation
+      if (s.over && !['fuzz', 'king', 'score', 'kings', 'scenario', 'time'].includes(s.cause) && s.game !== prev.game) fail('a new match ended at once', s.cause);
+      if (s.over && s.cause === 'resign') fail('an offline match was resigned', s);
+      for (const v of s.voices) if (!v.game || v.shown.some((id) => QUIET.has(id))) fail('match voice outside a match', v);
+      for (const r of s.resets) resetPresses.push({ i, opts: r.opts });
+      const erased = PROGRESS.filter((k) => prev.prog[k] && !s.prog[k]);
+      if (erased.length) {
+        const ok = resetPresses.filter((p) => p.opts && i - p.i < 12);
+        if (ok.length < 2) fail('progress erased without a confirmed reset', { erased, resetPresses });
+        resetPresses = [];
+        await page.evaluate(() => { localStorage.setItem('sudam.scen', JSON.stringify({ 'first-game': 1 })); localStorage.setItem('sudam.opp', JSON.stringify({ dongi: { w: 1, l: 0, s: 1 } })); localStorage.setItem('sudam.learn', JSON.stringify({ press: 3 })); });
+        for (const k of PROGRESS) s.prog[k] = 'restored';
+      }
+      for (const k of PROGRESS) if (!s.prog[k]) s.prog[k] = null;
+      // liveness, judged over time: a finished board must reach its result
+      const now = Date.now();
+      if (!s.shown.length && s.over) { overSince = overSince || now; if (now - overSince > 9000) fail('result screen never came', s); } else overSince = 0;
+      if (!s.shown.length && !s.live && !s.over) { idleSince = idleSince || now; if (now - idleSince > 4000) fail('no screen and no game', s); } else idleSince = 0;
+      prev = s;
+    }
+    assert.deepEqual(errors, []);
+    if (process.env.FZ_TRACE) { const seen = {}; for (const l of log) seen[l[2]] = (seen[l[2]] || 0) + 1; console.log(JSON.stringify(seen)); console.log(log.map((l) => l[1]).join(' | ').slice(0, 3000)); }
+    return log.length;
+  } finally { await page.close(); }
+}
+
+async function main() {
+  const { chromium } = require('playwright-core');
+  const seeds = +(process.argv[2] || 12), steps = +(process.argv[3] || 70), from = +(process.argv[4] || 1);
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
+  const failures = [];
+  try {
+    for (let seed = from; seed < from + seeds; seed++) {
+      try { await fuzz(browser, seed, steps); console.log('seed', seed, 'ok'); }
+      catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
+    }
+  } finally { await browser.close(); }
+  console.log(`${seeds} seeds x ${steps} steps, ${failures.length} failed`);
+  if (failures.length) process.exitCode = 1;
+}
+module.exports = fuzz;
+if (require.main === module) main().catch((e) => { console.error(e); process.exitCode = 1; });
