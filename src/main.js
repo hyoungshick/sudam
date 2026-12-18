@@ -2485,7 +2485,14 @@ $('nConOk').onclick = nDo(async () => {
   if (!nBad(r)) { $('nTerms').checked = $('nPriv').checked = $('nAgeO').checked = $('nAgeU').checked = false; $('nGMail').value = ''; }
   onlineShow(nBad(r) ? nErr(r) : r.mail === false ? t('n.mailFail') : undefined);
 });
-$('nConNo').onclick = $('nGCancel').onclick = nDo(async () => { const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
+// Onboarding cancellation also deletes the account. A queued click must
+// not delete a now-approved account, or survive leaving the onboarding box.
+const declineAccount = (state, box) => nDo(async () => {
+  if (curScreen !== 'online' || ACC?.player?.state !== state || !$(box).classList.contains('on')) return;
+  const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
+});
+$('nConNo').onclick = declineAccount('consent', 'nConsent');
+$('nGCancel').onclick = declineAccount('guardian', 'nGuard');
 $('nGCheck').onclick = nDo(async () => { const r = await ACC.me(); if (nBad(r) && ACC.player) { onlineShow(nErr(r)); return; } onlineShow(ACC.player && ACC.player.state === 'guardian' ? t('n.gWait') : undefined); });
 $('nGAgain').onclick = nDo(async () => { const r = await ACC.resend(); onlineShow(nBad(r) ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent')); });
 $('nRestore').onclick = nDo(async () => { const r = await ACC.restore(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
@@ -3282,9 +3289,10 @@ const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
 const back = {};
 let revealTimer, cancelScene;
-let curScreen = null, lastStart = null, nextScen = null, backAt = null;
+let curScreen = null, lastStart = null, nextScen = null, backAt = null, resetArmed = null;
 function showScreen(id) {
   if (id !== curScreen) backAt = null;
+  if (curScreen === 'opts' && id !== 'opts') resetArmed = null;
   if (curScreen === 'prologue' && id !== 'prologue') cancelScene?.();
   if (curScreen === 'setup' && id === 'over' && G?.over) mapForce = MAPSPEC[G.opp?.map] || null;
   if (curScreen === 'roster' && id !== 'roster') clearTimeout(revealTimer);
@@ -3349,7 +3357,12 @@ function applyOpts() {
   $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on'));
 }
 applyOpts();
-let resetArmed = 0;
+// Native buttons synthesize a click for every repeated Enter keydown.
+// Destructive confirmation requires a new activation, not a held key.
+const noConfirmRepeat = e => {
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
+};
+$('nDelete').onkeydown = $('oReset').onkeydown = noConfirmRepeat;
 function openOpts() {
   $('oTitle').textContent = t('opt.title'); $('oSoundL').textContent = t('opt.sound'); $('oMusicL').textContent = t('opt.music'); $('oSfxL').textContent = t('opt.sfx'); $('oVibL').textContent = t('opt.vib'); $('oLeadL').textContent = t('opt.lead');
   const tg = () => { $('oSound').textContent = t(OPTS.sound ? 'opt.on' : 'opt.off'); $('oVib').textContent = t(OPTS.vib ? 'opt.on' : 'opt.off'); $('oLead').textContent = t(OPTS.lead ? 'opt.on' : 'opt.off'); $('oMusic').disabled = $('oSfx').disabled = !OPTS.sound; };
@@ -3359,15 +3372,19 @@ function openOpts() {
   $('oLead').onclick = () => { OPTS.lead = !OPTS.lead; saveOpts(); tg(); };
   $('oMusic').oninput = () => { OPTS.music = +$('oMusic').value; saveOpts(); applyOpts(); };
   $('oSfx').oninput = () => { OPTS.sfx = +$('oSfx').value; saveOpts(); applyOpts(); AU.init(); if (AU.ctx && AU.on) AU.stone(false); };
-  resetArmed = 0; $('oReset').textContent = t('opt.reset'); $('oResetNote').textContent = '';
+  resetArmed = null; $('oReset').textContent = t('opt.reset'); $('oResetNote').textContent = '';
   $('oReset').onclick = () => {
     // always two presses: the first only arms it (before, within five seconds of opening the page one press erased at once)
-    if (!resetArmed || performance.now() - resetArmed > 5000) { resetArmed = performance.now(); $('oResetNote').textContent = t('opt.resetAsk'); return; }
+    if (curScreen !== 'opts') { resetArmed = null; return; }
+    const now = performance.now();
+    if (resetArmed === null || now - resetArmed > 5000 || $('oResetNote').textContent !== t('opt.resetAsk')) {
+      resetArmed = now; $('oResetNote').textContent = t('opt.resetAsk'); return;
+    }
     // progress, the habits the rivals remember, and the farewell scene (so it plays again when the school is finished anew)
     for (const k of ['sudam.scen', 'sudam.opp', 'sudam.fails', 'sudam.skip', 'sudam.learn', 'sudam.mind']) try { localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
     for (const o of [SCEN, OPP, FAILS, SKIP, LEARN]) for (const k of Object.keys(o)) delete o[k];
     if (SEEN.grad) { delete SEEN.grad; saveJSON('sudam.scenes', SEEN); }
-    resetArmed = 0; $('oResetNote').textContent = t('opt.resetDone'); refreshTitle();
+    resetArmed = null; $('oResetNote').textContent = t('opt.resetDone'); refreshTitle();
   };
   $('oAbout').textContent = t('opt.about'); $('oPrivacy').textContent = t('opt.privacy'); $('oVer').textContent = t('opt.ver', { v: VERSION }); $('oOss').textContent = t('opt.oss'); $('oPpol').textContent = t('opt.ppol');
   go('opts');
