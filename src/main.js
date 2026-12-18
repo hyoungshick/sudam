@@ -9,6 +9,7 @@ import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squ
 import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeSnap, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
+import { Scope, ENDED, isStale } from './life.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -549,7 +550,23 @@ let G = null;
 // 둘이서: which side this device plays (the 판주, who runs the game, is 0; the other device is 1) and the link between them
 let ME = 0;
 const NET = { role: null, link: null, resignPending: false, acc: 0, n: 0, bN: 0, bSent: new Map(), fSent: new Map(), bm: new Map(), fm: new Map(), byId: new Map(), overSent: false, ev: [], lead: [], last: [] };
-const netSend = (o) => { if (!NET.link) return; if (o && o.id !== undefined && /^h[bpec]$/.test(o.t)) o = { ...o, id: o.id + '~' + (NET.epoch || 0) }; NET.link.send(o); };
+const netSend = (o) => {
+  if (!NET.link) return;
+  if (o && o.id !== undefined && /^h[bpec]$/.test(o.t)) o = { ...o, id: o.id + '~' + (NET.epoch || 0) };
+  // every input of the hand carries its match, its link and its place in order, for the 판주's gate (netFresh)
+  if (o && typeof o.t === 'string' && NET.role === 'guest') o = { ...o, g: NET.match, e: NET.epoch || 0, q: NET.q = (NET.q || 0) + 1 };
+  NET.link.send(o);
+};
+// One gate for everything the other device's hand sends: a message of another match at this table (a late input after
+// a rematch), of a link that device has since replaced, or one already handled is dropped here, before any rule sees it.
+// (A device of an older version sends none of these marks; its messages pass as before.)
+function netFresh(m) {
+  if (!m || typeof m.t !== 'string') return true;
+  if (m.g !== undefined && m.g !== NET.match) return false;
+  if (m.e !== undefined) { if (m.e < (NET.peerE || 0)) return false; NET.peerE = m.e; }
+  if (m.q !== undefined) { if (m.q <= (NET.peerQ || 0)) return false; NET.peerQ = m.q; }
+  return true;
+}
 // A guest's resignation is a match-level intent, not a disposable input event.
 // Retry after either participant reconnects; the host still settles the result.
 function netRetryResign() {
@@ -617,6 +634,8 @@ function newGame(mode, keepMap, opts) {
   });
   const settled = new Int8Array(TN); settled.fill(-1);
   G = {
+    life: new Scope('game'), // what this match schedules ends with it (clearGame)
+    tap: { t: 0 }, // the last lifted tap of a finger here, for a double tap (fingers)
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
     infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), encl: new Uint8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1, passNew: [0, 0],
@@ -657,19 +676,16 @@ function newGame(mode, keepMap, opts) {
     // a day that opens in the middle of a game shows its land and count from the start (the clock waits for the first touch)
     G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow();
     if (sc.puzzle || sc.mission) {
-      const lesson = G;
-      setTimeout(() => {
-        if (G === lesson && !G.over) tutorSay('pz.' + sc.pz + '.intro', { sticky: true, intro: true });
-      }, 900);
+      G.life.later(() => { if (!G.over) tutorSay('pz.' + sc.pz + '.intro', { sticky: true, intro: true }); }, 900);
     }
     if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
     $('studyNote').textContent = t(sc.puzzle || sc.mission ? 'study.pz' : 'study.ls'); }
   mindStart();
-  const started = G;
-  const stillPlaying = () => G === started && !started.over && !uiOpen();
-  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc && !opts.replay) setTimeout(() => { if (stillPlaying()) oppSays('hello'); }, 900); }
-  if (!sc) setTimeout(() => { if (stillPlaying()) AU.say('battle-start'); }, 300); // a lesson opens with 박 훈장's own words instead
-  if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') setTimeout(() => { if (stillPlaying()) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
+  // (opening cues wait for a board with no menu over it)
+  const stillPlaying = () => !G.over && !uiOpen();
+  if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc && !opts.replay) G.life.later(() => { if (stillPlaying()) oppSays('hello'); }, 900); }
+  if (!sc) G.life.later(() => { if (stillPlaying()) AU.say('battle-start'); }, 300); // a lesson opens with 박 훈장's own words instead
+  if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') G.life.later(() => { if (stillPlaying()) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
   AU.playerTeam = mode === 'ai' && !AUTOPLAY ? 0 : -1; AU.fxQ.length = 0;
   for (let i = 0; i < 2; i++) refreshField(i);
   showScreen(null);
@@ -710,6 +726,7 @@ function clearGame() {
   for (const c of G.cmds) if (c) scene.remove(c.ring);
   atariPool.forEach((r) => { r.visible = false; });
   clearPickFx(); clearSel();
+  G.life.end(); // its delayed voices, hints and scenes go with it
   G = null;
 }
 // ki the side earns each second: the base, its settled land, its banners (the same sum the clock adds)
@@ -892,7 +909,7 @@ function endHold(id, light, quiet, duration) {
     if (guest) netSend(quiet ? { t: 'hc', id: h.wire } : { t: 'he', id: h.wire, ms: heldMs });
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
     // a quick tap that gathered nobody: say once or twice that a seal needs the finger to stay down
-    if (h.team === ME && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line && !quiet) { const seq = tapSeq; setTimeout(() => { if (G && tapSeq === seq) { hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2); learn('press', 0); } }, 420); }
+    if (h.team === ME && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line && !quiet) { const seq = tapSeq; G.life.later(() => { if (tapSeq === seq) { hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2); learn('press', 0); } }, 420); }
     return;
   }
   // what the hand did, read on the glass: how far the finger went from where it pressed, and how quickly
@@ -1669,7 +1686,7 @@ function oppSays(line, tries) {
   const said = G.oppSaid || (G.oppSaid = {});
   if (line !== 'hello' && G.time - (said.any === undefined ? -99 : said.any) < 12) return;
   const busy = AU.voiceWait() > 0.2 || tutorBusy() || (G.scen && G.scen.coach && (G.frozen || (G.slow || 1) < 1 || (G.tutor && G.tutor.sticky)));
-  if (busy) { if ((tries || 0) < 16) { const g0 = G; setTimeout(() => { if (G === g0) oppSays(line, (tries || 0) + 1); }, 500); } return; }
+  if (busy) { if ((tries || 0) < 16) G.life.later(() => oppSays(line, (tries || 0) + 1), 500); return; }
   said.any = G.time; said[line] = (said[line] || 0) + 1;
   toast(`${on(G.opp, 'name')}: “${on(G.opp, line)}”`); playOppVoice(line);
 }
@@ -1941,7 +1958,7 @@ function flowDirTo(s, tx, ty) {
 // Every few seconds of a rival game the whole board is copied (soldiers, land, ki, both minds; not the 3D objects, which are
 // made again). After a loss the result names the moment the game turned (the king last whole before he fell, the last lead,
 // or the biggest swing) and offers to play on from just before it. Such a replay is practice: no record, stars or memory.
-const SNAP_EVERY = 4, SNAP_SKIP = new Set(['holds', 'fieldCache', 'fields', 'dens', 'threat', 'tutor', 'scen', 'scState', 'opp', 'squadById', 'cmds', 'groups', 'ataris', 'readyAt', 'sel', 'pickFx', 'audioAt', 'chargeFx', 'denyFx', 'atkCue']);
+const SNAP_EVERY = 4, SNAP_SKIP = new Set(['life', 'tap', 'holds', 'fieldCache', 'fields', 'dens', 'threat', 'tutor', 'scen', 'scState', 'opp', 'squadById', 'cmds', 'groups', 'ataris', 'readyAt', 'sel', 'pickFx', 'audioAt', 'chargeFx', 'denyFx', 'atkCue']);
 let SNAPS = [], TURN = null;
 const snapOn = () => G.mode === 'ai' && !!G.opp && !G.scen && !G.replay && !AUTOPLAY;
 function cloneVal(v, memo, keep) {
@@ -2062,7 +2079,7 @@ function netJoin(code, seat, ticket, how) {
         const k = m.why === 'full' ? 'net.full' : m.why === 'login' ? 'n.err.ticket' : m.why === 'self' ? 'n.err.self' : m.why === 'version' ? 'n.err.version' : m.why === 'restart' ? 'n.err.restart' : m.why === 'busy' ? 'n.err.busy' : 'net.fail';
         toast(t(k)); onlineShow(t(k));
       }
-      else if (NET.role === 'host') { if (m.t === 'full') { NET.full = true; return; } NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
+      else if (NET.role === 'host') { if (m.t === 'full') { if (netFresh(m)) NET.full = true; return; } NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
     },
     bin: (b) => { if (NET.link === link && NET.role === 'guest') netApply(b); },
     // the link broke: during a game the seat is kept for a while, so try to come back
@@ -2095,7 +2112,7 @@ function netClear() {
 }
 function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
-  netClear(); NET.resignPending = false; NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
+  netClear(); NET.match = seed; NET.q = 0; NET.peerE = 0; NET.peerQ = 0; NET.resignPending = false; NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
   AU.init(); netSounds(); newGame('ai', false, { net: role, seed }); AU.playerTeam = ME;
   // which army is mine: a short toast was easy to miss, so the board opens with my army's name in its own colour
   if (!HEADLESS) {
@@ -2129,14 +2146,14 @@ function netHostTick(dt) {
   for (const id of NET.sent.keys()) if (!here.has(id)) { NET.sent.delete(id); gone.push(id); }
   let land = null;
   if (NET.n % 5 === 0 || G.over || full) { const L = packLand(G.settled); let same = NET.land && NET.land.length === L.length; if (same) for (let i = 0; i < L.length; i++) if (L[i] !== NET.land[i]) { same = false; break; } if (!same) { land = L; NET.land = L; } }
-  const S = G.sides, head = { n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
+  const S = G.sides, head = { g: NET.match, n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
     score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, kp: [r1(S[0].king.x), r1(S[0].king.y), r1(S[1].king.x), r1(S[1].king.y)], kg: [S[0].king.mask || 0, S[0].king.blocked || 0, r1(S[0].king.dps || 0), S[1].king.mask || 0, S[1].king.blocked || 0, r1(S[1].king.dps || 0)], kr: [Math.round(kiRate(S[0]) * 100) / 100, Math.round(kiRate(S[1]) * 100) / 100], sw: r1(G.sweepX || 0), sh: G.sweepHold > 0 ? 1 : 0, st: G.sente, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how, dead: G.dead || null } : null };
   const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
   if (G.over) { NET.overSent = true; NET.link.send({ s: 'over', w: G.over.winner, how: G.over.how }); }
 }
 // what the other device's hand made. Everything is checked here by the same rules as a hand on this device
 function netHostInput(m) {
-  if (!G || G.over || !m || typeof m.t !== 'string') return;
+  if (!G || G.over || !m || typeof m.t !== 'string' || !netFresh(m)) return;
   const tm = 1, id = 'r' + String(m.id).slice(0, 20);
   if (m.t === 'rs') { endGame(0, 'resign'); return; }
   const band = (ids) => { if (!Array.isArray(ids)) return []; const set = new Set(ids.slice(0, 400)); return G.soldiers.filter((s) => s.team === tm && set.has(s.id) && s.mode !== 'wall' && !s.line && s.mode !== 'guard'); };
@@ -2188,6 +2205,7 @@ function netHostInput(m) {
 function netApply(buf) {
   if (!G) return; let S; try { S = decodeSnap(buf, G.settled.length); } catch (_) { return; }
   const h = S.head;
+  if (h.g !== undefined && h.g !== NET.match) return; // a board of the last match, arriving after a rematch began
   if (h.full) { const role = NET.role, code = NET.code, seat = NET.seat, link = NET.link, state = NET.state; G.soldiers = []; netClear(); Object.assign(NET, { role, code, seat, link, state }); } // everything again after a break
   // A full snapshot clears network counters; record its arrival after that reset.
   NET.gotAt = performance.now(); NET.bytes += buf.byteLength;
@@ -2294,7 +2312,7 @@ function netGuestTick(dt) {
 // ?api=<address> points elsewhere, ?api=off turns 둘이서 back into a game on one device
 const DEFAULT_API = PLATFORM === 'web' && location.hostname === 'hyoungshick.github.io' || PLATFORM === 'android' ? 'https://hersoft-sudam.fly.dev' : '';
 const ONLINE_API = Q.get('api') === 'off' ? '' : (Q.get('api') || DEFAULT_API).replace(/\/$/, '');
-let ACC = null, delArmed = null, nickEdit = false, acctOpen = false, profOpen = false, HIST = null, listTimer = 0, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+let ACC = null, delArmed = null, nickEdit = false, acctOpen = false, profOpen = false, HIST = null, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const N_BOXES = ['nProf', 'nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
 const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' });
 // what the server said no to, in the player's words
@@ -2356,32 +2374,33 @@ function onlineShow(msg) {
   listPoll(box === 'nLobby' && NET.state !== 'waiting' && NET.state !== 'joining');
 }
 // the open tables, asked for every few seconds while the lobby is in view
+// the list of tables is polled for one lobby visit: the visit's end stops it, and an answer that comes back after a newer
+// poll started (or after the visit) is dropped
 function listPoll(on) {
-  if (!on) { clearInterval(listTimer); listTimer = 0; return; }
-  if (listTimer) return;
-  // Only one poll per active list. A late response from a cancelled
-  // interval must not replace a more recent lobby's rooms.
+  const lobby = LOBBY;
+  if (!on) { lobby.cancel(lobby.poll); lobby.poll = 0; return; }
+  if (lobby.poll || !lobby.alive) return;
   let busy = false;
   const pull = async () => {
-    if (busy || listTimer !== timer || curScreen !== 'online') return;
+    if (busy || lobby.poll !== timer || curScreen !== 'online') return;
     busy = true;
     try {
-      const r = await ACC.rooms(NET_VERSION);
-      if (listTimer !== timer || curScreen !== 'online' || !r?.rooms) return;
+      const r = await lobby.wait(ACC.rooms(NET_VERSION));
+      if (lobby.poll !== timer || curScreen !== 'online' || !r?.rooms) return;
       drawList(r.rooms);
       $('nCount').textContent = t('n.counts', { w: r.waiting || 0, p: r.playing || 0 });
     } catch (_) { /* retry on the next poll */ }
     finally { busy = false; }
   };
-  const timer = setInterval(pull, 3000);
-  listTimer = timer;
+  const timer = lobby.every(pull, 3000);
+  lobby.poll = timer;
   pull();
 }
 async function loadHist() {
-  const visit = lobbyVisit, request = ++historyRequest, player = ACC.player?.id;
+  const visit = LOBBY, request = ++historyRequest, player = ACC.player?.id;
   try {
-    const r = await ACC.games();
-    if (visit !== lobbyVisit || request !== historyRequest || player !== ACC.player?.id || curScreen !== 'online') return;
+    const r = await visit.wait(ACC.games());
+    if (request !== historyRequest || player !== ACC.player?.id || curScreen !== 'online') return;
     if (r.games && r.record) { HIST = r; onlineShow(); }
   } catch (_) { /* shown again on the next visit */ }
 }
@@ -2430,10 +2449,11 @@ async function drawGoogle() {
   googleButton($('nGoogle'), ACC.config.googleClientId, nonce, async (tok) => { let r; try { r = await ACC.google(tok, nonce); } catch (_) { r = null; } delete $('nGoogle').dataset.on; onlineShow(!r ? nDownMsg() : r.access ? undefined : nErr(r) || t('n.err.token')); },
     (why) => { delete $('nGoogle').dataset.on; if (curScreen === 'online') $('nMsg').textContent = t('n.err.google') + (why ? ' (' + why + ')' : ''); }, t('n.gBtn'));
 }
-// A ticket can arrive after Back, or after a second visit to the same lobby.
-let lobbyVisit = 0, joinRequest = 0;
+// A ticket can arrive after Back, or after a second visit to the same lobby: each visit is a scope (ended by leaving the
+// screen or by the next visit), and what its requests answer is used only while it lasts
+let LOBBY = ENDED, joinRequest = 0;
 async function openOnline(quick = false) {
-  const visit = ++lobbyVisit;
+  LOBBY.end(); const visit = LOBBY = new Scope('lobby');
   joinRequest++;
   HIST = null; profOpen = false;
   back.online = 'title'; showScreen('online'); onlineShow();
@@ -2441,7 +2461,7 @@ async function openOnline(quick = false) {
   ACC.config = null; onlineShow();
   let cfg;
   try { cfg = await ACC.load(); delete cfg.status; } catch (_) { cfg = { status: -1 }; }
-  if (visit !== lobbyVisit || curScreen !== 'online') return;
+  if (!visit.alive || curScreen !== 'online') return;
   ACC.config = cfg;
   delete $('nGoogle').dataset.on; onlineShow();
   if (quick) { if (ACC.player && ACC.player.state === 'ok' && !ACC.config.status) await onlineJoin('QUICK', 'quick'); return; }
@@ -2468,9 +2488,9 @@ let nBusy = null;
 const nDo = (f, abandonOnLeave = false) => async () => {
   // A ticket belongs to one lobby visit. Account-changing operations
   // remain serialized even across visits.
-  if (nBusy && (!nBusy.abandonOnLeave || nBusy.visit === lobbyVisit)) return;
-  const op = { visit: lobbyVisit, abandonOnLeave }; nBusy = op;
-  const live = () => nBusy === op && (!abandonOnLeave || op.visit === lobbyVisit);
+  if (nBusy && (!nBusy.abandonOnLeave || nBusy.visit.alive)) return;
+  const op = { visit: LOBBY, abandonOnLeave }; nBusy = op;
+  const live = () => nBusy === op && (!abandonOnLeave || op.visit.alive);
   const slow = setTimeout(() => { if (live() && curScreen === 'online') $('nMsg').textContent = t('n.loading'); }, 600);
   try { await f(); } catch (_) { if (live()) onlineShow(nDownMsg()); }
   finally { clearTimeout(slow); if (nBusy === op) nBusy = null; }
@@ -2496,7 +2516,7 @@ $('nGCancel').onclick = declineAccount('guardian', 'nGuard');
 $('nGCheck').onclick = nDo(async () => { const r = await ACC.me(); if (nBad(r) && ACC.player) { onlineShow(nErr(r)); return; } onlineShow(ACC.player && ACC.player.state === 'guardian' ? t('n.gWait') : undefined); });
 $('nGAgain').onclick = nDo(async () => { const r = await ACC.resend(); onlineShow(nBad(r) ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent')); });
 $('nRestore').onclick = nDo(async () => { const r = await ACC.restore(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
-$('nNickOk').onclick = nDo(async () => { const visit = lobbyVisit, r = await ACC.setNick($('nNickIn').value); if (visit !== lobbyVisit) return; if (r.player) nickEdit = false; onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); if (PENDING_ROOM && ACC.player && ACC.player.state === 'ok') { const c = PENDING_ROOM; PENDING_ROOM = ''; onlineJoin(c, 'join'); } });
+$('nNickOk').onclick = nDo(async () => { const visit = LOBBY, r = await ACC.setNick($('nNickIn').value); if (!visit.alive) return; if (r.player) nickEdit = false; onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); if (PENDING_ROOM && ACC.player && ACC.player.state === 'ok') { const c = PENDING_ROOM; PENDING_ROOM = ''; onlineJoin(c, 'join'); } });
 $('nNickIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nNickOk').click(); e.stopPropagation(); });
 $('nGMail').addEventListener('keydown', (e) => { e.stopPropagation(); });
 $('nCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nJoin').click(); e.stopPropagation(); });
@@ -2547,9 +2567,9 @@ $('nDelete').onclick = nDo(async () => {
   if (curScreen !== 'online' || !p || p.state !== 'ok' || !cfg || cfg.status || cfg.net?.min > NET_VERSION ||
       !acctOpen || profOpen || nickEdit || NET.role || waitingForMatch()) { delArmed = null; return; }
   const now = performance.now();
-  if (!delArmed || delArmed.player !== p.id || delArmed.visit !== lobbyVisit || now - delArmed.at > 5000 ||
+  if (!delArmed || delArmed.player !== p.id || delArmed.visit !== LOBBY || !LOBBY.alive || now - delArmed.at > 5000 ||
       $('nMsg').textContent !== t('n.deleteAsk')) {
-    delArmed = { player: p.id, visit: lobbyVisit, at: now };
+    delArmed = { player: p.id, visit: LOBBY, at: now };
     onlineShow(t('n.deleteAsk')); return;
   }
   delArmed = null;
@@ -2570,11 +2590,10 @@ function endGame(winner, how) {
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
   AU.countdown = false; AU.climax = false;
   const won = winner >= 0 && (G.mode === '2p' || winner === ME);
-  const finished = G;
   if (winner >= 0) {
     AU.sting(won);
-    setTimeout(() => { if (G === finished) AU.say(won ? 'victory' : 'defeat'); }, 700);
-    if (G.opp) setTimeout(() => { if (G === finished) playOppVoice(winner === 1 ? 'win' : 'lose'); }, 1900);
+    G.life.later(() => AU.say(won ? 'victory' : 'defeat'), 700);
+    if (G.opp) G.life.later(() => playOppVoice(winner === 1 ? 'win' : 'lose'), 1900);
   }
   if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
@@ -2614,25 +2633,25 @@ function endScenario(result, how) {
   G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
   AU.countdown = false; AU.climax = false;
   const win = result === 'win', sc = G.scen, stars = win ? 1 : 0; // a day of 익히기 is done or not; no stars
-  AU.sting(win); setTimeout(() => AU.say(win ? 'victory' : 'defeat'), 700);
+  AU.sting(win); G.life.later(() => AU.say(win ? 'victory' : 'defeat'), 700);
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
   const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
   if (win) { if (FAILS[sc.id]) { delete FAILS[sc.id]; saveFails(); } } else { FAILS[sc.id] = (FAILS[sc.id] || 0) + 1; saveFails(); }
   if (sc.puzzle && !win) {
     // a missed puzzle: a word from 박 훈장 and straight back to the board (다시 두기 restarts it). After two misses the
     // next try opens with the hint shown; after three the step can be skipped, so nobody is stuck behind one puzzle
-    tutorHide(true); setTimeout(() => tutorVoice('pz.fail'), 500);
+    tutorHide(true); G.life.later(() => tutorVoice('pz.fail'), 500);
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
     fillResult({ big: '敗', small: t('sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: tutorText('pz.fail') + ' ' + tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint') + (nf >= 2 ? ' ' + t('pz.autoHint') : ''), next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; // trying again stays the first choice; skipping is offered quietly
     showOverIn(900);
     return;
   }
-  if (sc.puzzle && win) { tutorHide(true); setTimeout(() => tutorVoice('pz.ok'), 300); }
+  if (sc.puzzle && win) { tutorHide(true); G.life.later(() => tutorVoice('pz.ok'), 300); }
   if (sc.mission && !win) {
     // a lost day ends like a real game: the score table, why (the king, or the count), and 박 훈장's hint; trying again
     // comes first, and after three losses the day can be skipped
-    tutorHide(true); setTimeout(() => tutorVoice('tut.lose'), 500);
+    tutorHide(true); G.life.later(() => tutorVoice('tut.lose'), 500);
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
     fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('ms.countLost'), reason: '', stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost';
@@ -2642,7 +2661,7 @@ function endScenario(result, how) {
 
   if (sc.coach) {
     // the first game ends like a real game, with the score table and a last word from 박 훈장
-    const line = win ? 'tut.win' : 'tut.lose'; setTimeout(() => tutorVoice(line), 1500);
+    const line = win ? 'tut.win' : 'tut.lose'; G.life.later(() => tutorVoice(line), 1500);
     fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: '', stars: null, note: tutorText(line), table: true,
       next: win && next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : !win && FAILS[sc.id] >= 3 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null });
     if (!win) { $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; }
@@ -2651,7 +2670,7 @@ function endScenario(result, how) {
   }
   if (win && idx === SCENARIOS.length - 1) {
     // the last step of 익히기: a graduation, then straight on to the rivals
-    for (let i = 0; i < 60; i++) setTimeout(() => { if (!G) return; splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 3, 5, 1.4); }, i * 25);
+    for (let i = 0; i < 60; i++) G.life.later(() => { splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 3, 5, 1.4); }, i * 25);
     fillResult({ big: '勝', small: t('learn.done'), reason: '', stars: null, note: t('learn.doneNote'), table: true,
       next: SEEN.grad || Q.has('noscene') ? { label: t('learn.toSolo'), go: () => { clearGame(); toSolo(); } } : { label: t('learn.next'), go: () => { clearGame(); showGraduation(toSolo); } } });
     showOverIn(1800);
@@ -2664,7 +2683,7 @@ function endScenario(result, how) {
     showOverIn(1400);
     return;
   }
-  if (win && next) { for (let i = 0; i < 24; i++) setTimeout(() => { if (G) splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2); }, i * 30); setTimeout(() => cheerNext(SCENARIOS.indexOf(next)), 500); return; }
+  if (win && next) { for (let i = 0; i < 24; i++) G.life.later(() => splash(200 + Math.random() * (W - 400), 120 + Math.random() * (H - 240), i % 3 ? TEAMS[0].col : GOLD, 2 + Math.random() * 2, 4, 1.2), i * 30); G.life.later(() => cheerNext(SCENARIOS.indexOf(next)), 500); return; }
   fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: win ? '' : t('sc.tip', { tip: sn(sc, 'tip') }), table: sc.id === 'first-match', next: next ? { label: t('sc.next'), go: () => startScenario(SCENARIOS.indexOf(next)) } : null });
   showOverIn(1400);
 }
@@ -2673,8 +2692,8 @@ function endScenario(result, how) {
 // game goes on to the end either way. Made, 박 훈장 praises it; either way the rival plays on from here (the day's after())
 function missionEnds(r) {
   const sc = G.scen, A = scenarioAPI(); G.scState.ms = r; G.hinted = false;
-  if (r === 'win') { tutorHide(true); setTimeout(() => { if (G && G.scen === sc && !G.over) tutorSay('ms.ok', { again: true }); }, 300); }
-  if (r === 'win') { AU.stone(true); const K = G.sides[0].king; for (let i = 0; i < 10; i++) setTimeout(() => { if (G) splash(K.x + (Math.random() - 0.5) * 300, K.y + (Math.random() - 0.5) * 200, GOLD, 3, 3, 1); }, i * 40); }
+  if (r === 'win') { tutorHide(true); G.life.later(() => { if (!G.over) tutorSay('ms.ok', { again: true }); }, 300); }
+  if (r === 'win') { AU.stone(true); const K = G.sides[0].king; for (let i = 0; i < 10; i++) G.life.later(() => splash(K.x + (Math.random() - 0.5) * 300, K.y + (Math.random() - 0.5) * 200, GOLD, 3, 3, 1), i * 40); }
   if (sc.after) sc.after(A, r); else { A.calm(false); if (sc.opp) G.aiOn = true; }
 }
 
@@ -3186,13 +3205,13 @@ function captureFx(cap, n, x, y, d0, d1) {
     $('bcBest').textContent = best ? t('cap.best') : '';
     const el = $('bigCap'); el.style.setProperty('--c', TEAMS[cap].css); el.classList.remove('go'); void el.offsetWidth; el.classList.add('go');
     // against the computer, the moment is held for a breath (never online, where the clock is shared)
-    if (mine && !NET.role && G.mode === 'ai' && !(G.slow < 1)) { setSlow(true); setTimeout(() => { if (G && G.slow < 1) setSlow(false); }, 650); }
+    if (mine && !NET.role && G.mode === 'ai' && !(G.slow < 1)) { setSlow(true); G.life.later(() => { if (G.slow < 1) setSlow(false); }, 650); }
   }
 }
 // after a loss, in plain words, what cost the game: the biggest band of ours taken (when and on which side), and ki left
 // full for a long time; shown under the turning point, whose moment can be played again
 // the result comes up a moment after the end; not if the game was left in the meantime (back to the lobby, say)
-function showOverIn(ms) { const g = G; setTimeout(() => { if (G && G === g && g.over) showScreen('over'); }, ms); }
+function showOverIn(ms) { G.life.later(() => { if (G.over) showScreen('over'); }, ms); }
 const THIRDS = ['top', 'mid', 'bot'], thirdOf = (y) => y < H / 3 ? 0 : y > H * 2 / 3 ? 2 : 1;
 const bigLoss = () => (G.lostLog || []).slice().sort((a, b) => b.n - a.n)[0];
 function lossWhy() {
@@ -3288,18 +3307,19 @@ const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 // ===================================================================== screens
 const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
 const back = {};
-let revealTimer, cancelScene;
+let cancelScene;
+// the screen on view is a scope too: what it schedules ends when another screen takes its place
+let SCREEN = ENDED, screenAt = 0;
 let curScreen = null, lastStart = null, nextScen = null, backAt = null, resetArmed = null;
 function showScreen(id) {
-  if (id !== curScreen) backAt = null;
+  if (id !== curScreen) { backAt = null; SCREEN.end(); SCREEN = new Scope(id || 'board'); screenAt = performance.now(); }
   if (curScreen === 'opts' && id !== 'opts') resetArmed = null;
   if (curScreen === 'prologue' && id !== 'prologue') cancelScene?.();
   if (curScreen === 'setup' && id === 'over' && G?.over) mapForce = MAPSPEC[G.opp?.map] || null;
-  if (curScreen === 'roster' && id !== 'roster') clearTimeout(revealTimer);
   // Screen button, Android Back and Escape must all cancel a pending match.
   // Practice deliberately leaves the lobby without leaving the queue.
   if (curScreen === 'online' && id !== 'online') {
-    delArmed = null; lobbyVisit++; joinRequest++; listPoll(false);
+    delArmed = null; LOBBY.end(); joinRequest++;
     if (!NET.role && !NET.practice) { PENDING_ROOM = ''; netLeave(); }
   }
   if (id === 'pause' && G && !G.over) {
@@ -3318,10 +3338,26 @@ function showScreen(id) {
   curScreen = id;
   document.body.classList.toggle('ingame', !!G && (id === null || id === 'pause' || id === 'over' || (id === 'rules' && back.rules === 'pause')));
   if (id === 'title') refreshTitle();
+  if (id === 'roster') maybeReveal();
   AU.setMenu(!G || !!G.over); // menus and results: the calm loop; a game in progress: its own music
 }
 function go(id) { back[id] = curScreen; showScreen(id); }
 const uiOpen = () => curScreen !== null;
+// One rule for every control instead of a check in each handler: a button acts only for the screen it sits on, and only
+// for a hand that touched it after that screen appeared. A tap queued behind a slow frame, the second half of a gesture
+// that opened this screen, or a click left over from a screen that has since gone would otherwise land on whatever
+// replaced the screen the player was looking at.
+const CONTROL = 'button, [role=button], .card, input, select';
+document.addEventListener('click', (e) => {
+  const el = e.target && e.target.closest ? e.target.closest(CONTROL) : null; if (!el) return;
+  const sc = el.closest('.screen'); if (!sc) return;
+  const early = e.isTrusted && e.timeStamp > 0 && e.timeStamp < screenAt;
+  if (sc.id !== curScreen || early) { e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
+// a held Enter or Space repeats the click of the focused button; only a new press is a new choice
+document.addEventListener('keydown', (e) => {
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target && e.target.closest && e.target.closest('button, [role=button]')) e.preventDefault();
+}, true);
 document.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => { const id = b.closest('.screen').id; showScreen(back[id] === undefined ? 'title' : back[id]); }; });
 function refreshTitle() {
   $('mOpt').textContent = t('opt.title'); $('pOpt').textContent = t('opt.title');
@@ -3357,12 +3393,6 @@ function applyOpts() {
   $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on'));
 }
 applyOpts();
-// Native buttons synthesize a click for every repeated Enter keydown.
-// Destructive confirmation requires a new activation, not a held key.
-const noConfirmRepeat = e => {
-  if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault();
-};
-$('nDelete').onkeydown = $('oReset').onkeydown = noConfirmRepeat;
 function openOpts() {
   $('oTitle').textContent = t('opt.title'); $('oSoundL').textContent = t('opt.sound'); $('oMusicL').textContent = t('opt.music'); $('oSfxL').textContent = t('opt.sfx'); $('oVibL').textContent = t('opt.vib'); $('oLeadL').textContent = t('opt.lead');
   const tg = () => { $('oSound').textContent = t(OPTS.sound ? 'opt.on' : 'opt.off'); $('oVib').textContent = t(OPTS.vib ? 'opt.on' : 'opt.off'); $('oLead').textContent = t(OPTS.lead ? 'opt.on' : 'opt.off'); $('oMusic').disabled = $('oSfx').disabled = !OPTS.sound; };
@@ -3482,12 +3512,12 @@ function renderRoster() {
   $('oppAbout').textContent = t('ros.aboutNew', { name: on(o, 'name'), role: on(o, 'role'), about: on(o, 'about') });
   if (beat >= 3 && !OPP._revealed) new Image().src = 'assets/art/reveal-landscape.webp'; // ready before the scene is needed
   // the four are beaten but the fifth has not appeared yet: the scene plays now
-  clearTimeout(revealTimer);
-  if (!OPP._revealed && OPPONENTS.some((x, k) => x.hidden && oppOpen(k))) {
-    revealTimer = setTimeout(() => {
-      if (curScreen === 'roster' && !OPP._revealed) showReveal();
-    }, 300);
-  }
+  maybeReveal();
+}
+// (scheduled on the list's own screen, so leaving the list takes it back)
+function maybeReveal() {
+  if (curScreen !== 'roster' || SCREEN.reveal || OPP._revealed || !OPPONENTS.some((x, k) => x.hidden && oppOpen(k))) return;
+  SCREEN.reveal = SCREEN.later(() => { if (!OPP._revealed) showReveal(); }, 300);
 }
 
 // the fifth rival appears: an ink landscape spreads layer by layer, and 기신 steps out of the mist
@@ -3806,7 +3836,7 @@ function tutorSay(key, opt) {
   // the lines may still be loading at the very start of the first game: try again shortly rather than lose the line
   if (!Object.keys(TUTL).length && (opt.tries || 0) < 20) {
     const lesson = G;
-    setTimeout(() => { if (G === lesson && !G.over) tutorSay(key, { ...opt, tries: (opt.tries || 0) + 1 }); }, 250);
+    G.life.later(() => { if (!G.over) tutorSay(key, { ...opt, tries: (opt.tries || 0) + 1 }); }, 250);
     return;
   }
   const txt = tutorText(key); if (!txt || !G) return;
@@ -3848,7 +3878,7 @@ function cheerNext(next) {
   $('lcStars').innerHTML = '<span class="stamp hz on">勝</span>'; setTimeout(() => AU.stone(true), 380);
   el.classList.remove('hidden', 'go'); void el.offsetWidth; el.classList.add('go');
   let done = false; const g0 = G; const go = () => { if (done) return; done = true; el.classList.add('hidden'); el.onclick = null; if (G === g0 && curScreen === null) startScenario(next); };
-  el.onclick = go; setTimeout(go, 2800);
+  el.onclick = go; G.life.later(go, 2800);
 }
 
 // rulebook: pages, dots, swipe and arrow keys
@@ -3982,13 +4012,25 @@ function pickFast(e) {
   pickPlane.constant = -pickY; if (!ray.ray.intersectPlane(pickPlane, pickV)) return null;
   return { x: (pickV.x + W / 20) * 10, y: (pickV.z + H / 20) * 10 };
 }
-const cmdPointer = new Map(), trail = new Map();
+// Each finger on the board is one record, owned by the match it touched: its press (where it went down and what it
+// became: a seal, a pick, an order, a refused spot), the last samples of its path, and the band it leads. A finger of an
+// earlier match is unknown to the next one, so its late moves and lifts cannot reach a new board; and there is one record
+// to drop when a finger is lifted, cancelled or lost, instead of three maps that every exit had to clear alike.
+const fingers = new Map();
+function finger(id, make) {
+  let f = fingers.get(id);
+  if (f && f.game !== G) { fingers.delete(id); f = null; }
+  if (!f && make && G) { f = { id, game: G, trail: [], press: null, cmd: undefined }; fingers.set(id, f); }
+  return f || null;
+}
+const pressOf = (id) => finger(id)?.press || null;
+const leading = (f) => !!f && f.cmd !== undefined;
 // a press on ground the enemy holds gathers soldiers only once the finger stays down a moment, so a missed seal never sends them off
 const CMD_R_HAND = 230;
-const pushTrail = (e) => { const a = trail.get(e.pointerId) || []; a.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); while (a.length > 12) a.shift(); trail.set(e.pointerId, a); };
+const pushTrail = (e) => { const f = finger(e.pointerId); if (!f) return; const a = f.trail; a.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); while (a.length > 12) a.shift(); };
 // released while the finger is still moving fast: a flick
 function isFlick(e) {
-  const a = trail.get(e.pointerId) || []; trail.delete(e.pointerId);
+  const f = finger(e.pointerId), a = f ? f.trail : []; if (f) f.trail = [];
   const now = e.timeStamp, recent = a.filter((p) => now - p.t < 140); if (!recent.length) return false;
   const p0 = recent[0], d = Math.hypot(e.clientX - p0.x, e.clientY - p0.y), dt = Math.max(16, now - p0.t);
   if (Q.has('debug')) window.__flick = { d, dt, n: a.length, steps: a.map((q) => Math.round(now - q.t)) };
@@ -4003,7 +4045,7 @@ function isFlick(e) {
 // (taps and double taps are timed by when the hand did them, the event's own time, not by when a busy frame got round
 // to them: on a slow device the handlers run late, and a quick tap used to read as a press held too long)
 const evAt = (e) => { const t = e && e.timeStamp, n = performance.now(); return t > 0 && Math.abs(n - t) < 2000 ? t : n; };
-let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 300, TAP2_MS = 450, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
+const TAP_MS = 300, TAP2_MS = 450, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
 let lastActAt = 0, tapSeq = 0;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
@@ -4012,13 +4054,14 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = at || performance.now(); if (G) lastActAt = G.time;
   if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
-  press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
+  finger(id, true).press = { t: now, x, y, sx, sy, mx: x, my: y };
+  const lastTap = G.tap; // the last lifted tap of this match
   const K = G.sides[1 - ME].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50, guest = NET.role === 'guest';
   // the second of two taps
   if (sx !== undefined && lastTap.t > 0 && now >= lastTap.t && now - lastTap.t < TAP2_MS && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
     // The first finger has already lifted. Any holds still active belong to other fingers.
     const ordered = lastTap.ordered;
-    lastTap = { t: 0 }; tapSeq++; press.get(id).secondTap = true;
+    G.tap = { t: 0 }; tapSeq++; pressOf(id).secondTap = true;
     // the first tap sent a picked band off. Two taps where no other band of ours stands make it an attack-move: the band
     // goes on to that spot fighting whatever it meets on the way. Two taps on another band take the first back and pick
     if (ordered) {
@@ -4043,7 +4086,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
       sayWhy(t(kept.some((s) => s.mode === 'wall' || s.line) ? 'deny.wall' : kept.some((s) => s.mode === 'guard') ? 'deny.guard' : 'deny.nomove')); AU.deny(); return 'deny';
     }
     // lifted at once it is a pick; dragged, the band follows the finger from here
-    leadBand(id, x, y, pick, false); press.get(id).pick = pick;
+    leadBand(id, x, y, pick, false); pressOf(id).pick = pick;
     return 'pick';
   }
   // a picked band takes this press as its order
@@ -4053,7 +4096,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
       if (onKing && guest) { netSend({ t: 'chg', ids: list.map((s) => s.id) }); return 'charge'; }
       if (onKing) { const n = chargeKing(ME, list); if (n) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } return 'charge'; }
       const onBand = list.some((s) => dist(s.x, s.y, x, y) < 20);
-      leadBand(id, x, y, list, true); press.get(id).order = { list, onBand };
+      leadBand(id, x, y, list, true); pressOf(id).order = { list, onBand };
       return 'move';
     }
   }
@@ -4067,19 +4110,19 @@ function pressAt(id, x, y, pale, sx, sy, at) {
     beginHold(id, ME, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold';
   }
   // no seal here: the reason, said once the finger lifts unless it was the first of two taps
-  showDeny(ME, x, y, 'place'); press.get(id).why = why; return 'deny';
+  showDeny(ME, x, y, 'place'); pressOf(id).why = why; return 'deny';
 }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
   // Only one command per team exists. Retire the old pointer before
   // beginCmd replaces that command, leaving independent seals untouched.
-  for (const [key, team] of cmdPointer) if (team === ME) {
-    cmdPointer.delete(key);
-    if (key !== id) { press.delete(key); trail.delete(key); }
+  for (const f of fingers.values()) if (f.game === G && f.cmd === ME) {
+    f.cmd = undefined;
+    if (f.id !== id) { f.press = null; f.trail = []; }
   }
   bandTo(ME, x, y, pick, away);
   if (NET.role === 'guest') netSend({ t: 'lead', ids: pick.map((s) => s.id), x: Math.round(x), y: Math.round(y), away: away ? 1 : 0 });
-  cmdPointer.set(id, ME);
+  finger(id, true).cmd = ME;
 }
 function bandTo(tm, x, y, pick, away) {
   beginCmd(tm, x, y, false, false, MOVE_R); const c = G.cmds[tm]; c.move = true; c.grow = 1;
@@ -4146,7 +4189,7 @@ function chargeKing(team, list) {
   return n;
 }
 function trackPress(id, x, y) {
-  const p = press.get(id); if (p) {
+  const p = pressOf(id); if (p) {
     p.mx = x; p.my = y;
     if (!p.moved && dist(p.x, p.y, x, y) >= 15) p.moved = true;
   }
@@ -4155,25 +4198,25 @@ function trackPress(id, x, y) {
 // Pointer capture keeps sending events after the hand has left the terrain.
 // A missing ray hit is not evidence that the hand stayed at its last point.
 function trackOffBoard(id) {
-  const p = press.get(id); if (p) p.moved = true;
+  const p = pressOf(id); if (p) p.moved = true;
 }
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
   const p = trackPress(id, x, y);
   // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
-  if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
+  const f = finger(id); if (leading(f)) { const c = G.cmds[f.cmd]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
 }
 function releaseAt(id, light, at) {
-  const h = G.holds.get(id), p = press.get(id); press.delete(id); const now = at || performance.now();
+  const h = G.holds.get(id), f = finger(id), p = f && f.press; if (f) f.press = null; const now = at || performance.now();
   const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && now - p.t < TAP_MS;
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
   const firstTap = still && !p.moved && quick && p.sx !== undefined && !p.secondTap;
-  if (firstTap) lastTap = { t: now, x: p.sx, y: p.sy };
+  if (firstTap) G.tap = { t: now, x: p.sx, y: p.sy };
   endHold(id, light || !!(h && h.pale), false, p ? now - p.t : undefined);
-  if (cmdPointer.has(id)) {
-    const c = G.cmds[cmdPointer.get(id)], cx = c ? c.x : 0, cy = c ? c.y : 0;
-    endCmd(cmdPointer.get(id)); cmdPointer.delete(id);
+  if (leading(f)) {
+    const c = G.cmds[f.cmd], cx = c ? c.x : 0, cy = c ? c.y : 0;
+    endCmd(f.cmd); f.cmd = undefined;
     const stay = (list) => { for (const s of list) { s.ax = s.x; s.ay = s.y; s.march = false; } };
     const halts = !!p && ((p.pick && !p.led) || (p.order && still && p.order.onBand));
     if (NET.role === 'guest') netSend({ t: 'le', x: Math.round(cx), y: Math.round(cy), stay: halts ? 1 : 0 });
@@ -4183,11 +4226,12 @@ function releaseAt(id, light, at) {
       const list = p.pick || p.order.list; G.stats.cmd++; learn('move'); praiseAt('cmd', cx, cy); hintOnce('move', t('hint.move'), 2);
       AU.cmd(ME, panOf(cx)); orderMark(cx, cy);
       // An intervening tap replaces both the coordinates and their order.
-      if (p.order && firstTap) lastTap.ordered = list;
+      if (p.order && firstTap) G.tap.ordered = list;
     }
   }
   // a press where no seal may go: say why, unless it turns out to be the first of two taps
-  if (p && p.why) { const seq = tapSeq, why = p.why, canMove = G.soldiers.some(movable); setTimeout(() => { if (G && tapSeq === seq) sayWhy(canMove ? why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold') : why); }, 420); } // the hint about moving only when there is a band to move
+  if (p && p.why) { const seq = tapSeq, why = p.why, canMove = G.soldiers.some(movable); G.life.later(() => { if (tapSeq === seq) sayWhy(canMove ? why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold') : why); }, 420); } // the hint about moving only when there is a band to move
+  fingers.delete(id); // the finger is lifted: nothing of it remains
 }
 // where a band was sent: a small ring of ink that opens and fades
 function orderMark(x, y) { splash(x, y, TEAMS[ME].dark, 8, 2.5, 0.7); }
@@ -4201,13 +4245,15 @@ canvas.addEventListener('pointerdown', (e) => {
   AU.init(); AU.startMusic();
   const p = pickGround(e); if (!p) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-  trail.delete(e.pointerId); pushTrail(e);
+  // a new press of a finger whose lift never came: the old gesture is dropped first
+  if (fingers.has(e.pointerId)) cancelPointer(e.pointerId);
+  finger(e.pointerId, true); pushTrail(e);
   // mouse: the right button sets a pale seal
   pressAt(e.pointerId, p.x, p.y, e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey), e.clientX, e.clientY, evAt(e));
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!G || G.over) return;
-  if (!G.holds.has(e.pointerId) && !cmdPointer.has(e.pointerId) && !press.has(e.pointerId)) return; // (a press on ground with no seal is followed too, to tell a tap)
+  const f = finger(e.pointerId); if (!G.holds.has(e.pointerId) && !(f && (f.press || leading(f)))) return; // (a press on ground with no seal is followed too, to tell a tap)
   pushTrail(e);
   // A coalesced move may return to its start. Track its intermediate samples
   // for denied presses and band drags too, not just seals, so a swipe is
@@ -4224,8 +4270,8 @@ const release = (e) => {
   // Don't start filling a new line for a short slip or flick on release.
   const stroke = h && !h.ghost && (h.line ||
     Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > (e.pointerType === 'touch' || h.pale ? FLICK_MAX_PX : LINE_MIN_PX));
-  const steer = cmdPointer.has(id) || stroke;
-  if (!G.over && (steer || press.has(id))) {
+  const f = finger(id), steer = leading(f) || stroke;
+  if (!G.over && (steer || (f && f.press))) {
     const p = pickGround(e);
     if (p && steer) moveAt(id, p.x, p.y);
     else if (p) trackPress(id, p.x, p.y); // remember a denied drag or a short flick without drawing a new line
@@ -4237,23 +4283,22 @@ const release = (e) => {
 // Losing window focus may leave the page visible with no pointerup.
 function cancelLocalInput() {
   for (const [key, h] of G.holds) if (!NET.role || h.team === ME) cancelHold(key);
-  for (const key of cmdPointer.keys()) cancelPointer(key);
+  for (const f of [...fingers.values()]) if (leading(f)) cancelPointer(f.id);
   resetPointers();
 }
 window.addEventListener('blur', () => {
   if (G && !G.over && curScreen === null) cancelLocalInput();
 });
 function resetPointers() {
-  press.clear(); cmdPointer.clear(); trail.clear();
-  lastTap = { t: 0 }; tapSeq++;
+  fingers.clear();
+  if (G) G.tap = { t: 0 }; tapSeq++;
 }
 function cancelPointer(id) {
-  trail.delete(id); press.delete(id);
+  const f = finger(id); fingers.delete(id);
   if (!G) return;
   cancelHold(id);
-  if (cmdPointer.has(id)) {
-    const team = cmdPointer.get(id);
-    cmdPointer.delete(id);
+  if (leading(f)) {
+    const team = f.cmd;
     endCmd(team, true);
     if (NET.role === 'guest') netSend({ t: 'le', stay: 1 });
   }
@@ -4264,7 +4309,7 @@ canvas.addEventListener('pointercancel', (e) => cancelPointer(e.pointerId));
 // must not undo a completed tap, a selected band or a committed deployment.
 canvas.addEventListener('lostpointercapture', (e) => {
   const id = e.pointerId;
-  if (G && (press.has(id) || G.holds.has(id) || cmdPointer.has(id))) cancelPointer(id);
+  const f = finger(id); if (G && (G.holds.has(id) || (f && (f.press || leading(f))))) cancelPointer(id);
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
