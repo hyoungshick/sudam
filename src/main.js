@@ -550,7 +550,23 @@ let G = null;
 // 둘이서: which side this device plays (the 판주, who runs the game, is 0; the other device is 1) and the link between them
 let ME = 0;
 const NET = { role: null, link: null, resignPending: false, acc: 0, n: 0, bN: 0, bSent: new Map(), fSent: new Map(), bm: new Map(), fm: new Map(), byId: new Map(), overSent: false, ev: [], lead: [], last: [] };
-const netSend = (o) => { if (!NET.link) return; if (o && o.id !== undefined && /^h[bpec]$/.test(o.t)) o = { ...o, id: o.id + '~' + (NET.epoch || 0) }; NET.link.send(o); };
+const netSend = (o) => {
+  if (!NET.link) return;
+  if (o && o.id !== undefined && /^h[bpec]$/.test(o.t)) o = { ...o, id: o.id + '~' + (NET.epoch || 0) };
+  // every input of the hand carries its match, its link and its place in order, for the 판주's gate (netFresh)
+  if (o && typeof o.t === 'string' && NET.role === 'guest') o = { ...o, g: NET.match, e: NET.epoch || 0, q: NET.q = (NET.q || 0) + 1 };
+  NET.link.send(o);
+};
+// One gate for everything the other device's hand sends: a message of another match at this table (a late input after
+// a rematch), of a link that device has since replaced, or one already handled is dropped here, before any rule sees it.
+// (A device of an older version sends none of these marks; its messages pass as before.)
+function netFresh(m) {
+  if (!m || typeof m.t !== 'string') return true;
+  if (m.g !== undefined && m.g !== NET.match) return false;
+  if (m.e !== undefined) { if (m.e < (NET.peerE || 0)) return false; NET.peerE = m.e; }
+  if (m.q !== undefined) { if (m.q <= (NET.peerQ || 0)) return false; NET.peerQ = m.q; }
+  return true;
+}
 // A guest's resignation is a match-level intent, not a disposable input event.
 // Retry after either participant reconnects; the host still settles the result.
 function netRetryResign() {
@@ -2063,7 +2079,7 @@ function netJoin(code, seat, ticket, how) {
         const k = m.why === 'full' ? 'net.full' : m.why === 'login' ? 'n.err.ticket' : m.why === 'self' ? 'n.err.self' : m.why === 'version' ? 'n.err.version' : m.why === 'restart' ? 'n.err.restart' : m.why === 'busy' ? 'n.err.busy' : 'net.fail';
         toast(t(k)); onlineShow(t(k));
       }
-      else if (NET.role === 'host') { if (m.t === 'full') { NET.full = true; return; } NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
+      else if (NET.role === 'host') { if (m.t === 'full') { if (netFresh(m)) NET.full = true; return; } NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
     },
     bin: (b) => { if (NET.link === link && NET.role === 'guest') netApply(b); },
     // the link broke: during a game the seat is kept for a while, so try to come back
@@ -2096,7 +2112,7 @@ function netClear() {
 }
 function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
-  netClear(); NET.resignPending = false; NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
+  netClear(); NET.match = seed; NET.q = 0; NET.peerE = 0; NET.peerQ = 0; NET.resignPending = false; NET.fair = role === 'guest' ? makeFair(CFG) : null; NET.landN = null; NET.role = role; NET.state = 'playing'; ME = role === 'guest' ? 1 : 0;
   AU.init(); netSounds(); newGame('ai', false, { net: role, seed }); AU.playerTeam = ME;
   // which army is mine: a short toast was easy to miss, so the board opens with my army's name in its own colour
   if (!HEADLESS) {
@@ -2130,14 +2146,14 @@ function netHostTick(dt) {
   for (const id of NET.sent.keys()) if (!here.has(id)) { NET.sent.delete(id); gone.push(id); }
   let land = null;
   if (NET.n % 5 === 0 || G.over || full) { const L = packLand(G.settled); let same = NET.land && NET.land.length === L.length; if (same) for (let i = 0; i < L.length; i++) if (L[i] !== NET.land[i]) { same = false; break; } if (!same) { land = L; NET.land = L; } }
-  const S = G.sides, head = { n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
+  const S = G.sides, head = { g: NET.match, n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
     score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, kp: [r1(S[0].king.x), r1(S[0].king.y), r1(S[1].king.x), r1(S[1].king.y)], kg: [S[0].king.mask || 0, S[0].king.blocked || 0, r1(S[0].king.dps || 0), S[1].king.mask || 0, S[1].king.blocked || 0, r1(S[1].king.dps || 0)], kr: [Math.round(kiRate(S[0]) * 100) / 100, Math.round(kiRate(S[1]) * 100) / 100], sw: r1(G.sweepX || 0), sh: G.sweepHold > 0 ? 1 : 0, st: G.sente, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how, dead: G.dead || null } : null };
   const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
   if (G.over) { NET.overSent = true; NET.link.send({ s: 'over', w: G.over.winner, how: G.over.how }); }
 }
 // what the other device's hand made. Everything is checked here by the same rules as a hand on this device
 function netHostInput(m) {
-  if (!G || G.over || !m || typeof m.t !== 'string') return;
+  if (!G || G.over || !m || typeof m.t !== 'string' || !netFresh(m)) return;
   const tm = 1, id = 'r' + String(m.id).slice(0, 20);
   if (m.t === 'rs') { endGame(0, 'resign'); return; }
   const band = (ids) => { if (!Array.isArray(ids)) return []; const set = new Set(ids.slice(0, 400)); return G.soldiers.filter((s) => s.team === tm && set.has(s.id) && s.mode !== 'wall' && !s.line && s.mode !== 'guard'); };
@@ -2189,6 +2205,7 @@ function netHostInput(m) {
 function netApply(buf) {
   if (!G) return; let S; try { S = decodeSnap(buf, G.settled.length); } catch (_) { return; }
   const h = S.head;
+  if (h.g !== undefined && h.g !== NET.match) return; // a board of the last match, arriving after a rematch began
   if (h.full) { const role = NET.role, code = NET.code, seat = NET.seat, link = NET.link, state = NET.state; G.soldiers = []; netClear(); Object.assign(NET, { role, code, seat, link, state }); } // everything again after a break
   // A full snapshot clears network counters; record its arrival after that reset.
   NET.gotAt = performance.now(); NET.bytes += buf.byteLength;
