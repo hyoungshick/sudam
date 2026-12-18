@@ -619,6 +619,7 @@ function newGame(mode, keepMap, opts) {
   const settled = new Int8Array(TN); settled.fill(-1);
   G = {
     life: new Scope('game'), // what this match schedules ends with it (clearGame)
+    tap: { t: 0 }, // the last lifted tap of a finger here, for a double tap (fingers)
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
     infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), encl: new Uint8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1, passNew: [0, 0],
@@ -1941,7 +1942,7 @@ function flowDirTo(s, tx, ty) {
 // Every few seconds of a rival game the whole board is copied (soldiers, land, ki, both minds; not the 3D objects, which are
 // made again). After a loss the result names the moment the game turned (the king last whole before he fell, the last lead,
 // or the biggest swing) and offers to play on from just before it. Such a replay is practice: no record, stars or memory.
-const SNAP_EVERY = 4, SNAP_SKIP = new Set(['life', 'holds', 'fieldCache', 'fields', 'dens', 'threat', 'tutor', 'scen', 'scState', 'opp', 'squadById', 'cmds', 'groups', 'ataris', 'readyAt', 'sel', 'pickFx', 'audioAt', 'chargeFx', 'denyFx', 'atkCue']);
+const SNAP_EVERY = 4, SNAP_SKIP = new Set(['life', 'tap', 'holds', 'fieldCache', 'fields', 'dens', 'threat', 'tutor', 'scen', 'scState', 'opp', 'squadById', 'cmds', 'groups', 'ataris', 'readyAt', 'sel', 'pickFx', 'audioAt', 'chargeFx', 'denyFx', 'atkCue']);
 let SNAPS = [], TURN = null;
 const snapOn = () => G.mode === 'ai' && !!G.opp && !G.scen && !G.replay && !AUTOPLAY;
 function cloneVal(v, memo, keep) {
@@ -3994,13 +3995,25 @@ function pickFast(e) {
   pickPlane.constant = -pickY; if (!ray.ray.intersectPlane(pickPlane, pickV)) return null;
   return { x: (pickV.x + W / 20) * 10, y: (pickV.z + H / 20) * 10 };
 }
-const cmdPointer = new Map(), trail = new Map();
+// Each finger on the board is one record, owned by the match it touched: its press (where it went down and what it
+// became: a seal, a pick, an order, a refused spot), the last samples of its path, and the band it leads. A finger of an
+// earlier match is unknown to the next one, so its late moves and lifts cannot reach a new board; and there is one record
+// to drop when a finger is lifted, cancelled or lost, instead of three maps that every exit had to clear alike.
+const fingers = new Map();
+function finger(id, make) {
+  let f = fingers.get(id);
+  if (f && f.game !== G) { fingers.delete(id); f = null; }
+  if (!f && make && G) { f = { id, game: G, trail: [], press: null, cmd: undefined }; fingers.set(id, f); }
+  return f || null;
+}
+const pressOf = (id) => finger(id)?.press || null;
+const leading = (f) => !!f && f.cmd !== undefined;
 // a press on ground the enemy holds gathers soldiers only once the finger stays down a moment, so a missed seal never sends them off
 const CMD_R_HAND = 230;
-const pushTrail = (e) => { const a = trail.get(e.pointerId) || []; a.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); while (a.length > 12) a.shift(); trail.set(e.pointerId, a); };
+const pushTrail = (e) => { const f = finger(e.pointerId); if (!f) return; const a = f.trail; a.push({ x: e.clientX, y: e.clientY, t: e.timeStamp }); while (a.length > 12) a.shift(); };
 // released while the finger is still moving fast: a flick
 function isFlick(e) {
-  const a = trail.get(e.pointerId) || []; trail.delete(e.pointerId);
+  const f = finger(e.pointerId), a = f ? f.trail : []; if (f) f.trail = [];
   const now = e.timeStamp, recent = a.filter((p) => now - p.t < 140); if (!recent.length) return false;
   const p0 = recent[0], d = Math.hypot(e.clientX - p0.x, e.clientY - p0.y), dt = Math.max(16, now - p0.t);
   if (Q.has('debug')) window.__flick = { d, dt, n: a.length, steps: a.map((q) => Math.round(now - q.t)) };
@@ -4015,7 +4028,7 @@ function isFlick(e) {
 // (taps and double taps are timed by when the hand did them, the event's own time, not by when a busy frame got round
 // to them: on a slow device the handlers run late, and a quick tap used to read as a press held too long)
 const evAt = (e) => { const t = e && e.timeStamp, n = performance.now(); return t > 0 && Math.abs(n - t) < 2000 ? t : n; };
-let lastTap = { t: 0, x: 0, y: 0 }; const press = new Map(), TAP_MS = 300, TAP2_MS = 450, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
+const TAP_MS = 300, TAP2_MS = 450, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
 let lastActAt = 0, tapSeq = 0;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
@@ -4024,13 +4037,14 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = at || performance.now(); if (G) lastActAt = G.time;
   if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
-  press.set(id, { t: now, x, y, sx, sy, mx: x, my: y });
+  finger(id, true).press = { t: now, x, y, sx, sy, mx: x, my: y };
+  const lastTap = G.tap; // the last lifted tap of this match
   const K = G.sides[1 - ME].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50, guest = NET.role === 'guest';
   // the second of two taps
   if (sx !== undefined && lastTap.t > 0 && now >= lastTap.t && now - lastTap.t < TAP2_MS && Math.hypot(sx - lastTap.x, sy - lastTap.y) < 60) {
     // The first finger has already lifted. Any holds still active belong to other fingers.
     const ordered = lastTap.ordered;
-    lastTap = { t: 0 }; tapSeq++; press.get(id).secondTap = true;
+    G.tap = { t: 0 }; tapSeq++; pressOf(id).secondTap = true;
     // the first tap sent a picked band off. Two taps where no other band of ours stands make it an attack-move: the band
     // goes on to that spot fighting whatever it meets on the way. Two taps on another band take the first back and pick
     if (ordered) {
@@ -4055,7 +4069,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
       sayWhy(t(kept.some((s) => s.mode === 'wall' || s.line) ? 'deny.wall' : kept.some((s) => s.mode === 'guard') ? 'deny.guard' : 'deny.nomove')); AU.deny(); return 'deny';
     }
     // lifted at once it is a pick; dragged, the band follows the finger from here
-    leadBand(id, x, y, pick, false); press.get(id).pick = pick;
+    leadBand(id, x, y, pick, false); pressOf(id).pick = pick;
     return 'pick';
   }
   // a picked band takes this press as its order
@@ -4065,7 +4079,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
       if (onKing && guest) { netSend({ t: 'chg', ids: list.map((s) => s.id) }); return 'charge'; }
       if (onKing) { const n = chargeKing(ME, list); if (n) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } return 'charge'; }
       const onBand = list.some((s) => dist(s.x, s.y, x, y) < 20);
-      leadBand(id, x, y, list, true); press.get(id).order = { list, onBand };
+      leadBand(id, x, y, list, true); pressOf(id).order = { list, onBand };
       return 'move';
     }
   }
@@ -4079,19 +4093,19 @@ function pressAt(id, x, y, pale, sx, sy, at) {
     beginHold(id, ME, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold';
   }
   // no seal here: the reason, said once the finger lifts unless it was the first of two taps
-  showDeny(ME, x, y, 'place'); press.get(id).why = why; return 'deny';
+  showDeny(ME, x, y, 'place'); pressOf(id).why = why; return 'deny';
 }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
   // Only one command per team exists. Retire the old pointer before
   // beginCmd replaces that command, leaving independent seals untouched.
-  for (const [key, team] of cmdPointer) if (team === ME) {
-    cmdPointer.delete(key);
-    if (key !== id) { press.delete(key); trail.delete(key); }
+  for (const f of fingers.values()) if (f.game === G && f.cmd === ME) {
+    f.cmd = undefined;
+    if (f.id !== id) { f.press = null; f.trail = []; }
   }
   bandTo(ME, x, y, pick, away);
   if (NET.role === 'guest') netSend({ t: 'lead', ids: pick.map((s) => s.id), x: Math.round(x), y: Math.round(y), away: away ? 1 : 0 });
-  cmdPointer.set(id, ME);
+  finger(id, true).cmd = ME;
 }
 function bandTo(tm, x, y, pick, away) {
   beginCmd(tm, x, y, false, false, MOVE_R); const c = G.cmds[tm]; c.move = true; c.grow = 1;
@@ -4158,7 +4172,7 @@ function chargeKing(team, list) {
   return n;
 }
 function trackPress(id, x, y) {
-  const p = press.get(id); if (p) {
+  const p = pressOf(id); if (p) {
     p.mx = x; p.my = y;
     if (!p.moved && dist(p.x, p.y, x, y) >= 15) p.moved = true;
   }
@@ -4167,25 +4181,25 @@ function trackPress(id, x, y) {
 // Pointer capture keeps sending events after the hand has left the terrain.
 // A missing ray hit is not evidence that the hand stayed at its last point.
 function trackOffBoard(id) {
-  const p = press.get(id); if (p) p.moved = true;
+  const p = pressOf(id); if (p) p.moved = true;
 }
 function moveAt(id, x, y) {
   if (G.holds.has(id)) moveHold(id, x, y);
   const p = trackPress(id, x, y);
   // a pick follows the finger only once it has really moved (a shaky tap stays a pick)
-  if (cmdPointer.has(id)) { const c = G.cmds[cmdPointer.get(id)]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
+  const f = finger(id); if (leading(f)) { const c = G.cmds[f.cmd]; if (c && !(p && p.pick && !p.led && dist(p.x, p.y, x, y) < 15)) { if (p && p.pick && !p.led) { p.led = true; c.ring.visible = true; } c.x = x; c.y = y; if (NET.role === 'guest' && performance.now() - (NET.lmAt || 0) > 50) { NET.lmAt = performance.now(); netSend({ t: 'lm', x: Math.round(x), y: Math.round(y) }); } } }
 }
 function releaseAt(id, light, at) {
-  const h = G.holds.get(id), p = press.get(id); press.delete(id); const now = at || performance.now();
+  const h = G.holds.get(id), f = finger(id), p = f && f.press; if (f) f.press = null; const now = at || performance.now();
   const still = !!p && dist(p.x, p.y, p.mx, p.my) < 15, quick = !!p && now - p.t < TAP_MS;
   // a tap (lifted at once, barely moved) may be the first of two: remember it (an order given by a tap too, so that two
   // taps right after a pick still pick)
   const firstTap = still && !p.moved && quick && p.sx !== undefined && !p.secondTap;
-  if (firstTap) lastTap = { t: now, x: p.sx, y: p.sy };
+  if (firstTap) G.tap = { t: now, x: p.sx, y: p.sy };
   endHold(id, light || !!(h && h.pale), false, p ? now - p.t : undefined);
-  if (cmdPointer.has(id)) {
-    const c = G.cmds[cmdPointer.get(id)], cx = c ? c.x : 0, cy = c ? c.y : 0;
-    endCmd(cmdPointer.get(id)); cmdPointer.delete(id);
+  if (leading(f)) {
+    const c = G.cmds[f.cmd], cx = c ? c.x : 0, cy = c ? c.y : 0;
+    endCmd(f.cmd); f.cmd = undefined;
     const stay = (list) => { for (const s of list) { s.ax = s.x; s.ay = s.y; s.march = false; } };
     const halts = !!p && ((p.pick && !p.led) || (p.order && still && p.order.onBand));
     if (NET.role === 'guest') netSend({ t: 'le', x: Math.round(cx), y: Math.round(cy), stay: halts ? 1 : 0 });
@@ -4195,11 +4209,12 @@ function releaseAt(id, light, at) {
       const list = p.pick || p.order.list; G.stats.cmd++; learn('move'); praiseAt('cmd', cx, cy); hintOnce('move', t('hint.move'), 2);
       AU.cmd(ME, panOf(cx)); orderMark(cx, cy);
       // An intervening tap replaces both the coordinates and their order.
-      if (p.order && firstTap) lastTap.ordered = list;
+      if (p.order && firstTap) G.tap.ordered = list;
     }
   }
   // a press where no seal may go: say why, unless it turns out to be the first of two taps
   if (p && p.why) { const seq = tapSeq, why = p.why, canMove = G.soldiers.some(movable); G.life.later(() => { if (tapSeq === seq) sayWhy(canMove ? why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold') : why); }, 420); } // the hint about moving only when there is a band to move
+  fingers.delete(id); // the finger is lifted: nothing of it remains
 }
 // where a band was sent: a small ring of ink that opens and fades
 function orderMark(x, y) { splash(x, y, TEAMS[ME].dark, 8, 2.5, 0.7); }
@@ -4213,13 +4228,15 @@ canvas.addEventListener('pointerdown', (e) => {
   AU.init(); AU.startMusic();
   const p = pickGround(e); if (!p) return;
   try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
-  trail.delete(e.pointerId); pushTrail(e);
+  // a new press of a finger whose lift never came: the old gesture is dropped first
+  if (fingers.has(e.pointerId)) cancelPointer(e.pointerId);
+  finger(e.pointerId, true); pushTrail(e);
   // mouse: the right button sets a pale seal
   pressAt(e.pointerId, p.x, p.y, e.pointerType === 'mouse' && (e.button === 2 || e.shiftKey), e.clientX, e.clientY, evAt(e));
 });
 canvas.addEventListener('pointermove', (e) => {
   if (!G || G.over) return;
-  if (!G.holds.has(e.pointerId) && !cmdPointer.has(e.pointerId) && !press.has(e.pointerId)) return; // (a press on ground with no seal is followed too, to tell a tap)
+  const f = finger(e.pointerId); if (!G.holds.has(e.pointerId) && !(f && (f.press || leading(f)))) return; // (a press on ground with no seal is followed too, to tell a tap)
   pushTrail(e);
   // A coalesced move may return to its start. Track its intermediate samples
   // for denied presses and band drags too, not just seals, so a swipe is
@@ -4236,8 +4253,8 @@ const release = (e) => {
   // Don't start filling a new line for a short slip or flick on release.
   const stroke = h && !h.ghost && (h.line ||
     Math.hypot(e.clientX - h.sx, e.clientY - h.sy) > (e.pointerType === 'touch' || h.pale ? FLICK_MAX_PX : LINE_MIN_PX));
-  const steer = cmdPointer.has(id) || stroke;
-  if (!G.over && (steer || press.has(id))) {
+  const f = finger(id), steer = leading(f) || stroke;
+  if (!G.over && (steer || (f && f.press))) {
     const p = pickGround(e);
     if (p && steer) moveAt(id, p.x, p.y);
     else if (p) trackPress(id, p.x, p.y); // remember a denied drag or a short flick without drawing a new line
@@ -4249,23 +4266,22 @@ const release = (e) => {
 // Losing window focus may leave the page visible with no pointerup.
 function cancelLocalInput() {
   for (const [key, h] of G.holds) if (!NET.role || h.team === ME) cancelHold(key);
-  for (const key of cmdPointer.keys()) cancelPointer(key);
+  for (const f of [...fingers.values()]) if (leading(f)) cancelPointer(f.id);
   resetPointers();
 }
 window.addEventListener('blur', () => {
   if (G && !G.over && curScreen === null) cancelLocalInput();
 });
 function resetPointers() {
-  press.clear(); cmdPointer.clear(); trail.clear();
-  lastTap = { t: 0 }; tapSeq++;
+  fingers.clear();
+  if (G) G.tap = { t: 0 }; tapSeq++;
 }
 function cancelPointer(id) {
-  trail.delete(id); press.delete(id);
+  const f = finger(id); fingers.delete(id);
   if (!G) return;
   cancelHold(id);
-  if (cmdPointer.has(id)) {
-    const team = cmdPointer.get(id);
-    cmdPointer.delete(id);
+  if (leading(f)) {
+    const team = f.cmd;
     endCmd(team, true);
     if (NET.role === 'guest') netSend({ t: 'le', stay: 1 });
   }
@@ -4276,7 +4292,7 @@ canvas.addEventListener('pointercancel', (e) => cancelPointer(e.pointerId));
 // must not undo a completed tap, a selected band or a committed deployment.
 canvas.addEventListener('lostpointercapture', (e) => {
   const id = e.pointerId;
-  if (G && (press.has(id) || G.holds.has(id) || cmdPointer.has(id))) cancelPointer(id);
+  const f = finger(id); if (G && (G.holds.has(id) || (f && (f.press || leading(f))))) cancelPointer(id);
 });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 

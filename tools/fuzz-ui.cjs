@@ -38,7 +38,7 @@ async function fuzz(browser, seed, steps) {
     // clicks the page let through (registered last, on the way back up): the controls that really acted
     window.addEventListener('click', (e) => {
       const b = e.target && e.target.closest && e.target.closest('#oReset');
-      if (b) window.__fz.resets.push({ t: performance.now(), opts: !document.getElementById('opts').classList.contains('hidden') });
+      if (b) window.__fz.resets.push({ opts: !document.getElementById('opts').classList.contains('hidden'), erased: localStorage.getItem('sudam.learn') === null });
     });
     if (sessionStorage.getItem('fz.seeded')) return; sessionStorage.setItem('fz.seeded', '1');
     const opp = all ? { dongi: { w: 1, l: 0, s: 2 }, dolsoe: { w: 1, l: 1, s: 1 }, hunjang: { w: 2, l: 0, s: 3 }, guksu: { w: 1, l: 3, s: 1 } } : { dongi: { w: 1, l: 0, s: 1 } };
@@ -114,12 +114,14 @@ async function fuzz(browser, seed, steps) {
       if (s.over && !['fuzz', 'king', 'score', 'kings', 'scenario', 'time'].includes(s.cause) && s.game !== prev.game) fail('a new match ended at once', s.cause);
       if (s.over && s.cause === 'resign') fail('an offline match was resigned', s);
       for (const v of s.voices) if (!v.game || v.shown.some((id) => QUIET.has(id))) fail('match voice outside a match', v);
-      for (const r of s.resets) resetPresses.push({ i, opts: r.opts });
+      for (const r of s.resets) resetPresses.push({ i, opts: r.opts, erased: r.erased });
       const erased = PROGRESS.filter((k) => prev.prog[k] && !s.prog[k]);
       if (erased.length) {
-        const ok = resetPresses.filter((p) => p.opts && i - p.i < 12);
-        if (ok.length < 2) fail('progress erased without a confirmed reset', { erased, resetPresses });
-        resetPresses = [];
+        // each erasing press must follow an arming press on the open settings screen
+        const at = resetPresses.findIndex((p) => p.erased);
+        const before = at > 0 ? resetPresses.slice(0, at).filter((p) => p.opts && !p.erased) : [];
+        if (at < 0 || !resetPresses[at].opts || !before.length) fail('progress erased without a confirmed reset', { erased, resetPresses });
+        resetPresses = resetPresses.slice(at + 1).map((p) => Object.assign(p, { erased: false }));
         await page.evaluate(() => { localStorage.setItem('sudam.scen', JSON.stringify({ 'first-game': 1 })); localStorage.setItem('sudam.opp', JSON.stringify({ dongi: { w: 1, l: 0, s: 1 } })); localStorage.setItem('sudam.learn', JSON.stringify({ press: 3 })); });
         for (const k of PROGRESS) s.prog[k] = 'restored';
       }
