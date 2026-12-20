@@ -19,7 +19,7 @@ async function waitUntil(predicate,label){
     await new Promise(r=>setImmediate(r));
   }
 }
-for (const mode of ['normal','host-ended-first','guest-away-first','silent-replacement','boundary-9999','boundary-10000','boundary-10001','invalid-report','host-gone','already-recorded']) {
+for (const mode of ['normal','host-ended-first','guest-away-first','silent-replacement','boundary-9999','boundary-10000','boundary-10001','report-10000','report-10001','invalid-report','host-gone','already-recorded']) {
   const realNow=Date.now;let now=realNow();Date.now=()=>now;
   let records=[], resolveRecord;
   const recorded=new Promise(r=>resolveRecord=r);
@@ -71,6 +71,17 @@ for (const mode of ['normal','host-ended-first','guest-away-first','silent-repla
         h.send({t:'marker'});assert.equal((await g.read('ordered marker')).t,'marker');
       }
     }
+    if (mode.startsWith('report-')) {
+      // A contradictory report at the inclusive deadline counts. One just
+      // after the deadline cannot turn a settled single report into a dispute.
+      const elapsed = Number(mode.split('-')[1]);
+      now += elapsed;
+      g.send({s:'over',w:1,how:'king'});
+      await bound(recorded,'late report deadline');
+      assert.equal(records.length,1);
+      assert.equal(records[0].result,elapsed===10000?'disputed':'a');
+      cases.push({mode,ok:true});continue;
+    }
     if(mode==='host-gone'){
       const closed=once(h.ws,'close');h.ws.close();await closed;
       assert.equal((await g.read('host departed')).s,'gone');
@@ -96,7 +107,7 @@ for (const mode of ['normal','host-ended-first','guest-away-first','silent-repla
       if(mode.startsWith('boundary-')) now+=Number(mode.split('-')[1]);
       if(mode==='boundary-10001') {
         g=connect('seat='+joined.seat+'&pw=0');
-        assert.equal((await g.read('expired seat')).s,'over');
+        assert.deepEqual(await g.read('expired seat'),{s:'over',result:'a'},'expired seat receives the recorded result even before the next sweep');
         await bound(recorded,'single report deadline');
         assert.equal(records.length,1);assert.equal(records[0].result,'a');
         cases.push({mode,ok:true});continue;

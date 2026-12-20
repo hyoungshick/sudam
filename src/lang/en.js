@@ -431,6 +431,7 @@ export default {
     "n.err.google": "Google sign-in could not be loaded. Check your connection and come back.",
     "n.err.connect": "Could not reach the game server",
     "res.void": "The game was voided by a server problem. Nobody lost.",
+    "res.recorded": "This is the result recorded by the server. The final board was not received.",
     "res.cut": "The connection was lost and the game could not be finished. It counts as a loss for the side that did not return within 30 seconds.",
     "n.conL": "Before you play online, please confirm the following.",
     "n.termsL": "I agree to the Terms of Service (required)",
