@@ -2,12 +2,15 @@
 // case the guest must still start recovery, even before the first snapshot.
 import assert from 'node:assert/strict';
 import { loadGame } from './host.mjs';
+import { decodeSnap } from '../src/net.js';
 
 const H = await loadGame('?notitle&nosw&norender&noscene&seed=11');
 const O = await loadGame('?notitle&nosw&norender&noscene&seed=11');
 let snapshot, drops = 0;
 H.NET.link = { open: true, waiting: 0, send() {}, sendBin(b) { snapshot = b; } };
-O.NET.link = { open: true, send() {}, drop() { drops++; } };
+// Deliver the guest's full request through the real host input gate.
+// Rejoin requires a full board before subsequent deltas are valid.
+O.NET.link = { open: true, send(m) { H.netHostInput(m); }, drop() { drops++; } };
 // Use the actual game tick with a controlled monotonic clock, not a sleep.
 let now = 1000;
 Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
@@ -23,8 +26,9 @@ try {
   // A complete board after rejoining must refresh the watchdog too. Its
   // handling clears the old board and network counters before drawing it.
   O.netPeer({ s: 'rejoined' });
-  H.NET.full = true; H.netHostTick(1);
+  H.netHostTick(1);
   assert.ok(snapshot);
+  assert.equal(decodeSnap(snapshot, H.G.settled.length).head.full, 1);
   O.netApply(snapshot);
   now += 9999; O.step(1 / 30);
   const before = drops - initial;
@@ -32,9 +36,13 @@ try {
   const full = drops - initial;
   // A normal board arriving while the link is healthy extends the grace period.
   O.netPeer({ s: 'rejoined' });
-  H.netHostTick(1); O.netApply(snapshot);
+  H.netHostTick(1);
+  assert.equal(decodeSnap(snapshot, H.G.settled.length).head.full, 1);
+  O.netApply(snapshot);
   now += 9000; O.step(1 / 30);
-  H.netHostTick(1); O.netApply(snapshot);
+  H.netHostTick(1);
+  assert.equal(decodeSnap(snapshot, H.G.settled.length).head.full, 0);
+  O.netApply(snapshot);
   now += 9000; O.step(1 / 30);
   const refreshed = drops - initial - full;
   now += 1001; O.step(1 / 30);
