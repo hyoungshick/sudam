@@ -59,6 +59,49 @@ export function decodeSnap(buf, landSize) {
   }
   const g = v.getUint16(o); o += 2; const gone = new Array(g); for (let i = 0; i < g; i++) { gone[i] = v.getUint16(o); o += 2; }
   const has = v.getUint8(o); o += 1; let land = null;
-  if (has) { land = new Int8Array(landSize); let c = 0; for (; o + 1 < u8.length && c < landSize; o += 2) { const val = u8[o] > 127 ? u8[o] - 256 : u8[o]; for (let r = u8[o + 1]; r > 0 && c < landSize; r--) land[c++] = val; } }
+  if (has !== 0 && has !== 1) throw new Error('board land flag');
+  if (has) {
+    land = new Int8Array(landSize); let c = 0;
+    for (; o + 1 < u8.length; o += 2) {
+      const val = u8[o] > 127 ? u8[o] - 256 : u8[o], count = u8[o + 1];
+      if (!count || c + count > landSize) throw new Error('board land run');
+      land.fill(val, c, c + count); c += count;
+    }
+    if (c !== landSize) throw new Error('incomplete board land');
+  }
+  if (o !== u8.length) throw new Error('extra board bytes');
   return { head, sol, gone, land };
+}
+
+// The wire codec also serves small format tests. At the live match boundary
+// validate the whole board before its first mutation (especially a full
+// refresh, which would otherwise erase the board before throwing).
+export function decodeBoard(buf, landSize) {
+  const S = decodeSnap(buf, landSize), h = S.head;
+  const record = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const nums = (v, n) => Array.isArray(v) && v.length === n && v.every(Number.isFinite);
+  const list = (v, valid) => Array.isArray(v) && v.every(valid);
+  const id = n => Number.isSafeInteger(n) && n >= 0;
+  const team = n => n === 0 || n === 1;
+  const point = q => nums(q, 2);
+  const piece = v => record(v) && id(v.id) && team(v.tm);
+  const xy = v => Number.isFinite(v.x) && Number.isFinite(v.y);
+  const event = e => Array.isArray(e) && typeof e[0] === 'string' &&
+    (e[0] !== 'au' || (typeof e[1] === 'string' && Array.isArray(e[2]))) &&
+    (e[0] !== 'splash' || nums(e.slice(1), 6)) &&
+    (e[0] !== 'cap' || (team(e[1]) && nums(e.slice(2), 5))) &&
+    (e[0] !== 'toast' || typeof e[1] === 'string');
+  if (!record(h) || !id(h.n) || !h.n || !Number.isFinite(h.tl) ||
+      !Number.isFinite(h.cap) || !['ki','hp','pend','cool','score','terr','pri'].every(k => nums(h[k], 2)) ||
+      !record(h.holds) || !Object.values(h.holds).every(Number.isFinite) ||
+      !list(h.bAdd, b => piece(b) && (b.p ? list(b.p, point) : xy(b))) ||
+      !list(h.fAdd, f => piece(f) && xy(f)) || !list(h.bDel, id) || !list(h.fDel, id) ||
+      (h.kp !== undefined && !nums(h.kp, 4)) || (h.kg !== undefined && !nums(h.kg, 6)) ||
+      (h.kr !== undefined && !nums(h.kr, 2)) || (h.sw !== undefined && !Number.isFinite(h.sw)) ||
+      (h.oh !== undefined && !list(h.oh, o => Array.isArray(o) && o.length === 4 && typeof o[0] === 'string' && nums(o.slice(1), 3))) ||
+      (h.ev !== undefined && !list(h.ev, event)) ||
+      (h.over != null && (!record(h.over) || ![-1,0,1].includes(h.over.w) || typeof h.over.how !== 'string' ||
+        (h.over.dead != null && !nums(h.over.dead, 2)))) ||
+      (h.full && !S.land)) throw new Error('incomplete board');
+  return S;
 }

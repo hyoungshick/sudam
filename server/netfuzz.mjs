@@ -19,16 +19,20 @@ async function run(seed, steps) {
   const rnd = (n) => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) % n; };
   const H = await loadGame('?notitle&nosw&norender&noscene'), O = await loadGame('?notitle&nosw&norender&noscene');
   // the link: messages keep their order (one socket each way) and arrive after the delay of their moment
-  let now = 0, lat = 60, up = true;
+  let now = 0, lat = 60, up = true, dropNext = false;
   const toHost = [], toGuest = [];
   const lastAt = { h: 0, g: 0 };
   const post = (q, side, f) => { if (!up) return; const at = Math.max(lastAt[side], now + lat); lastAt[side] = at; q.push([at, f]); };
   // (the relay tells the other device a game is over even when the last board was lost: its 'over')
   H.NET.link = { open: true, waiting: 0, send: (m) => { if (m && m.s === 'over') { const f = () => { if (O.G && !O.G.over && O.NET.role) O.endGame(-1, 'cut'); }; f.relay = true; post(toGuest, 'g', f); } }, sendBin: (b) => {
-    const c = b.slice(0), full = decodeSnap(c, H.G.settled.length).head.full;
+    const c = b.slice(0), head = decodeSnap(c, H.G.settled.length).head, full = head.full;
+    if (dropNext && !full && !head.over) { dropNext = false; return; }
     post(toGuest, 'g', () => {
       const match = O.NET.match, before = full ? new Map(O.NET.byId) : [];
+      const n = O.NET.n, blockedDelta = !O.G.over && head.g === match &&
+        (head.n <= n || (!full && (O.NET.full || head.n !== n + 1)));
       O.netApply(c);
+      if (blockedDelta && O.NET.n !== n) fail('a stale or discontinuous board advanced the guest', { n, next: head.n, full });
       if (O.NET.match === match) for (const [id, soldier] of before) {
         const current = O.NET.byId.get(id);
         if (current && current.team === soldier.team && current !== soldier) fail('a board refresh replaced a surviving soldier object', { id, match });
@@ -93,6 +97,7 @@ async function run(seed, steps) {
       fresh = true; lastTap = null; nextId++;
     } else if (a === 17 && !H.G.over && rnd(6) === 0) { what = 'game ends'; H.endGame(rnd(2), 'king'); }
     else if (a === 18 && !H.G.over) { what = 'full board'; H.NET.full = true; }
+    else if (a === 19 && !H.G.over && !O.G.over) { what = 'lost delta'; dropNext = true; }
     frame();
     trace.push([i, what]);
     if (fresh && !O.G.over && !H.G.over) {
@@ -110,12 +115,20 @@ async function run(seed, steps) {
       for (const f of hostDown.keys()) H.releaseAt(f, false); hostDown.clear();
       for (let k = 0; k < 40; k++) frame();
       if (!H.G.over && [...H.G.holds.values()].some((h) => h.team === 1)) fail('the 판주 kept a seal of the other device after every finger lifted', { host: [...H.G.holds].filter(([, h]) => h.team === 1).map(([k, h]) => [k, h.count, !!h.line, h.t, Math.round(h.x), Math.round(h.y)]), guest: [...O.G.holds].map(([k, h]) => [k, h.team, h.wire]), log: (globalThis.__msgs || []).slice(-12) });
+      // A deliberately lost delta needs a round trip for a complete board.
+      // Check the guest after it has accepted a board produced after all
+      // the lifts reached the host, not during the recovery's latency.
+      const target = H.NET.n;
+      for (let k = 0; k < 90 && !H.G.over && !O.G.over && (O.NET.full || O.NET.n < target); k++) frame();
+      if (!H.G.over && !O.G.over && (O.NET.full || O.NET.n < target)) fail('the complete board did not restore continuity', { target, accepted: O.NET.n, pending: O.NET.full });
       if (!O.G.over && O.G.holds.size) fail('the other device kept a seal after every finger lifted', { n: O.G.holds.size, holds: [...O.G.holds].map(([k, h]) => [k, h.team, h.count, !!h.line, !!h.net, h.wire]), hover: !!H.G.over, down: [...down.keys()] });
       trace.push([i, 'settled']);
       if (H.G.over || O.G.over) { for (let k = 0; k < toGuest.length; k++) if (toGuest[k][1].relay) { toGuest[k][1](); toGuest.splice(k--, 1); } match++; H.netStart('host', match); O.netStart('guest', match); fresh = true; for (let k = 0; k < 30; k++) frame(); }
     }
   }
 }
+
+await import('./snapshotcontinuitytest.mjs');
 
 const seeds = +(process.argv[2] || 12), steps = +(process.argv[3] || 600);
 let failed = 0;

@@ -7,7 +7,7 @@ import { OPPONENTS, portrait, inkDefs } from './opponents.js';
 import { t, tx, getLang, setLang, applyDom, applyText, setPCMode, LANGS } from './i18n.js';
 import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squads.js';
 import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
-import { openLink, encodeSnap, decodeSnap, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
+import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
 import { Scope, ENDED, isStale } from './life.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
@@ -2089,7 +2089,7 @@ function netJoin(code, seat, ticket, how) {
         const k = m.why === 'full' ? 'net.full' : m.why === 'login' ? 'n.err.ticket' : m.why === 'self' ? 'n.err.self' : m.why === 'version' ? 'n.err.version' : m.why === 'restart' ? 'n.err.restart' : m.why === 'busy' ? 'n.err.busy' : 'net.fail';
         toast(t(k)); onlineShow(t(k));
       }
-      else if (NET.role === 'host') { if (m.t === 'full') { if (netFresh(m)) NET.full = true; return; } NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
+      else if (NET.role === 'host') { NET.rec = true; try { netHostInput(m); } finally { NET.rec = false; } }
     },
     bin: (b) => { if (NET.link === link && NET.role === 'guest') netApply(b); },
     // the link broke: during a game the seat is kept for a while, so try to come back
@@ -2133,7 +2133,7 @@ function netStart(role, seed) {
 }
 // ---- the 판주
 function netHostTick(dt) {
-  if (NET.overSent || !NET.link || !NET.link.open) return;
+  if ((NET.overSent && !NET.full) || !NET.link || !NET.link.open) return;
   // boards piling up unsent: the link is dead without having said so. Open a new one; the seat is kept
   if (NET.link.waiting > 400000 && NET.state === 'playing') { NET.link.drop(); return; }
   NET.acc += dt; if (NET.acc < SNAP_DT && !G.over) return; NET.acc = 0; NET.n++;
@@ -2159,11 +2159,12 @@ function netHostTick(dt) {
   const S = G.sides, head = { g: NET.match, n: NET.n, full: full ? 1 : 0, tl: r1(G.timeLeft), ki: [r1(S[0].ki), r1(S[1].ki)], hp: [r1(S[0].king.hp), r1(S[1].king.hp)], pend: [S[0].pending, S[1].pending], cool: [r1(S[0].cool), r1(S[1].cool)],
     score: G.score, terr: G.terr, pri: G.prisoners, cap: G.captured, kp: [r1(S[0].king.x), r1(S[0].king.y), r1(S[1].king.x), r1(S[1].king.y)], kg: [S[0].king.mask || 0, S[0].king.blocked || 0, r1(S[0].king.dps || 0), S[1].king.mask || 0, S[1].king.blocked || 0, r1(S[1].king.dps || 0)], kr: [Math.round(kiRate(S[0]) * 100) / 100, Math.round(kiRate(S[1]) * 100) / 100], sw: r1(G.sweepX || 0), sh: G.sweepHold > 0 ? 1 : 0, st: G.sente, holds, oh, bAdd, bDel, fAdd, fDel, ev: NET.ev.splice(0, 80), over: G.over ? { w: G.over.winner, how: G.over.how, dead: G.dead || null } : null };
   const buf = encodeSnap(head, moved, gone, land); NET.bytes += buf.byteLength; NET.link.sendBin(buf);
-  if (G.over) { NET.overSent = true; NET.link.send({ s: 'over', w: G.over.winner, how: G.over.how }); }
+  if (G.over && !NET.overSent) { NET.overSent = true; NET.link.send({ s: 'over', w: G.over.winner, how: G.over.how }); }
 }
 // what the other device's hand made. Everything is checked here by the same rules as a hand on this device
 function netHostInput(m) {
-  if (!G || G.over || !m || typeof m.t !== 'string' || !netFresh(m)) return;
+  if (!G || !m || typeof m.t !== 'string' || (G.over && m.t !== 'full') || !netFresh(m)) return;
+  if (m.t === 'full') { NET.full = true; return; }
   const tm = 1, id = 'r' + String(m.id).slice(0, 20);
   if (m.t === 'rs') { endGame(0, 'resign'); return; }
   const band = (ids) => { if (!Array.isArray(ids)) return []; const set = new Set(ids.slice(0, 400)); return G.soldiers.filter((s) => s.team === tm && set.has(s.id) && s.mode !== 'wall' && !s.line && s.mode !== 'guard'); };
@@ -2212,10 +2213,18 @@ function netHostInput(m) {
   endHold(id, false, false, m.ms);
 }
 // ---- the other device
+// A delta depends on every preceding delta. Don't advance the watchdog or
+// mutate the last good board until the missing history is replaced by a full
+// board. NET.full is the pending full request on the guest, the response flag
+// on the host. Rejoining already asks for a full board independently.
 function netApply(buf) {
-  if (!G) return; let S; try { S = decodeSnap(buf, G.settled.length); } catch (_) { return; }
+  if (!G || G.over) return;
+  const refresh = () => { if (!NET.full) { NET.full = true; netSend({ t: 'full' }); } };
+  let S; try { S = decodeBoard(buf, G.settled.length); } catch (_) { refresh(); return; }
   const h = S.head;
   if (h.g !== undefined && h.g !== NET.match) return; // a board of the last match, arriving after a rematch began
+  if (h.n <= NET.n) return;
+  if (!h.full && (NET.full || h.n !== NET.n + 1)) { refresh(); return; }
   // A full board replaces the membership, not the identity of surviving soldiers.
   // The guest may already have picked or started leading a band during recovery:
   // its fingers, tap and selection all refer to these same soldier objects.

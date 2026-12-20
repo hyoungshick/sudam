@@ -19,15 +19,17 @@ async function snapshotInput(browser) {
         R.netStart('host', seed);
         const k = R.G.sides[1].king, x = k.x - 90, y = k.y;
         R.scenarioAPI().group(1, x, y, 6, 'hold', 'pick');
-        R.NET.full = true; R.netHostTick(1);
+        R.NET.full = true; R.netHostTick(1); const initial = frame;
+        R.NET.full = true; R.netHostTick(1); const refresh = frame;
         R.NET.link = { open: true, send(m) { sent.push(m); }, close() {} };
-        R.netStart('guest', seed); R.netApply(frame);
+        R.netStart('guest', seed); R.netApply(initial);
         const down = (i, px, py, at) => R.pressAt(i, px, py, false, px, py, at);
         down(1, x, y, 1000); R.releaseAt(1, false, 1040);
         const pick = down(2, x, y, 1100);
         if (!duringPick) R.releaseAt(2, false, 1140);
-        // This complete frame is from the same match, already queued on the wire.
-        R.netApply(frame);
+        // A duplicate must be harmless, and a NEW full frame must
+        // preserve the identity of the soldiers in the player's hand.
+        R.netApply(initial); R.netApply(refresh);
         if (duringPick) R.releaseAt(2, false, 1140);
         const action = down(3, x - 150, y + 40, 1600);
         R.releaseAt(3, false, 1640);
@@ -37,6 +39,33 @@ async function snapshotInput(browser) {
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   }
+  // A dropped delta containing a new band cannot be replaced by later
+  // deltas. A complete refresh must restore it in the actual renderer.
+  const page = await browser.newPage({ viewport:{width:844,height:390}, hasTouch:true, isMobile:true });
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  try {
+    await page.goto(BASE + '?notitle&nosw&noscene&seed=13');
+    await page.waitForFunction(() => window.__rtsBooted && window.__rts.renderer.info.render.calls > 0);
+    const continuity = await page.evaluate(() => {
+      const R=window.__rts, sent=[]; let frame;
+      R.NET.link={open:true,waiting:0,send(){},sendBin(b){frame=b;},close(){}};
+      R.netStart('host',13); R.netHostTick(1); const first=frame;
+      const k=R.G.sides[1].king; R.scenarioAPI().group(1,k.x-90,k.y,6,'hold','lost band');
+      R.netHostTick(1); // skip this frame
+      R.netHostTick(1); const delta=frame;
+      R.NET.full=true; R.netHostTick(1); const full=frame, count=R.G.soldiers.length;
+      R.NET.link={open:true,send(m){sent.push(m);},close(){}};
+      R.netStart('guest',13); R.netApply(first);
+      const n=R.NET.n, ids=R.G.soldiers.length;
+      R.netApply(delta); R.netApply(delta);
+      const pending=R.NET.n===n && R.G.soldiers.length===ids && sent.filter(m=>m.t==='full').length===1;
+      R.netApply(full); R.netApply(delta);
+      return {pending, recovered:R.G.soldiers.length===count && R.NET.n===4 && !R.NET.full};
+    });
+    console.log('browser snapshot continuity seed 13:', JSON.stringify(continuity));
+    assert.deepEqual(continuity,{pending:true,recovered:true});
+    assert.deepEqual(errors,[]);
+  } finally { await page.close(); }
   console.log('browser snapshot input:', JSON.stringify(cases));
   assert.deepEqual(cases, [
     { seed: 11, pick: 'pick', action: 'move', leads: 2 },
