@@ -1,7 +1,11 @@
 // The lobby polls while a different account can be signed in. A response
 // issued under the old account must not clear or overwrite the new session.
 import assert from 'node:assert/strict';
+import { request } from 'node:http';
 import { installHost } from './host.mjs';
+import { startApp } from './app.mjs';
+import { openDb } from './db.mjs';
+import { T } from './auth.mjs';
 installHost();
 const { makeAccount } = await import('../src/account.js');
 const previousFetch = globalThis.fetch, previousSession = localStorage.getItem('sudam.session');
@@ -76,6 +80,29 @@ try {
   assert.equal(account.player, null);
   assert.equal(stored(), undefined);
 
+  // A mutation which was authenticated before a renewal can finish while
+  // the older renewal body is still in flight. Keep the renewed keys without
+  // reviving its obsolete profile. The history retry has no player field.
+  const beforeWrite = { id: 'renew-order', state: 'nick' }, afterWrite = { id: 'renew-order', state: 'ok' };
+  globalThis.fetch = async () => reply({ ...login('renew-order'), player: beforeWrite });
+  await account.dev('renew-order');
+  let finishWrite, finishRenew, historyCalls = 0;
+  globalThis.fetch = async (url, req) => {
+    if (url.endsWith('/me/nick')) return new Promise(resolve => { finishWrite = resolve; });
+    if (url.endsWith('/auth/refresh')) return new Promise(resolve => { finishRenew = resolve; });
+    if (url.endsWith('/me/games')) {
+      if (++historyCalls === 1) return reply({}, 401);
+      assert.equal(req.headers.authorization, 'Bearer renewed'); return reply({ games: [] });
+    }
+    throw Error('unexpected route');
+  };
+  const writing = account.setNick('NewNick'), history = account.games();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(finishWrite && finishRenew);
+  finishWrite(reply({ player: afterWrite })); await writing;
+  finishRenew(reply({ access: 'renewed', refresh: 'renewed-refresh', player: beforeWrite })); await history;
+  assert.deepEqual([account.player, account.access, stored()], [afterWrite, 'renewed', 'renewed-refresh'], 'late renewal must not replace a newer profile');
+
   // Headers can arrive while the response body is still stalled. The
   // request deadline must cover decoding the body, not just fetch().
   globalThis.fetch = async () => reply(login('body-timeout'));
@@ -110,3 +137,94 @@ try {
   globalThis.fetch = previousFetch;
 }
 console.log('account switching ignores stale requests and renewals');
+
+// Actual local API, not a guessed player shape. Delaying only delivery of an
+// already received response models the server having completed before the UI.
+const db = openDb(':memory:');
+let clock = Date.now();
+const app = startApp({ DEV_LOGIN: '1', UNDER14: '1' }, { test: true, now: () => clock, db, mail: { ready: true, async send() { return true; } } });
+const port = await app.listen(0), base = 'http://127.0.0.1:' + port;
+const fail = [];
+// nettest also imports this after installHost replaced global fetch. Use
+// explicit loopback HTTP, so the real API test works standalone and nested.
+const localFetch = (url, req) => new Promise((resolve, reject) => {
+  const r = request(url, { method: req.method, headers: req.headers, signal: req.signal }, res => {
+    let body = ''; res.setEncoding('utf8'); res.on('data', chunk => { body += chunk; });
+    res.on('error', reject); res.on('end', () => { try { resolve(reply(JSON.parse(body), res.statusCode)); } catch (e) { reject(e); } });
+  });
+  r.on('error', reject); r.end(req.body);
+});
+let delay = null;
+const hold = (path, method = 'GET') => {
+  let captured, release;
+  const ready = new Promise(r => { captured = r; });
+  const gate = new Promise(r => { release = r; });
+  delay = { path, method, captured, gate };
+  return { ready, release };
+};
+try {
+  localStorage.removeItem('sudam.session');
+  globalThis.fetch = async (url, req) => {
+    const pending = delay && new URL(url).pathname === delay.path && req.method === delay.method ? delay : null;
+    if (pending) delay = null;
+    const res = await localFetch(url, req);
+    if (!pending) return res;
+    const body = await res.json(); pending.captured(body); await pending.gate;
+    return reply(body, res.status);
+  };
+  const account = makeAccount(base), legal = (await account.load()).legal;
+  const check = (label, actual, expected) => { try { assert.deepEqual(actual, expected); } catch (_) { fail.push({ label, actual, expected }); } };
+  const transition = async (label, action, expected) => {
+    const old = hold('/me'), read = account.me();
+    const sampled = await old.ready;
+    assert.equal(sampled.player.state, account.player.state);
+    try { const result = await action(); assert.equal(result.status, 200, label); assert.equal(account.player.state, expected); }
+    finally { old.release(); await read; }
+    check(label, account.player.state, expected);
+    // The next ordinary refresh is still allowed to publish a live profile.
+    await account.me(); assert.equal(account.player.state, expected);
+  };
+  await account.dev('profile-test');
+  await transition('late GET after consent', () => account.consent({ ...legal, age: 'over14' }), 'nick');
+  await transition('late GET after nick', () => account.setNick('Profile_1'), 'ok');
+  const live = account.player, archive = await account.export();
+  assert.ok(archive.player.joined && !('state' in archive.player));
+  check('download must not replace live player', account.player, live);
+  await account.me();
+  await transition('late GET after deletion', () => account.remove(), 'leaving');
+  await transition('late GET after restoration', () => account.restore(), 'ok');
+  const old = hold('/me'), read = account.me(); await old.ready;
+  try {
+    app.acc.forceRename(account.player.id, 'test rename');
+    await account.me(); assert.equal(account.player.state, 'nick');
+  } finally { old.release(); await read; }
+  check('out-of-order GET cannot replace later profile', account.player.state, 'nick');
+  await account.me(); await account.setNick('Profile_2');
+  // A renewal is another live profile read. Its credentials must be retained
+  // even when an already-issued mutation finishes before its old body arrives.
+  const first = hold('/me/restore', 'POST');
+  await account.remove();
+  const restored = account.restore(); await first.ready; // server already restored
+  account.access = null;
+  const renewal = hold('/auth/refresh', 'POST');
+  const getting = account.me(); await renewal.ready;
+  first.release(); await restored;
+  renewal.release(); await getting;
+  assert.equal(account.player.state, 'ok'); assert.ok(account.access);
+  // Guardian resend is the other profile-changing route: its next allowed
+  // resend time, not just the account's state string, must stay current.
+  await account.dev('guardian-profile');
+  await account.consent({ ...legal, age: 'under14', guardianEmail: 'parent@example.invalid' });
+  const nextMail = account.player.guardian.again;
+  clock += T.guardianMail;
+  const guardian = hold('/me'), guardianRead = account.me(); await guardian.ready;
+  try { const result = await account.resend(); assert.equal(result.status, 200); assert.ok(account.player.guardian.again > nextMail); }
+  finally { guardian.release(); await guardianRead; }
+  check('late GET after guardian resend', account.player.guardian.again, nextMail + T.guardianMail);
+  assert.deepEqual(fail, [], 'live profile snapshots must not regress or become an archive');
+} finally {
+  globalThis.fetch = previousFetch;
+  if (previousSession === null) localStorage.removeItem('sudam.session'); else localStorage.setItem('sudam.session', previousSession);
+  await app.close(); db.close();
+}
+console.log('actual API: account snapshot ordering, export, and renewal ok');

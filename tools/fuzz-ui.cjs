@@ -138,19 +138,101 @@ async function fuzz(browser, seed, steps) {
   } finally { await page.close(); }
 }
 
+// The offline screen walk cannot reach account operations. This seeded
+// response-order walk uses a local fixture in Chromium, not the public API.
+// Test both the account model and the lobby's controls after racing responses.
+async function fuzzAccount(browser, seed) {
+  const page = await browser.newPage({ viewport: { width: 1100, height: 650 } });
+  const errors = [], failed = [];
+  page.on('pageerror', e => errors.push(e.message));
+  const latch = () => { let release; const promise = new Promise(r => { release = r; }); return { promise, release }; };
+  const rnd = rng(seed), reads = [];
+  let player = { id: 1, state: 'ok', nick: 'Fuzz', nickFree: true, rating: { r: 1500, rd: 350, games: 0 } };
+  let holdRead = false;
+  try {
+    await page.route('**/fuzz-api/**', async route => {
+      const path = new URL(route.request().url()).pathname.slice('/fuzz-api'.length);
+      const method = route.request().method(); let json = {};
+      if (path === '/config') json = { v: 1, legal: {}, dev: true };
+      else if (path === '/auth/dev') json = { access: 'fixture', refresh: 'fixture', player };
+      else if (path === '/me/games') json = { record: { rated: { w: 0, l: 0, d: 0 } }, games: [] };
+      else if (path === '/rooms') json = { rooms: [] };
+      else if (path === '/me/export') json = { player: { id: 1, nick: player.nick, joined: 1 } };
+      else if (path === '/me' && method === 'DELETE') { player = { ...player, state: 'leaving', deleteAt: 1800000000000 }; json = { player }; }
+      else if (path === '/me/restore') { player = { ...player, state: 'ok' }; json = { player }; }
+      else if (path === '/me/nick') { player = { ...player, nick: route.request().postDataJSON().nick }; json = { player }; }
+      else if (path === '/me') {
+        json = { player };
+        if (holdRead) { const gate = latch(); reads.push(gate); await gate.promise; }
+      }
+      await route.fulfill({ json });
+    });
+    const url = BASE + '?notitle&nosw&noscene&seed=' + seed + '&api=' + encodeURIComponent(new URL('fuzz-api', BASE).href);
+    await page.goto(url);
+    await page.waitForFunction(() => window.__rtsBooted && window.__rts.renderer.info.render.calls > 0);
+    await page.click('#m2P'); await page.click('#nDev');
+    await page.waitForFunction(() => document.querySelector('#nRec').textContent.length > 0);
+    await page.click('#nAcctBtn');
+    // Archive data is for the download, never the live UI model.
+    const download = page.waitForEvent('download'); await page.click('#nExport'); await download;
+    if (await page.evaluate(() => window.__rts.ACC.player.state) !== 'ok') failed.push('export replaced live profile');
+    // The account panel must still respond after a successful download.
+    await page.click('#nDelete');
+    if (!(await page.locator('#nMsg').textContent())) failed.push('delete confirmation stopped responding after export');
+    await page.evaluate(() => window.__rts.ACC.me());
+    // Each historical response is sampled before the next mutation; vary the
+    // number of concurrent reads and their delivery order by seed.
+    const settle = async (method, expected, arg) => {
+      holdRead = true;
+      const n = 2 + rnd(3), start = reads.length;
+      await page.evaluate(n => { window.__profileReads = Array.from({ length: n }, () => window.__rts.ACC.me()); }, n);
+      const until = Date.now() + 8000;
+      while (reads.length < start + n) { if (Date.now() > until) throw Error('fixture did not capture profile reads'); await new Promise(r => setTimeout(r, 10)); }
+      holdRead = false;
+      await page.evaluate(({ method, arg }) => window.__rts.ACC[method](arg), { method, arg });
+      const order = reads.slice(start);
+      while (order.length) order.splice(rnd(order.length), 1)[0].release();
+      await page.evaluate(() => Promise.all(window.__profileReads));
+      const actual = await page.evaluate(() => { const p = window.__rts.ACC.player; return [p.state, p.nick]; });
+      if (JSON.stringify(actual) !== JSON.stringify(expected)) failed.push({ method, expected, actual });
+      await page.evaluate(() => window.__rts.ACC.me());
+    };
+    await settle('remove', ['leaving', 'Fuzz']);
+    await settle('restore', ['ok', 'Fuzz']);
+    await settle('setNick', ['ok', 'Fuzz2'], 'Fuzz2');
+    // The delayed GET can also be the lobby re-entry itself. Once restored,
+    // its actual visible controls must reflect the latest server state.
+    await page.keyboard.press('Escape');
+    holdRead = true; const start = reads.length;
+    await page.click('#m2P');
+    const until = Date.now() + 8000;
+    while (reads.length === start) { if (Date.now() > until) throw Error('fixture did not capture lobby re-entry'); await new Promise(r => setTimeout(r, 10)); }
+    holdRead = false;
+    await page.evaluate(() => window.__rts.ACC.remove());
+    reads[start].release();
+    await page.waitForFunction(() => window.__rts.ACC.config?.v === 1);
+    if (!await page.locator('#nRestore').isVisible()) failed.push('late lobby read hid restoration control');
+    assert.deepEqual(errors, []);
+    assert.deepEqual(failed, [], 'account profile response order (seed ' + seed + ')');
+  } finally { for (const gate of reads) gate.release(); await page.close(); }
+}
+
 async function main() {
   const { chromium } = require('playwright-core');
   const seeds = +(process.argv[2] || 12), steps = +(process.argv[3] || 70), from = +(process.argv[4] || 1);
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
-  const failures = [];
+  const failures = []; let cacheOK = true;
   try {
     for (let seed = from; seed < from + seeds; seed++) {
-      try { await fuzz(browser, seed, steps); console.log('seed', seed, 'ok'); }
+      try { await fuzz(browser, seed, steps); await fuzzAccount(browser, seed); console.log('seed', seed, 'ok'); }
       catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
     }
+    try { await require('./sw-install-smoke.cjs')(browser); }
+    catch (e) { cacheOK = false; console.log('service worker FAIL', e.message); }
   } finally { await browser.close(); }
   console.log(`${seeds} seeds x ${steps} steps, ${failures.length} failed`);
-  if (failures.length) process.exitCode = 1;
+  if (failures.length || !cacheOK) process.exitCode = 1;
 }
 module.exports = fuzz;
+module.exports.fuzzAccount = fuzzAccount;
 if (require.main === module) main().catch((e) => { console.error(e); process.exitCode = 1; });
