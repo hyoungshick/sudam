@@ -269,6 +269,8 @@ async function main() {
       try { await fuzz(browser, seed, steps); await fuzzAccount(browser, seed); await require('./tutor-lifetime-smoke.cjs')(browser, seed); console.log('seed', seed, 'ok'); }
       catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
     }
+    try { await require('./control-lifetime-smoke.cjs')(browser, from + seeds); }
+    catch (e) { failures.push(e.message); console.error('control lifetime FAIL', e); }
     try { await require('./snapshot-input-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('snapshot input FAIL', e); }
     try { await require('./invite-resume-smoke.cjs')(browser, from); console.log('invitation resume: 8 cases ok'); }
