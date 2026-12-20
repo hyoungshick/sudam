@@ -418,7 +418,7 @@ async function run() {
     await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
     const lesson = await page.evaluate(() => {
       const r = window.__rts, click = selector => document.querySelector(selector).click();
-      const card = id => '#scenCards .card:nth-child(' + (r.SCENARIOS.findIndex(sc => sc.id === id) + 1) + ')';
+      const card = id => `#scenCards .card[data-lesson="${id}"]`;
       const river = card('pz-river'), day = card('d-land');
       click('#mScen'); click(day);
       if (document.querySelector('#prologue').classList.contains('hidden')) throw Error('scene not shown');

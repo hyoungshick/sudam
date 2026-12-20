@@ -542,3 +542,7 @@ const LESSONS = [
 const ORDER = ['d-board', 'd-seal', 'd-line', 'd-move', 'd-charge', 'd-land', 'pz-river', 'pz-eye', 'd-king', 'd-terrain', 'd-cross', 'pz-ford', 'd-end', 'first-game', 'pz-counter'];
 export const SCENARIOS = ORDER.map((id) => LESSONS.find((sc) => sc.id === id));
 if (SCENARIOS.some((sc) => !sc) || SCENARIOS.length !== LESSONS.length) throw Error('익히기 order is missing a lesson');
+// the list groups the lessons by what they teach (조작, 규칙, 지형, 실전) and numbers them in order; the days of 박 훈장's
+// school (첫째 날 to 넷째 날) belong to the story and are named only in its scenes
+const PART_OF_DAY = { '첫째 날': 1, '둘째 날': 2, '셋째 날': 3, '넷째 날': 4 };
+for (const sc of SCENARIOS) { sc.part = PART_OF_DAY[sc.day]; if (!sc.part) throw Error('익히기 lesson without a part: ' + sc.id); }
