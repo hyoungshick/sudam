@@ -13,13 +13,13 @@ const bound=(promise,label,ms=3000)=>new Promise((resolve,reject)=>{
   promise.then(v=>{clearTimeout(deadline);resolve(v);},e=>{clearTimeout(deadline);reject(e);});
 });
 async function waitUntil(predicate,label){
-  const deadline=Date.now()+3000;
+  const deadline=performance.now()+3000;
   while(!predicate()){
-    if(Date.now()>deadline)throw new Error('timeout '+label);
+    if(performance.now()>deadline)throw new Error('timeout '+label);
     await new Promise(r=>setImmediate(r));
   }
 }
-for (const mode of ['normal','host-ended-first','guest-away-first','boundary-9999','boundary-10000','boundary-10001','invalid-report','host-gone','already-recorded']) {
+for (const mode of ['normal','host-ended-first','guest-away-first','silent-replacement','boundary-9999','boundary-10000','boundary-10001','invalid-report','host-gone','already-recorded']) {
   const realNow=Date.now;let now=realNow();Date.now=()=>now;
   let records=[], resolveRecord;
   const recorded=new Promise(r=>resolveRecord=r);
@@ -86,7 +86,13 @@ for (const mode of ['normal','host-ended-first','guest-away-first','boundary-999
         assert.deepEqual(await g.read('known result'),{s:'over',result:'a'});
       }
     }else{
-      if(mode!=='guest-away-first')await closeGuest(g);
+      if(mode==='silent-replacement') {
+        // The guest's old connection is still registered, so the host has
+        // never received 'gone'. A pending invitation must nevertheless be
+        // retired for the new seat visit, in the relay and the host UI.
+        h.send({s:'again'});assert.equal((await g.read('old invitation')).s,'again');
+        H.NET.again='me';assert.equal(H.NET.peerGone,false);
+      } else if(mode!=='guest-away-first')await closeGuest(g);
       if(mode.startsWith('boundary-')) now+=Number(mode.split('-')[1]);
       if(mode==='boundary-10001') {
         g=connect('seat='+joined.seat+'&pw=0');
@@ -98,8 +104,9 @@ for (const mode of ['normal','host-ended-first','guest-away-first','boundary-999
       g=connect('seat='+joined.seat+'&pw=0');
       const response=await g.read('guest rejoins');
       assert.equal(response.s,'rejoined',mode+' must be allowed to recover a pending terminal board');
-      assert.equal((await h.read('host peer back')).s,'back');
-      O.NET.link=g;O.netPeer(response);H.netPeer({s:'back'});
+      const back=await h.read('host peer back');assert.equal(back.s,'back');
+      assert.equal(response.terminal,true);assert.equal(back.terminal,true);
+      O.NET.link=g;O.netPeer(response);H.netPeer(back);
       assert.equal(!!H.NET.peerGone,false,'a recovered terminal seat must restore rematch availability');
       assert.equal(H.NET.again,null,'a request from the previous seat visit cannot block a new rematch');
       const request=await h.read('full request');assert.equal(request.t,'full');H.netHostInput(request);

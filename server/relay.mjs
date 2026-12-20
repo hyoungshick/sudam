@@ -117,7 +117,11 @@ export function startRelay(opts = PORT) {
       if (recoveringTerminal) room.again = null; // a new seat visit retires an unanswered rematch request
       if (seat.ws && seat.ws !== ws) try { seat.ws.close(); } catch (_) { /* the old link */ }
       seat.ws = ws; seat.goneAt = 0; if (seat.role === 'host') room.hostAt = Date.now();
-      tell(ws, { s: 'rejoined', role: seat.role }); for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'back' });
+      // This transition retires the old rematch request even if the old
+      // guest socket still looked alive. Let both result panels retire it.
+      const visit = recoveringTerminal ? { terminal: true } : {};
+      tell(ws, { s: 'rejoined', role: seat.role, ...visit });
+      for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'back', ...visit });
     } else {
       if (draining) { tell(ws, { s: 'error', why: 'restart' }); ws.close(); return; } // being restarted: no new games for a moment
       const rk = player && o.ratingOf ? o.ratingOf(player) : null;

@@ -583,13 +583,16 @@ function netRequestFull(force = false) {
 }
 // this device came back (rejoined), or the other one went away or came back
 function netPeer(m) {
+  // A recovered terminal seat is a new rematch visit, even if replacing
+  // the old socket never produced a peer-gone event on this device.
+  if ((m.s === 'rejoined' || m.s === 'back') && (m.terminal || (m.s === 'back' && NET.peerGone))) {
+    NET.peerGone = false; NET.again = null;
+    if (G?.over) resultOnline();
+  }
   if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else { netRequestFull(true); netRetryResign(); } }
   else if (m.s === 'away') { if (G && !G.over) { toast(t('net.away')); netDropHolds(1); } }
   else if (m.s === 'back') {
     if (G && !G.over) { toast(t('net.peerBack')); netDropHolds(1); }
-    // A recovered terminal seat may have been marked gone by the old link.
-    // Its result panel resumes with the relay's new rematch visit.
-    if (NET.peerGone) { NET.peerGone = false; NET.again = null; if (G?.over) resultOnline(); }
     if (NET.role === 'host') NET.full = true; else netRetryResign();
   }
 }
