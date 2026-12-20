@@ -266,7 +266,7 @@ async function main() {
   const failures = []; let cacheOK = true, googleOK = true;
   try {
     for (let seed = from; seed < from + seeds; seed++) {
-      try { await fuzz(browser, seed, steps); await fuzzAccount(browser, seed); console.log('seed', seed, 'ok'); }
+      try { await fuzz(browser, seed, steps); await fuzzAccount(browser, seed); await require('./tutor-lifetime-smoke.cjs')(browser, seed); console.log('seed', seed, 'ok'); }
       catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
     }
     try { await require('./google-lifetime-smoke.cjs')(browser); console.log('Google lobby lifetime: 6 cases ok'); }
