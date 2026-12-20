@@ -269,6 +269,8 @@ async function main() {
       try { await fuzz(browser, seed, steps); await fuzzAccount(browser, seed); await require('./tutor-lifetime-smoke.cjs')(browser, seed); console.log('seed', seed, 'ok'); }
       catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
     }
+    try { await require('./lobby-join-lifetime-smoke.cjs')(browser); }
+    catch (e) { failures.push(e.message); console.error('lobby join lifetime FAIL', e); }
     try { await require('./google-lifetime-smoke.cjs')(browser); console.log('Google lobby lifetime: 6 cases ok'); }
     catch (e) { googleOK = false; console.error('Google lobby lifetime FAIL', e); }
     // The branch checkout is tested against the actual latest main release when supplied.

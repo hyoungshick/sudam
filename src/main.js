@@ -2287,7 +2287,7 @@ function netResign() {
   }
   endGame(1 - ME, 'resign'); netHostTick(1);
 }
-function netLeave() { NET.resignPending = false; NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
+function netLeave() { LOBBY.join?.end(); NET.resignPending = false; NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
 
 function netGuestTick(dt) {
   G.time += dt; if (G.over) return;
@@ -2470,10 +2470,10 @@ async function drawGoogle() {
 }
 // A ticket can arrive after Back, or after a second visit to the same lobby: each visit is a scope (ended by leaving the
 // screen or by the next visit), and what its requests answer is used only while it lasts
-let LOBBY = ENDED, joinRequest = 0;
+let LOBBY = ENDED;
 async function openOnline(quick = false) {
   LOBBY.end(); const visit = LOBBY = new Scope('lobby');
-  joinRequest++;
+  visit.onEnd(() => visit.join?.end());
   HIST = null; profOpen = false;
   if (!ACC) ACC = makeAccount(ONLINE_API);
   // Do not briefly render the last visit's configuration on the new screen.
@@ -2491,13 +2491,19 @@ async function openOnline(quick = false) {
 async function onlineJoin(code, how = 'join') {
   code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); if (code.length < 3) { onlineShow(t('n.code')); return; }
   if (curScreen !== 'online' || NET.role || NET.state === 'waiting' || NET.state === 'joining') return;
-  const request = ++joinRequest;
+  // The ticket is a child of this lobby visit. Cancel it before exiting
+  // the account or table, including automatic joins which have no button.
+  LOBBY.join?.end();
+  const join = LOBBY.join = new Scope('join ticket');
   let ticket;
-  try { ticket = await ACC.ticket(); } catch (_) { if (request === joinRequest) onlineShow(nDownMsg()); return; }
-  if (request !== joinRequest || curScreen !== 'online' || NET.role) return;
-  if (!ticket) { onlineShow(ACC.player ? (ACC.player.state === 'ok' ? t('n.err.slow') : undefined) : t('n.err.login')); return; }
-  NET.how = how; NET.seekAt = performance.now();
-  NET.base = ACC.ws(); netJoin(code, null, ticket, how); onlineShow();
+  try { ticket = await join.wait(ACC.ticket()); }
+  catch (_) { join.bind(() => { join.end(); onlineShow(nDownMsg()); })(); return; }
+  join.bind(() => {
+    join.end();
+    if (!ticket) { onlineShow(ACC.player ? (ACC.player.state === 'ok' ? t('n.err.slow') : undefined) : t('n.err.login')); return; }
+    NET.how = how; NET.seekAt = performance.now();
+    NET.base = ACC.ws(); netJoin(code, null, ticket, how); onlineShow();
+  })();
 }
 const newCode = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = ''; for (let i = 0; i < 6; i++) c += A[(Math.random() * A.length) | 0]; return c; };
 // the address a friend opens to sit at this table
@@ -2525,11 +2531,14 @@ $('nConOk').onclick = nDo(async () => {
   if (!nBad(r)) { $('nTerms').checked = $('nPriv').checked = $('nAgeO').checked = $('nAgeU').checked = false; $('nGMail').value = ''; }
   onlineShow(nBad(r) ? nErr(r) : r.mail === false ? t('n.mailFail') : undefined);
 });
+// Account exit retires the pending ticket and any waiting table before
+// sending the account request. Its response may arrive after the ticket.
+function accountExit(action) { PENDING_ROOM = ''; netLeave(); return action(); }
 // Onboarding cancellation also deletes the account. A queued click must
 // not delete a now-approved account, or survive leaving the onboarding box.
 const declineAccount = (state, box) => nDo(async () => {
   if (curScreen !== 'online' || ACC?.player?.state !== state || !$(box).classList.contains('on')) return;
-  const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
+  const r = await accountExit(() => ACC.remove()); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
 });
 $('nConNo').onclick = declineAccount('consent', 'nConsent');
 $('nGCancel').onclick = declineAccount('guardian', 'nGuard');
@@ -2578,7 +2587,7 @@ $('nCopy').onclick = async () => {
 };
 $('nJoin').onclick = nDo(() => onlineJoin($('nCode').value, 'join'), true);
 $('nRename').onclick = () => { nickEdit = true; $('nNickIn').value = ACC.player.nick || ''; onlineShow(); };
-$('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async () => { await ACC.signOut(); nickEdit = false; onlineShow(); });
+$('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async () => { await accountExit(() => ACC.signOut()); nickEdit = false; onlineShow(); });
 $('nOthers').onclick = nDo(async () => { const r = await ACC.signOutOthers(); onlineShow(r.ok ? t('n.othersDone') : nErr(r)); });
 $('nExport').onclick = nDo(async () => { const r = await ACC.export(); if (!r.player) { onlineShow(nErr(r)); return; } delete r.status; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' })); a.download = 'sudam-my-data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
 $('nDelete').onclick = nDo(async () => {
@@ -2593,7 +2602,7 @@ $('nDelete').onclick = nDo(async () => {
     onlineShow(t('n.deleteAsk')); return;
   }
   delArmed = null;
-  const r = await ACC.remove(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
+  const r = await accountExit(() => ACC.remove()); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
 });
 function endGame(winner, how) {
   if (!G || G.over) return;
@@ -3359,7 +3368,7 @@ function showScreen(id) {
   // Screen button, Android Back and Escape must all cancel a pending match.
   // Practice deliberately leaves the lobby without leaving the queue.
   if (curScreen === 'online' && id !== 'online') {
-    delArmed = null; LOBBY.end(); joinRequest++;
+    delArmed = null; LOBBY.end();
     if (!NET.role && !NET.practice) { PENDING_ROOM = ''; netLeave(); }
   }
   if (id === 'pause' && G && !G.over) {
