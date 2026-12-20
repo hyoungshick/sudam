@@ -221,17 +221,25 @@ async function main() {
   const { chromium } = require('playwright-core');
   const seeds = +(process.argv[2] || 12), steps = +(process.argv[3] || 70), from = +(process.argv[4] || 1);
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
-  const failures = []; let cacheOK = true;
+  const failures = []; let cacheOK = true, googleOK = true;
   try {
     for (let seed = from; seed < from + seeds; seed++) {
       try { await fuzz(browser, seed, steps); await fuzzAccount(browser, seed); console.log('seed', seed, 'ok'); }
       catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
     }
+    try { await require('./google-lifetime-smoke.cjs')(browser); console.log('Google lobby lifetime: 6 cases ok'); }
+    catch (e) { googleOK = false; console.error('Google lobby lifetime FAIL', e); }
+    // The branch checkout is tested against the actual latest main release when supplied.
+    // CI's single checkout still exercises the existing installation fixture.
+    if (process.env.SUDAM_BASE_CHECKOUT) {
+      try { await require('./sw-upgrade-smoke.cjs')(browser, process.env.SUDAM_BASE_CHECKOUT); }
+      catch (e) { cacheOK = false; console.log('service worker upgrade FAIL', e.message); }
+    }
     try { await require('./sw-install-smoke.cjs')(browser); }
     catch (e) { cacheOK = false; console.log('service worker FAIL', e.message); }
   } finally { await browser.close(); }
   console.log(`${seeds} seeds x ${steps} steps, ${failures.length} failed`);
-  if (failures.length || !cacheOK) process.exitCode = 1;
+  if (failures.length || !cacheOK || !googleOK) process.exitCode = 1;
 }
 module.exports = fuzz;
 module.exports.fuzzAccount = fuzzAccount;
