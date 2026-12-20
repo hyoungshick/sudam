@@ -35,8 +35,8 @@ async function run(seed, steps) {
       }
     });
   }, close() {}, drop() {} };
-  globalThis.__msgs = [];
-  O.NET.link = { open: true, waiting: 0, send: (m) => { if (!m.s) { const c = clone(m); globalThis.__msgs.push([Math.round(now), c.t, c.id, c.q, c.ms]); if (globalThis.__msgs.length > 40) globalThis.__msgs.shift(); post(toHost, 'h', () => H.netHostInput(c)); } }, sendBin: () => {}, close() {}, drop() {} };
+  globalThis.__msgs = []; let guestEnds = 0;
+  O.NET.link = { open: true, waiting: 0, send: (m) => { if (!m.s) { const c = clone(m); if (c.t === 'le') guestEnds++; globalThis.__msgs.push([Math.round(now), c.t, c.id, c.q, c.ms]); if (globalThis.__msgs.length > 40) globalThis.__msgs.shift(); post(toHost, 'h', () => H.netHostInput(c)); } }, sendBin: () => {}, close() {}, drop() {} };
   let match = 1000 + seed;
   H.netStart('host', match); O.netStart('guest', match);
   const trace = [], fail = (what, extra) => { throw new Error(JSON.stringify({ seed, what, extra, trace: trace.slice(-14) })); };
@@ -63,8 +63,9 @@ async function run(seed, steps) {
     } else if (a <= 11 && down.has(id)) {
       const p = down.get(id);
       const terminal = () => JSON.stringify({ stats: O.G.stats, tap: O.G.tap.t, sel: !!O.G.sel, q: O.NET.q });
-      const finished = O.G.over ? terminal() : null;
+      const finished = O.G.over ? terminal() : null, cmd = O.G.cmds[1], ends = guestEnds;
       O.releaseAt(id, false); down.delete(id); lastTap = p; what = 'guest up';
+      if (!cmd && guestEnds !== ends) fail('a lift without a live command sent a band end', { id, ends, guestEnds });
       if (finished && terminal() !== finished) fail('a late guest lift changed the finished game or sent input', { before: finished, after: terminal() });
     } else if (a === 12 && hostDown.size < 2 && !H.G.over) {
       const hid = 50 + rnd(2); if (!hostDown.has(hid)) { const p = hostSpot(); H.pressAt(hid, p[0], p[1], false, p[0], p[1]); hostDown.set(hid, p); what = 'host down'; }

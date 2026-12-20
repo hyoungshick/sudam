@@ -58,7 +58,7 @@ async function fuzz(browser, seed, steps) {
       for (let i = 0; i < steps; i++) {
         const finished = g.over ? terminalState() : null, previous = g;
         const a = rnd(22), id = 11 + rnd(3), p = active.get(id);
-        const before = { atk: g.stats.atk || 0, dtap: g.stats.dtap || 0, cmd: g.stats.cmd || 0, sel: !!g.sel };
+        const before = { atk: g.stats.atk || 0, dtap: g.stats.dtap || 0, cmd: g.stats.cmd || 0, sel: !!g.sel, command: g.cmds.some(Boolean) };
         let what = '', down = null, consumed = null;
         if (a <= 5 && !p) {
           const pos = rnd(6) === 0 ? enemyKing() : (lastTapUp && rnd(3) === 0 ? [lastTapUp[0] + rnd(21) - 10, lastTapUp[1] + rnd(21) - 10] : own());
@@ -112,6 +112,8 @@ async function fuzz(browser, seed, steps) {
         }
         trace.push([i, what, id, down || p || null]);
         if (finished && g === previous && r.G === g && terminalState() !== finished) fail('a finished game accepted an input', { what, before: finished, after: terminalState() });
+        if (r.G === g && what === 'pointerup' && !before.command &&
+            ((g.stats.cmd || 0) > before.cmd || (g.sel && !before.sel))) fail('a lift without a live command made an order or pick', { id, what });
         if (r.G === g && (g.stats.cmd || 0) > before.cmd) count('order');
         if (r.G === g && g.sel && !before.sel) count('pick');
         if ((g.stats.atk || 0) > before.atk || (g.stats.dtap || 0) > before.dtap) {
@@ -140,6 +142,8 @@ async function main() {
   try {
     try { await require('./terminal-input-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.log('terminal input FAIL', e.message); }
+    try { await require('./command-lifetime-smoke.cjs')(browser); }
+    catch (e) { failures.push(e.message); console.log('command lifetime FAIL', e.message); }
     for (let seed = from; seed < from + seeds; seed++) {
       try { const c = await fuzz(browser, seed, steps); for (const [k, v] of Object.entries(c)) total[k] = (total[k] || 0) + v; }
       catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
