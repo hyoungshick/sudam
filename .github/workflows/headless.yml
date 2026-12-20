@@ -15,7 +15,7 @@ jobs:
       - run: node server/selftest.mjs && node server/fairtest.mjs && node server/swaptest.mjs
       - run: cd server && npm ci && node nettest.mjs && node --no-warnings apptest.mjs && node robusttest.mjs
       # every test in server/ runs here, so a fix cannot quietly undo another
-      - run: cd server && for t in lobbytest inputtest replaytest accounttest bandtest lessontest progresstest stalltest; do echo "== $t"; node --no-warnings $t.mjs || { echo "::error::$t failed"; exit 1; }; done
+      - run: cd server && for t in lobbytest inputtest replaytest accounttest bandtest lessontest progresstest stalltest storagetest; do echo "== $t"; node --no-warnings $t.mjs || { echo "::error::$t failed"; exit 1; }; done
       # the online game under changing delay, dropped links and rematches with messages in flight (seeded)
       - run: cd server && node netfuzz.mjs 20 600
       # the image that goes to Fly.io: build it, start it as in production, and ask it how it is
