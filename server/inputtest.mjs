@@ -115,3 +115,5 @@ for (const offset of [14, 15, 100]) {
 await import('./terminalinputtest.mjs');
 
 await import('./snapshotinputtest.mjs');
+
+await import('./commandeoltest.mjs');

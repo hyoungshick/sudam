@@ -1069,7 +1069,16 @@ function endCmd(team, stop = false) {
   const c = G.cmds[team]; if (!c) return;
   const mf = c.move && !stop ? moveField(c.x, c.y) : null;
   for (const s of G.soldiers) if (s.team === team && s.mode === 'cmd') { s.mode = 'hold'; if (stop) { s.ax = s.x; s.ay = s.y; s.march = false; s.mf = null; continue; } const ax = c.x + s.cox, ay = c.y + s.coy; [s.ax, s.ay] = nearWalk(ax, ay, c.x, c.y) || [s.x, s.y]; s.mf = mf; }
-  scene.remove(c.ring); disposeGroup(c.ring); G.cmds[team] = null;
+  clearCmd(team);
+}
+// All command exits retire their input owner, including replacements and
+// charges. A normal lift has already captured its own press before endCmd.
+function clearCmd(team) {
+  const c = G.cmds[team];
+  if (c) { scene.remove(c.ring); disposeGroup(c.ring); G.cmds[team] = null; }
+  for (const f of fingers.values()) if (f.cmd === team) {
+    f.cmd = undefined; f.press = null; f.trail = [];
+  }
 }
 
 // the computer's charge: its soldiers near the spot become one squad sworn to the king, closing in from several sides
@@ -1080,7 +1089,7 @@ function chargeOrder(team, x, y, reach) {
     const sq = newSquad(team, sx / n, sy / n); sq.force = 'king';
     for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; }
   }
-  if (G.cmds[team]) { scene.remove(G.cmds[team].ring); disposeGroup(G.cmds[team].ring); G.cmds[team] = null; }
+  clearCmd(team);
   if (n) { AU.charge(team, panOf(x)); splash(x, y, TEAMS[team].col, 16, 4, 1.2); if (team === 0 || G.mode === '2p') { toast(t('charge', { n })); G.chargeFx = { team, x: sx / n, y: sy / n, t0: performance.now() }; } }
   return n;
 }
@@ -4158,8 +4167,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
       for (const s of ordered) if (s.mode === 'hold') { s.ax = s.x; s.ay = s.y; s.march = false; s.atk = false; } G.stats.cmd--; if (guest) netSend({ t: 'undo' });
     }
     clearSel();
-    if (onKing && guest) { netSend({ t: 'chg' }); return 'charge'; } // the 판주 picks the soldiers and answers
-    if (onKing) { if (chargeKing(ME)) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } return 'charge'; }
+    if (onKing) { const n = chargeKing(ME); if (!guest) { if (n) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } else { sayWhy(t('charge.none')); AU.deny(); } } return 'charge'; }
     const pick = G.soldiers.filter((s) => movable(s) && dist(s.x, s.y, x, y) < MOVE_R);
     showPickRange(x, y);
     if (!pick.length) {
@@ -4175,8 +4183,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   if (G.sel) {
     const list = liveSel(); clearSel();
     if (list.length) {
-      if (onKing && guest) { netSend({ t: 'chg', ids: list.map((s) => s.id) }); return 'charge'; }
-      if (onKing) { const n = chargeKing(ME, list); if (n) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } return 'charge'; }
+      if (onKing) { const n = chargeKing(ME, list); if (!guest && n) { G.stats.dtap++; learn('tap2'); praiseAt('dtap', x, y); } return 'charge'; }
       const onBand = list.some((s) => dist(s.x, s.y, x, y) < 20);
       leadBand(id, x, y, list, true); pressOf(id).order = { list, onBand };
       return 'move';
@@ -4196,12 +4203,9 @@ function pressAt(id, x, y, pale, sx, sy, at) {
 }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
-  // Only one command per team exists. Retire the old pointer before
-  // beginCmd replaces that command, leaving independent seals untouched.
-  for (const f of fingers.values()) if (f.game === G && f.cmd === ME) {
-    f.cmd = undefined;
-    if (f.id !== id) { f.press = null; f.trail = []; }
-  }
+  // The fresh press is not the old command's owner. beginCmd retires
+  // that owner through endCmd before installing the next command.
+  finger(id, true).cmd = undefined;
   bandTo(ME, x, y, pick, away);
   if (NET.role === 'guest') netSend({ t: 'lead', ids: pick.map((s) => s.id), x: Math.round(x), y: Math.round(y), away: away ? 1 : 0 });
   finger(id, true).cmd = ME;
@@ -4255,6 +4259,14 @@ function drawSel(t) {
 // two taps on the rival king: our soldiers on his side of the river within reach of him (or the picked band) become one
 // squad sworn to him
 function chargeKing(team, list) {
+  // Like a replacement drag, an explicit charge takes over the team's
+  // command even if no soldier can answer. Both devices retire the old
+  // drag before the host decides which soldiers can charge.
+  if (G.cmds[team]) endCmd(team);
+  if (NET.role === 'guest' && team === ME) {
+    netSend(list ? { t: 'chg', ids: list.map(s => s.id) } : { t: 'chg' });
+    return 0;
+  }
   const K = G.sides[1 - team].king; let n = 0, sx = 0, sy = 0; const pick = [];
   // soldiers already charging the king keep their squad: a second order would only make them start over
   let going = 0;
@@ -4263,7 +4275,6 @@ function chargeKing(team, list) {
     pick.push(s); sx += s.x; sy += s.y; n++;
   }
   if (!n) return going;
-  if (G.cmds[team]) endCmd(team);
   const sq = newSquad(team, sx / n, sy / n); sq.force = 'king';
   for (const s of pick) { s.mode = 'free'; s.sq = sq.id; s.k = sq.k++; s.flash = 0.35; s.march = false; s.sel = false; }
   AU.charge(team, panOf(K.x)); splash(sx / n, sy / n, TEAMS[team].col, 16, 4, 1.2); if (team === ME) toast(t('charge', { n })); else if (NET.role === 'host') NET.ev.push(['toast', 'charge', { n }]);
