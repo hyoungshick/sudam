@@ -130,6 +130,7 @@ async function run(seed, steps) {
 
 await import('./snapshotcontinuitytest.mjs');
 await import('./recoveryretrytest.mjs');
+await import('./terminalrejointest.mjs');
 
 const seeds = +(process.argv[2] || 12), steps = +(process.argv[3] || 600);
 let failed = 0;

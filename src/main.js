@@ -585,7 +585,13 @@ function netRequestFull(force = false) {
 function netPeer(m) {
   if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else { netRequestFull(true); netRetryResign(); } }
   else if (m.s === 'away') { if (G && !G.over) { toast(t('net.away')); netDropHolds(1); } }
-  else if (m.s === 'back') { if (G && !G.over) { toast(t('net.peerBack')); netDropHolds(1); } if (NET.role === 'host') NET.full = true; else netRetryResign(); }
+  else if (m.s === 'back') {
+    if (G && !G.over) { toast(t('net.peerBack')); netDropHolds(1); }
+    // A recovered terminal seat may have been marked gone by the old link.
+    // Its result panel resumes with the relay's new rematch visit.
+    if (NET.peerGone) { NET.peerGone = false; NET.again = null; if (G?.over) resultOnline(); }
+    if (NET.role === 'host') NET.full = true; else netRetryResign();
+  }
 }
 // a lost link leaves strokes half made: the other device drops its own (they would never be finished), and the 판주 takes
 // back the other side's with their ki returned (netDropHolds), when the other device goes away, comes back, or the 판주's
