@@ -68,6 +68,13 @@ export function startRelay(opts = PORT) {
     const r = o.onEnd(room.gameId, result, how, { reports: { a: rh && side(rh.w), b: rg && side(rg.w) }, flags: [...room.flags] });
     if (r && r.rated) for (const s of room.seats) { const me = s.role === 'host' ? r.a : r.b; tell(s.ws, { s: 'rating', ...me }); s.rating = me; }
   };
+  // A terminal host report is not the end of the guest's recovery window.
+  // Until the report deadline, a guest that has not seen that board can
+  // resume its retained seat and request the full terminal board as usual.
+  const terminalRecovery = (room, seat) => room.over && !room.loser && !room.recorded && !draining &&
+    seat.role === 'guest' && !room.reports.guest && [-1, 0, 1].includes(room.reports.host?.w) &&
+    Date.now() - room.overAt <= REPORT_MS &&
+    room.seats.some(s => s.role === 'host' && s.ws?.readyState === 1);
   const finish = (room, loserSeat, why) => {
     if (room.over) return; room.over = true; room.overAt = Date.now(); room.loser = loserSeat; room.why = why;
     for (const s of room.seats) tell(s.ws, s === loserSeat ? { s: 'lost', why } : { s: 'left', why });
@@ -105,10 +112,16 @@ export function startRelay(opts = PORT) {
       // coming back to a seat
       const room = rooms.get(code); seat = room ? room.seats.find((s) => s.key === key) : null;
       if (!seat) { tell(ws, { s: 'error', why: 'gone' }); ws.close(); return; } // the room is not known (any more): the server was restarted, or too long has passed
-      if (room.over) { tell(ws, room.loser ? { s: room.loser === seat ? 'lost' : 'left', why: room.why } : { s: 'over', result: room.result }); if (seat.rating) tell(ws, { s: 'rating', ...seat.rating }); ws.close(); return; } // came back too late
+      const recoveringTerminal = terminalRecovery(room, seat);
+      if (room.over && !recoveringTerminal) { tell(ws, room.loser ? { s: room.loser === seat ? 'lost' : 'left', why: room.why } : { s: 'over', result: room.result }); if (seat.rating) tell(ws, { s: 'rating', ...seat.rating }); ws.close(); return; } // came back too late
+      if (recoveringTerminal) room.again = null; // a new seat visit retires an unanswered rematch request
       if (seat.ws && seat.ws !== ws) try { seat.ws.close(); } catch (_) { /* the old link */ }
       seat.ws = ws; seat.goneAt = 0; if (seat.role === 'host') room.hostAt = Date.now();
-      tell(ws, { s: 'rejoined', role: seat.role }); for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'back' });
+      // This transition retires the old rematch request even if the old
+      // guest socket still looked alive. Let both result panels retire it.
+      const visit = recoveringTerminal ? { terminal: true } : {};
+      tell(ws, { s: 'rejoined', role: seat.role, ...visit });
+      for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'back', ...visit });
     } else {
       if (draining) { tell(ws, { s: 'error', why: 'restart' }); ws.close(); return; } // being restarted: no new games for a moment
       const rk = player && o.ratingOf ? o.ratingOf(player) : null;
