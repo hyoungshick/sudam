@@ -228,3 +228,5 @@ try {
   await app.close(); db.close();
 }
 console.log('actual API: account snapshot ordering, export, and renewal ok');
+
+await import('./renewaltest.mjs');

@@ -148,13 +148,28 @@ async function fuzzAccount(browser, seed) {
   const latch = () => { let release; const promise = new Promise(r => { release = r; }); return { promise, release }; };
   const rnd = rng(seed), reads = [];
   let player = { id: 1, state: 'ok', nick: 'Fuzz', nickFree: true, rating: { r: 1500, rd: 350, games: 0 } };
-  let holdRead = false;
+  let holdRead = false, access = 'fixture', refreshes = 0, race = null;
   try {
     await page.route('**/fuzz-api/**', async route => {
       const path = new URL(route.request().url()).pathname.slice('/fuzz-api'.length);
       const method = route.request().method(); let json = {};
+      if (race && [race.first, race.second].includes(path)) {
+        const key = route.request().headers().authorization;
+        if (key === 'Bearer ' + race.expired && path === race.second) {
+          race.old401.release(); await race.deliver401.promise;
+          await route.fulfill({ status: 401, json: {} }); return;
+        }
+        if (key === 'Bearer ' + access && access !== race.expired && path === race.first && !race.retryHeld) {
+          race.retryHeld = true; race.retry.release(); await race.dispatchRetry.promise;
+        }
+        // The account server only accepts the most recently rotated key.
+        if (key !== 'Bearer ' + access || key === 'Bearer ' + race.expired) {
+          await route.fulfill({ status: 401, json: {} }); return;
+        }
+      }
       if (path === '/config') json = { v: 1, legal: {}, dev: true };
-      else if (path === '/auth/dev') json = { access: 'fixture', refresh: 'fixture', player };
+      else if (path === '/auth/dev') json = { access, refresh: access, player };
+      else if (path === '/auth/refresh') { access = 'fixture-turned-' + ++refreshes; json = { access, refresh: access, player }; }
       else if (path === '/me/games') json = { record: { rated: { w: 0, l: 0, d: 0 } }, games: [] };
       else if (path === '/rooms') json = { rooms: [] };
       else if (path === '/me/export') json = { player: { id: 1, nick: player.nick, joined: 1 } };
@@ -200,6 +215,33 @@ async function fuzzAccount(browser, seed) {
     await settle('remove', ['leaving', 'Fuzz']);
     await settle('restore', ['ok', 'Fuzz']);
     await settle('setNick', ['ok', 'Fuzz2'], 'Fuzz2');
+    // An expired 401 from one call can arrive AFTER another call renewed
+    // its session and started retrying. The late failure must not rotate
+    // the valid key away from the first retry or erase stored credentials.
+    // Reverse the endpoints by seed; release only on captured requests.
+    const paths = rnd(2) ? ['/me', '/me/games'] : ['/me/games', '/me'];
+    race = { first: paths[0], second: paths[1], expired: access, old401: latch(), deliver401: latch(), retry: latch(), dispatchRetry: latch(), retryHeld: false };
+    const call = (path, slot) => page.evaluate(({ path, slot }) => {
+      const a = window.__rts.ACC;
+      window[slot] = (path === '/me' ? a.me() : a.games()).catch(e => ({ error: e.message }));
+    }, { path, slot });
+    const waitGate = async (gate, label) => {
+      let timer;
+      try { await Promise.race([gate.promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 8000); })]); }
+      finally { clearTimeout(timer); }
+    };
+    await call(race.second, '__renewSecond');
+    await waitGate(race.old401, 'expired response was not captured');
+    await call(race.first, '__renewFirst');
+    await waitGate(race.retry, 'renewed retry was not captured');
+    race.deliver401.release();
+    const second = await page.evaluate(() => window.__renewSecond);
+    race.dispatchRetry.release();
+    const first = await page.evaluate(() => window.__renewFirst);
+    const auth = await page.evaluate(() => ({ player: window.__rts.ACC.player?.id, stored: !!localStorage.getItem('sudam.session'), access: !!window.__rts.ACC.access }));
+    if (refreshes !== 1 || first.status !== 200 || second.status !== 200 || auth.player !== 1 || !auth.stored || !auth.access) failed.push({ race: paths, refreshes, statuses: [first.status, second.status], auth });
+    race = null;
+    assert.deepEqual(failed, [], 'account renewal response order (seed ' + seed + ')');
     // The delayed GET can also be the lobby re-entry itself. Once restored,
     // its actual visible controls must reflect the latest server state.
     await page.keyboard.press('Escape');
@@ -214,7 +256,7 @@ async function fuzzAccount(browser, seed) {
     if (!await page.locator('#nRestore').isVisible()) failed.push('late lobby read hid restoration control');
     assert.deepEqual(errors, []);
     assert.deepEqual(failed, [], 'account profile response order (seed ' + seed + ')');
-  } finally { for (const gate of reads) gate.release(); await page.close(); }
+  } finally { race?.deliver401.release(); race?.dispatchRetry.release(); for (const gate of reads) gate.release(); await page.close(); }
 }
 
 async function main() {
