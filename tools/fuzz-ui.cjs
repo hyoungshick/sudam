@@ -229,6 +229,12 @@ async function main() {
     }
     try { await require('./google-lifetime-smoke.cjs')(browser); console.log('Google lobby lifetime: 6 cases ok'); }
     catch (e) { googleOK = false; console.error('Google lobby lifetime FAIL', e); }
+    // The branch checkout is tested against the actual latest main release when supplied.
+    // CI's single checkout still exercises the existing installation fixture.
+    if (process.env.SUDAM_BASE_CHECKOUT) {
+      try { await require('./sw-upgrade-smoke.cjs')(browser, process.env.SUDAM_BASE_CHECKOUT); }
+      catch (e) { cacheOK = false; console.log('service worker upgrade FAIL', e.message); }
+    }
     try { await require('./sw-install-smoke.cjs')(browser); }
     catch (e) { cacheOK = false; console.log('service worker FAIL', e.message); }
   } finally { await browser.close(); }
