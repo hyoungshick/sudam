@@ -68,10 +68,31 @@ async function lobbyJoinLifetime(browser) {
         await page.keyboard.press('Escape'); ticketGo.release(); await settled('ticket');
         results.push([seed, action, await state(), connections]);
       } else {
-        await page.click('#nAcctBtn');
-        await page.click(action === 'delete' ? '#nDelete' : '#nOut');
-        if (action === 'delete') await page.click('#nDelete');
-        await wait(exit, 'account exit did not reach the API');
+        // Wait for the history response's onlineShow before arming deletion:
+        // it can otherwise clear the confirmation message between clicks.
+        await page.waitForFunction(() => document.querySelector('#nRec').textContent.length > 0);
+        // Dispatch the real DOM controls in a single browser task. This test
+        // is about HTTP response ordering, not physical pointer latency;
+        // trusted input/repeat rules have their own browser coverage.
+        await page.evaluate(async action => {
+          const click = id => {
+            const el = document.getElementById(id);
+            if (!el || !el.getClientRects().length || el.disabled) throw Error('control unavailable: ' + id);
+            el.click();
+          };
+          click('nAcctBtn');
+          if (action !== 'delete') { click('nOut'); return; }
+          const base = performance.now();
+          const clock = now => Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
+          try {
+            clock(base); click('nDelete');
+            if (!document.querySelector('#nMsg').textContent) throw Error('delete warning was not armed');
+            // Let nDo release the first, synchronous confirmation action.
+            await Promise.resolve();
+            clock(base + 100); click('nDelete');
+          } finally { delete performance.now; }
+        }, action);
+        await wait(exit, 'account exit did not reach the API, seed ' + seed);
         const method = action === 'delete' ? 'remove' : 'signOut';
         if (ticketFirst) { ticketGo.release(); await settled('ticket'); exitGo.release(); await settled(method); }
         else { exitGo.release(); await settled(method); ticketGo.release(); await settled('ticket'); }
