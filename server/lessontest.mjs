@@ -53,3 +53,6 @@ try {
   if (originalNow) Object.defineProperty(performance, 'now', originalNow);
   else delete performance.now;
 }
+
+// A restart must not let the previous board's pending narration alter the next.
+await import('./tutorlifetest.mjs');

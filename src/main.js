@@ -726,6 +726,7 @@ function clearGame() {
   for (const c of G.cmds) if (c) scene.remove(c.ring);
   atariPool.forEach((r) => { r.visible = false; });
   clearPickFx(); clearSel();
+  tutorHide(true);
   G.life.end(); // its delayed voices, hints and scenes go with it
   G = null;
 }
@@ -3807,10 +3808,6 @@ function showGraduation(then) {
 function startScenario(i, again) {
   // A retry can bypass the menus and their audio cleanup.
   AU.hush();
-  tutorVoiceEnd = 0;
-  tutorPending.clear();
-  clearTimeout($('tutor')._talk);
-  $('tutor').classList.remove('talking');
   if (!again && !Q.has('noscene')) {
     const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i, true); };
     if (sc0.prologue) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
@@ -3834,26 +3831,32 @@ const tutorHeard = (key) => !!(AU.ctx && AU.on && tutorIndex.has(`${tutorKey(key
 function tutorVoice(key, requestedHint = false) {
   const f = `${tutorKey(key)}-${getLang()}.mp3`; if (!AU.ctx || !tutorIndex.has(f)) return;
   if (TUTV[f]) { tutorSpeak(TUTV[f]); return; }
-  const line = G?.tutor;
+  const line = G?.tutor, life = G?.life;
   fetch('./assets/voice/tutor/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => {
     TUTV[f] = buf;
     // A requested hint can arrive late, but never replay it for a later visit to the same line.
-    if (!line || G?.tutor !== line || line.key !== key || G.over) return;
-    if (requestedHint || performance.now() - line.at < 1500) tutorSpeak(buf);
+    life?.bind(() => {
+      if (!line || G.tutor !== line || line.key !== key || G.over) return;
+      if (requestedHint || performance.now() - line.at < 1500) tutorSpeak(buf);
+    })();
   }).catch(() => {});
 }
 // when his current recording ends, so a lesson can wait for him to finish speaking
-let tutorVoiceEnd = 0;
+const tutorState = () => G.life.tutor || (G.life.tutor = { voiceEnd: 0, pending: new Set(), talk: 0, hide: 0, fade: 0 });
 function tutorSpeak(buf) {
+  if (!G) return;
+  const life = G.life, state = tutorState();
   const d = AU.speak(buf, 0.95, 0.06, { maxWait: 8 }); if (d < 0) return;
-  tutorVoiceEnd = performance.now() + (d + buf.duration) * 1000;
-  const el = $('tutor'); clearTimeout(el._talk); el._talk = setTimeout(() => { el.classList.add('talking'); el._talk = setTimeout(() => el.classList.remove('talking'), buf.duration * 1000); }, d * 1000);
+  state.voiceEnd = performance.now() + (d + buf.duration) * 1000;
+  const el = $('tutor'); life.cancel(state.talk); state.talk = life.later(() => { el.classList.add('talking'); state.talk = life.later(() => el.classList.remove('talking'), buf.duration * 1000); }, d * 1000);
 }
 // lines that wait for the voice before them (the bubble shows when he starts speaking, so words and voice stay together)
-const tutorPending = new Set();
 // 박 훈장 is speaking, about to (a line shown whose recording is still loading), or has lines waiting
-const tutorBusy = () => performance.now() < tutorVoiceEnd || tutorPending.size > 0 || !!(G && G.tutor && tutorHeard(G.tutor.key) && tutorVoiceEnd < G.tutor.at && performance.now() - G.tutor.at < 2500);
-let tutorT = 0;
+const tutorBusy = () => {
+  if (!G) return false;
+  const state = tutorState();
+  return performance.now() < state.voiceEnd || state.pending.size > 0 || !!(G.tutor && tutorHeard(G.tutor.key) && state.voiceEnd < G.tutor.at && performance.now() - G.tutor.at < 2500);
+};
 const tutorLen = (key) => { const b = TUTV[`${tutorKey(key)}-${getLang()}.mp3`]; return b ? b.duration * 1000 : 6000; };
 $('tutor').addEventListener('pointerdown', (e) => { const el = $('tutor'); if (!el.classList.contains('voiced')) return; e.stopPropagation(); e.preventDefault(); el.classList.toggle('open'); });
 // the parts of the score panels a drill can point at (a bar is marked as a whole)
@@ -3880,24 +3883,28 @@ function tutorSay(key, opt) {
   }
   const txt = tutorText(key); if (!txt || !G) return;
   if (G.tutor && G.tutor.key === key && !opt.again) return;
+  const life = G.life, state = tutorState();
   const wait = tutorHeard(key) ? AU.voiceWait() : 0;
   if (wait > 0.3 && !opt.waited) {
-    if (tutorPending.has(key)) return; tutorPending.add(key); const g0 = G;
-    setTimeout(() => { tutorPending.delete(key); if (G === g0 && !G.over) tutorSay(key, Object.assign({}, opt, { waited: (opt.waited || 0) + 1 })); }, wait * 1000 + 150);
+    if (state.pending.has(key)) return; state.pending.add(key);
+    life.later(() => { state.pending.delete(key); if (!G.over) tutorSay(key, Object.assign({}, opt, { waited: (opt.waited || 0) + 1 })); }, wait * 1000 + 150);
     return;
   }
+  life.cancel(state.fade);
   G.tutor = { key, at: performance.now(), sticky: !!opt.sticky };
   const el = $('tutor'); if (!el.dataset.face) { $('tutorFace').innerHTML = portrait('hunjang'); el.dataset.face = '1'; } $('tutorName').textContent = tx('op.hunjang.name', '박 훈장'); $('tutorText').textContent = txt; el.classList.remove('hidden', 'out'); void el.offsetWidth; el.classList.add('in');
   // heard: a small portrait in the corner; not heard (sound off, or no recording yet): the words in a bubble
   const heard = tutorHeard(key) && !opt.next && !opt.show; el.classList.toggle('voiced', heard); el.classList.remove('open'); // a line read at one's own pace keeps its words in view
   $('tutorNext').classList.toggle('hidden', !opt.next); if (opt.next) $('tutorNext').textContent = t('tut.next');
   if (!opt.quiet) tutorVoice(key, opt.requestedHint); // (quiet: a line shown again after a word on something else)
-  clearTimeout(tutorT); if (!opt.sticky) tutorT = setTimeout(() => tutorHide(), heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
+  life.cancel(state.hide); if (!opt.sticky) state.hide = life.later(() => tutorHide(), heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
 }
 function tutorHide(now) {
-  clearTimeout(tutorT); $('tutorNext').classList.add('hidden'); const el = $('tutor'); if (!el) return; if (G) G.tutor = null;
-  if (now) { el.classList.add('hidden'); el.classList.remove('in', 'out'); return; }
-  el.classList.remove('in'); el.classList.add('out'); setTimeout(() => { if (el.classList.contains('out')) el.classList.add('hidden'); }, 400);
+  const life = G?.life, state = life && tutorState();
+  if (state) { life.cancel(state.hide); life.cancel(state.fade); G.tutor = null; }
+  $('tutorNext').classList.add('hidden'); const el = $('tutor'); if (!el) return;
+  if (now || !life) { if (state) life.cancel(state.talk); el.classList.add('hidden'); el.classList.remove('in', 'out', 'talking'); return; }
+  el.classList.remove('in'); el.classList.add('out'); state.fade = life.later(() => el.classList.add('hidden'), 400);
 }
 // a lesson slows the board while a new gesture is shown, and lets it run again once the player has made it
 function setSlow(on) { if (!G) return; G.slowTo = on ? 0.12 : 1; if (on || HEADLESS) G.slow = G.slowTo; document.body.classList.toggle('slowmo', !!on); } // back to full speed over a second or so (see the frame loop), not in one jump
