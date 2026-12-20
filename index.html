@@ -132,7 +132,10 @@
   .sheet .actions { position: sticky; bottom: -16px; margin: 8px -22px -16px; padding: 10px 22px 14px; background: linear-gradient(rgba(247,241,228,0), var(--paper2) 30%); }
 
   .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-  #scenCards { grid-template-columns: repeat(3, 1fr); } /* five days and the leave-taking: two full rows */
+  #scenCards { grid-template-columns: repeat(3, 1fr); }
+  /* the lessons in four parts, each under its own heading */
+  #scenCards .part { grid-column: 1 / -1; font-size: 12px; font-weight: 700; color: var(--ink2); letter-spacing: .08em; margin: 10px 2px 0; border-bottom: 1px solid var(--line, rgba(0,0,0,.12)); padding-bottom: 3px; }
+  #scenCards .part:first-child { margin-top: 0; }
   .card.leave { background: rgba(255,255,255,0.18); border-style: dashed; }
   .mapline { display: flex; align-items: center; gap: 10px; }
   .mapline canvas { width: 120px; height: 56px; border: 1px solid var(--line); border-radius: 3px; }

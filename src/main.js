@@ -2661,7 +2661,7 @@ function endScenario(result, how) {
 
   if (sc.coach) {
     // the first game ends like a real game, with the score table and a last word from 박 훈장
-    const line = win ? 'tut.win' : 'tut.lose'; G.life.later(() => tutorVoice(line), 1500);
+    const line = win ? 'tut.win2' : 'tut.lose'; G.life.later(() => tutorVoice(line), 1500);
     fillResult({ big: win ? '勝' : '敗', small: t(win ? 'sc.ok' : 'sc.fail', { title: sn(sc, 'title') }), reason: '', stars: null, note: tutorText(line), table: true,
       next: win && next ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : !win && FAILS[sc.id] >= 3 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null });
     if (!win) { $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; }
@@ -3688,15 +3688,17 @@ function renderScen() {
     // a step opens once the one before it is cleared, and stays open once cleared itself (old progress survives new steps)
     const prev = i > 0 ? SCENARIOS[i - 1].id : null, locked = i > 0 && !(SCEN[prev] > 0) && !SKIP[prev] && !(st > 0) && !SKIP[sc.id];
     const nextUp = !locked && !(st > 0) && !SKIP[sc.id] && !SCENARIOS.slice(0, i).some((p) => !(SCEN[p.id] > 0) && !SKIP[p.id]);
-    const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '') + (nextUp ? ' next' : '');
-    b.innerHTML = `<span class="tg">${sn(sc, 'tag')}</span><span class="no">${sn(sc, 'day')}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sc.scene2 ? sn(sc, 'scene2') : sc.sum ? sn(sc, 'sum') : ''}</span><span class="st">${st > 0 ? '<i class="stamp hz">勝</i>' : SKIP[sc.id] ? t('scen.skipped') : '<i class="stamp todo"></i>'}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
+    const b = document.createElement('button'); b.className = 'card' + (locked ? ' locked' : '') + (nextUp ? ' next' : ''); b.dataset.lesson = sc.id;
+    if (sc.part !== SCENARIOS[i - 1]?.part) { const h = document.createElement('div'); h.className = 'part'; h.textContent = t('part.' + sc.part); box.appendChild(h); }
+    // the kind of a lesson is shown only where it says more than its part's heading (잡기, 살리기, 수비, 대국, 반격)
+    const tag = sn(sc, 'tag'); b.innerHTML = `<span class="tg"${tag === t('part.' + sc.part) ? ' hidden' : ''}>${tag}</span><span class="no">${i + 1}</span><span class="nm">${sn(sc, 'title')}</span><span class="gl">${locked ? t('scen.locked') : sc.scene2 ? sn(sc, 'scene2') : sc.sum ? sn(sc, 'sum') : ''}</span><span class="st">${st > 0 ? '<i class="stamp hz">勝</i>' : SKIP[sc.id] ? t('scen.skipped') : '<i class="stamp todo"></i>'}</span>${nextUp ? `<span class="up">${t('scen.nextUp')}</span>` : ''}`;
     if (locked) b.disabled = true; else b.onclick = () => startScenario(i);
     box.appendChild(b);
   });
-  // the sixth card: leaving the school. It opens when the five days are done (or passed over) and leads on to 혼자서
+  // the last card: leaving the school. It opens when every lesson is done (or passed over) and leads on to 혼자서
   const done = SCENARIOS.every((sc) => (SCEN[sc.id] || 0) > 0 || SKIP[sc.id]), g = document.createElement('button');
   g.className = 'card leave' + (done ? '' : ' locked') + (done && !SEEN.grad ? ' next' : '');
-  g.innerHTML = `<span class="tg">${t('grad.tag')}</span><span class="no">${t('grad.no')}</span><span class="nm">${t('grad.day')}</span><span class="gl">${t(done ? 'grad.card' : 'grad.locked')}</span><span class="st">${t('grad.count', { n: total })}</span>`;
+  g.innerHTML = `<span class="tg">${t('grad.tag')}</span><span class="no">${t('grad.no')}</span><span class="nm">${t('grad.day')}</span><span class="gl">${t(done ? 'grad.card' : 'grad.locked')}</span><span class="st">${t('title.learn', { n: total, total: SCENARIOS.length })}</span>`;
   if (!done) g.disabled = true; else g.onclick = () => showGraduation(toSolo);
   box.appendChild(g);
   $('scenStars').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
@@ -3780,7 +3782,7 @@ function startScenario(i, again) {
   mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
   const sc = SCENARIOS[i], el = $('learnIntro');
-  $('liNo').textContent = sn(sc, 'day') + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liTitle').style.color = ''; $('liGoal').textContent = ''; $('liGoal').style.display = 'none'; $('liGoal').style.color = '';
+  $('liNo').textContent = t('part.' + sc.part) + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liTitle').style.color = ''; $('liGoal').textContent = ''; $('liGoal').style.display = 'none'; $('liGoal').style.color = '';
   el.classList.remove('go', 'long'); void el.offsetWidth; el.classList.add('go');
 }
 // 박 훈장, the teacher of the first game: his lines (assets/voice/tutor/lines.json, four languages) shown in a bubble
