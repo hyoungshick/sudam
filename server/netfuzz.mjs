@@ -8,6 +8,7 @@
 //   node server/netfuzz.mjs [seeds] [steps]
 import assert from 'node:assert/strict';
 import { loadGame } from './host.mjs';
+import { decodeSnap } from '../src/net.js';
 
 for (const ev of ['uncaughtException', 'unhandledRejection']) process.on(ev, (e) => { console.log('::error::netfuzz: ' + String(e && e.stack || e).replace(/\n/g, ' ').slice(0, 400)); process.exit(1); });
 const clone = (m) => JSON.parse(JSON.stringify(m));
@@ -23,7 +24,17 @@ async function run(seed, steps) {
   const lastAt = { h: 0, g: 0 };
   const post = (q, side, f) => { if (!up) return; const at = Math.max(lastAt[side], now + lat); lastAt[side] = at; q.push([at, f]); };
   // (the relay tells the other device a game is over even when the last board was lost: its 'over')
-  H.NET.link = { open: true, waiting: 0, send: (m) => { if (m && m.s === 'over') { const f = () => { if (O.G && !O.G.over && O.NET.role) O.endGame(-1, 'cut'); }; f.relay = true; post(toGuest, 'g', f); } }, sendBin: (b) => { const c = b.slice(0); post(toGuest, 'g', () => O.netApply(c)); }, close() {}, drop() {} };
+  H.NET.link = { open: true, waiting: 0, send: (m) => { if (m && m.s === 'over') { const f = () => { if (O.G && !O.G.over && O.NET.role) O.endGame(-1, 'cut'); }; f.relay = true; post(toGuest, 'g', f); } }, sendBin: (b) => {
+    const c = b.slice(0), full = decodeSnap(c, H.G.settled.length).head.full;
+    post(toGuest, 'g', () => {
+      const match = O.NET.match, before = full ? new Map(O.NET.byId) : [];
+      O.netApply(c);
+      if (O.NET.match === match) for (const [id, soldier] of before) {
+        const current = O.NET.byId.get(id);
+        if (current && current.team === soldier.team && current !== soldier) fail('a board refresh replaced a surviving soldier object', { id, match });
+      }
+    });
+  }, close() {}, drop() {} };
   globalThis.__msgs = [];
   O.NET.link = { open: true, waiting: 0, send: (m) => { if (!m.s) { const c = clone(m); globalThis.__msgs.push([Math.round(now), c.t, c.id, c.q, c.ms]); if (globalThis.__msgs.length > 40) globalThis.__msgs.shift(); post(toHost, 'h', () => H.netHostInput(c)); } }, sendBin: () => {}, close() {}, drop() {} };
   let match = 1000 + seed;
@@ -76,6 +87,7 @@ async function run(seed, steps) {
       for (const f of down.keys()) O.releaseAt(f, false); down.clear();
       fresh = true; lastTap = null; nextId++;
     } else if (a === 17 && !H.G.over && rnd(6) === 0) { what = 'game ends'; H.endGame(rnd(2), 'king'); }
+    else if (a === 18 && !H.G.over) { what = 'full board'; H.NET.full = true; }
     frame();
     trace.push([i, what]);
     if (fresh && !O.G.over && !H.G.over) {

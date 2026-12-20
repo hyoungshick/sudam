@@ -111,3 +111,5 @@ for (const offset of [14, 15, 100]) {
   assert.ok(R.G.holds.has(1));
   R.releaseAt(1, false, 3800);
 }
+
+await import('./snapshotinputtest.mjs');
