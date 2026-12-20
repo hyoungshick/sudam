@@ -2561,9 +2561,6 @@ $('nGCheck').onclick = nDo(async () => { const r = await ACC.me(); if (nBad(r) &
 $('nGAgain').onclick = nDo(async () => { const r = await ACC.resend(); onlineShow(nBad(r) ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent')); });
 $('nRestore').onclick = nDo(async () => { const r = await ACC.restore(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
 $('nNickOk').onclick = nDo(async () => { const visit = LOBBY, r = await ACC.setNick($('nNickIn').value); if (!visit.alive) return; if (r.player) nickEdit = false; onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
-$('nNickIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nNickOk').click(); e.stopPropagation(); });
-$('nGMail').addEventListener('keydown', (e) => { e.stopPropagation(); });
-$('nCode').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('nJoin').click(); e.stopPropagation(); });
 $('nQuick').onclick = nDo(() => onlineJoin('QUICK', 'quick'), true);
 $('nMake').onclick = nDo(() => onlineJoin(newCode(), 'open'), true);
 $('nFriend').onclick = nDo(() => onlineJoin(newCode(), 'friend'), true);
@@ -3410,15 +3407,32 @@ const uiOpen = () => curScreen !== null;
 // that opened this screen, or a click left over from a screen that has since gone would otherwise land on whatever
 // replaced the screen the player was looking at.
 const CONTROL = 'button, [role=button], .card, input, select';
-document.addEventListener('click', (e) => {
-  const el = e.target && e.target.closest ? e.target.closest(CONTROL) : null; if (!el) return;
-  const sc = el.closest('.screen'); if (!sc) return;
+const activeControl = (el, e) => {
+  const sc = el.closest('.screen'); if (!sc) return true;
   const early = e.isTrusted && e.timeStamp > 0 && e.timeStamp < screenAt;
-  if (sc.id !== curScreen || early) { e.stopImmediatePropagation(); e.preventDefault(); }
+  // A lobby subpanel can disappear without changing the outer screen.
+  return sc.id === curScreen && !early && el.getClientRects().length > 0;
+};
+const rejectControl = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
+document.addEventListener('click', (e) => {
+  const el = e.target?.closest?.(CONTROL);
+  if (el && !activeControl(el, e)) rejectControl(e);
 }, true);
-// a held Enter or Space repeats the click of the focused button; only a new press is a new choice
+// Native buttons and text fields with an explicit Enter action share
+// the same activation rule. A held key is not another choice.
 document.addEventListener('keydown', (e) => {
-  if (e.repeat && (e.key === 'Enter' || e.key === ' ') && e.target && e.target.closest && e.target.closest('button, [role=button]')) e.preventDefault();
+  const el = e.target?.closest?.(CONTROL);
+  if (!el) return;
+  const action = el.dataset.enter, textField = el.matches('input[data-enter], input[type=email]');
+  if (e.key === 'Enter' && action) {
+    if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
+    const button = $(action);
+    if (e.repeat || !activeControl(el, e) || !button || !activeControl(button, e)) { rejectControl(e); return; }
+    rejectControl(e); button.click(); return;
+  }
+  if (e.repeat && (e.key === 'Enter' || e.key === ' ') && el.matches('button, [role=button]')) { rejectControl(e); return; }
+  // Text entry must not become a board or Back shortcut.
+  if (textField) e.stopPropagation();
 }, true);
 document.querySelectorAll('[data-back]').forEach((b) => { b.onclick = () => { const id = b.closest('.screen').id; showScreen(back[id] === undefined ? 'title' : back[id]); }; });
 function refreshTitle() {
