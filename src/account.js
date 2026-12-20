@@ -67,15 +67,23 @@ export function makeAccount(api) {
       current(g);
       if (!renewed) throw new Error('network');
     }
-    let read;
-    const send = () => { if (method === 'GET' && path === '/me') read = startRead(); return raw(method, path, body); };
+    let read, sentAccess, renewedHere = false;
+    const send = () => { sentAccess = A.access; if (method === 'GET' && path === '/me') read = startRead(); return raw(method, path, body); };
     let r = await send();
     current(g);
-    if (r.status === 401 && A.refresh) {
-      const renewed = await renew(g);
-      if (renewed === 'expired') return r;
-      current(g);
-      if (!renewed) throw new Error('network');
+    while (r.status === 401 && A.refresh) {
+      // The server invalidates the previous access key on every turn.
+      // A delayed 401 answers the key actually sent, not a newer key
+      // another request has already obtained. Reuse that key (or share
+      // the turn in flight) instead of invalidating other retries.
+      if (turning?.generation === g || sentAccess === A.access) {
+        if (renewedHere && !turning) break; // a freshly renewed current key really was refused
+        const renewed = await renew(g);
+        if (renewed === 'expired') return r;
+        current(g);
+        if (!renewed) throw new Error('network');
+        renewedHere = true;
+      }
       r = await send();
       current(g);
     }
