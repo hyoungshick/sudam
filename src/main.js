@@ -2207,12 +2207,21 @@ function netApply(buf) {
   if (!G) return; let S; try { S = decodeSnap(buf, G.settled.length); } catch (_) { return; }
   const h = S.head;
   if (h.g !== undefined && h.g !== NET.match) return; // a board of the last match, arriving after a rematch began
+  // A full board replaces the membership, not the identity of surviving soldiers.
+  // The guest may already have picked or started leading a band during recovery:
+  // its fingers, tap and selection all refer to these same soldier objects.
+  const previous = h.full ? NET.byId : null;
   if (h.full) { const role = NET.role, code = NET.code, seat = NET.seat, link = NET.link, state = NET.state; G.soldiers = []; netClear(); Object.assign(NET, { role, code, seat, link, state }); } // everything again after a break
   // A full snapshot clears network counters; record its arrival after that reset.
   NET.gotAt = performance.now(); NET.bytes += buf.byteLength;
   for (const r of S.sol) {
     let s = NET.byId.get(r.id);
-    if (!s) { s = { id: r.id, team: r.team, x: r.x, y: r.y, vx: 0, vy: 0, mode: 'hold', ax: r.x, ay: r.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: NET.n ? 0 : 1, flash: 0, rethink: 9, dodge: 1, engaged: 0, yaw: r.yaw, atari: 0 }; NET.byId.set(r.id, s); G.soldiers.push(s); }
+    if (!s) {
+      const prior = previous?.get(r.id);
+      s = prior && prior.team === r.team ? prior : { id: r.id, team: r.team, x: r.x, y: r.y, vx: 0, vy: 0, mode: 'hold', ax: r.x, ay: r.y, cox: 0, coy: 0, ph: Math.random() * 6.28, born: NET.n ? 0 : 1, flash: 0, rethink: 9, dodge: 1, engaged: 0, yaw: r.yaw, atari: 0 };
+      if (previous) { s.x = r.x; s.y = r.y; s.vx = s.vy = 0; s.born = 1; }
+      NET.byId.set(r.id, s); G.soldiers.push(s);
+    }
     s.px = s.x; s.py = s.y; s.nx = r.x; s.ny = r.y; s.lt = 0; s.yaw = r.yaw; s.engaged = r.eng ? 0.3 : 0; s.atari = r.atari ? 1 : 0; s.flash = r.flash ? 0.1 : 0; s.line = r.line; s.mode = r.mode;
   }
   if (S.gone.length) { const out = new Set(S.gone); G.soldiers = G.soldiers.filter((s) => !out.has(s.id) || (NET.byId.delete(s.id), false)); }
@@ -2606,8 +2615,7 @@ function endGame(winner, how) {
   // Retire those controls before the result animation and final board.
   if (NET.role && curScreen !== null) showScreen(null);
   if (G.mode === '2p') nextSente = winner >= 0 ? 1 - winner : 1 - G.sente;
-  for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
-  G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
+  finishBoardInput();
   AU.countdown = false; AU.climax = false;
   const won = winner >= 0 && (G.mode === '2p' || winner === ME);
   if (winner >= 0) {
@@ -2649,8 +2657,7 @@ function endScenario(result, how) {
   if (G.over) return;
   hudMark([]);
   G.over = { winner: result === 'win' ? 0 : 1, how: how || 'scenario', result }; document.body.classList.remove('fastfwd');
-  for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
-  G.holds.clear(); for (const tm of [0, 1]) endCmd(tm);
+  finishBoardInput();
   AU.countdown = false; AU.climax = false;
   const win = result === 'win', sc = G.scen, stars = win ? 1 : 0; // a day of 익히기 is done or not; no stars
   AU.sting(win); G.life.later(() => AU.say(win ? 'victory' : 'defeat'), 700);
@@ -4335,6 +4342,15 @@ function cancelLocalInput() {
 window.addEventListener('blur', () => {
   if (G && !G.over && curScreen === null) cancelLocalInput();
 });
+// A decision retires the board's entire hand, not just the visible seals
+// and commands. Late lifts must not pick, order or record learning after it.
+function finishBoardInput() {
+  for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
+  G.holds.clear();
+  for (const tm of [0, 1]) endCmd(tm);
+  resetPointers();
+  clearSel(); clearPickFx();
+}
 function resetPointers() {
   fingers.clear();
   if (G) G.tap = { t: 0 }; tapSeq++;
