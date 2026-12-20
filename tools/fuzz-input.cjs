@@ -54,7 +54,9 @@ async function fuzz(browser, seed, steps) {
       const near = (a, b) => a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < 60;
       const quiet = () => g.holds.size === 0 && !g.cmds.some(Boolean);
       const blocked = () => paused || g.over || r.G !== g;
+      const terminalState = () => JSON.stringify({ stats: g.stats, tap: g.tap.t, sel: !!g.sel, learn: localStorage.getItem('sudam.learn') });
       for (let i = 0; i < steps; i++) {
+        const finished = g.over ? terminalState() : null, previous = g;
         const a = rnd(22), id = 11 + rnd(3), p = active.get(id);
         const before = { atk: g.stats.atk || 0, dtap: g.stats.dtap || 0, cmd: g.stats.cmd || 0, sel: !!g.sel };
         let what = '', down = null, consumed = null;
@@ -109,6 +111,7 @@ async function fuzz(browser, seed, steps) {
           what = 'tick'; if (!paused && !g.over) for (let t = 0; t < 12; t++) r.step(1 / 30);
         }
         trace.push([i, what, id, down || p || null]);
+        if (finished && g === previous && r.G === g && terminalState() !== finished) fail('a finished game accepted an input', { what, before: finished, after: terminalState() });
         if (r.G === g && (g.stats.cmd || 0) > before.cmd) count('order');
         if (r.G === g && g.sel && !before.sel) count('pick');
         if ((g.stats.atk || 0) > before.atk || (g.stats.dtap || 0) > before.dtap) {
@@ -135,6 +138,8 @@ async function main() {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const failures = [], total = {};
   try {
+    try { await require('./terminal-input-smoke.cjs')(browser); }
+    catch (e) { failures.push(e.message); console.log('terminal input FAIL', e.message); }
     for (let seed = from; seed < from + seeds; seed++) {
       try { const c = await fuzz(browser, seed, steps); for (const [k, v] of Object.entries(c)) total[k] = (total[k] || 0) + v; }
       catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
