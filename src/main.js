@@ -572,9 +572,18 @@ function netFresh(m) {
 function netRetryResign() {
   if (NET.role === 'guest' && NET.resignPending && G && !G.over && NET.state === 'playing' && NET.link?.open) netSend({ t: 'rs' });
 }
+// A recovery request stays pending until a complete board is accepted.
+// Use the existing guest frame watchdog rather than an independent timer;
+// rejoining sends immediately, and a lost response can be requested again.
+const FULL_RETRY_MS = 2000;
+function netRequestFull(force = false) {
+  if (NET.full && !force) return;
+  NET.full = true; NET.fullAt = performance.now();
+  netSend({ t: 'full' });
+}
 // this device came back (rejoined), or the other one went away or came back
 function netPeer(m) {
-  if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else { netSend({ t: 'full' }); netRetryResign(); } }
+  if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else { netRequestFull(true); netRetryResign(); } }
   else if (m.s === 'away') { if (G && !G.over) { toast(t('net.away')); netDropHolds(1); } }
   else if (m.s === 'back') { if (G && !G.over) { toast(t('net.peerBack')); netDropHolds(1); } if (NET.role === 'host') NET.full = true; else netRetryResign(); }
 }
@@ -2118,7 +2127,7 @@ function netRating(m) {
 function netClear() {
   for (const o of NET.bm.values()) { if (o.mesh) { scene.remove(o.mesh); o.mesh.material.dispose(); } if (o.stroke) { scene.remove(o.stroke); o.stroke.geometry.dispose(); } }
   for (const m of NET.fm.values()) { scene.remove(m); disposeGroup(m); }
-  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false; NET.ev = []; NET.lead = []; NET.last = []; NET.sent = new Map(); NET.land = null; NET.full = false; NET.bytes = 0; NET.gotAt = null;
+  NET.bm = new Map(); NET.fm = new Map(); NET.byId = new Map(); NET.bSent = new Map(); NET.fSent = new Map(); NET.acc = 0; NET.n = 0; NET.bN = 0; NET.overSent = false; NET.ev = []; NET.lead = []; NET.last = []; NET.sent = new Map(); NET.land = null; NET.full = false; NET.fullAt = null; NET.bytes = 0; NET.gotAt = null;
 }
 function netStart(role, seed) {
   if (NET.practice) { NET.practice = false; seekShow(); AU.hush(); clearGame(); showScreen(null); } // the practice game gives way (the toast naming the opponent follows)
@@ -2216,15 +2225,14 @@ function netHostInput(m) {
 // A delta depends on every preceding delta. Don't advance the watchdog or
 // mutate the last good board until the missing history is replaced by a full
 // board. NET.full is the pending full request on the guest, the response flag
-// on the host. Rejoining already asks for a full board independently.
+// on the host. Rejoining and the guest watchdog use the same request rule.
 function netApply(buf) {
   if (!G || G.over) return;
-  const refresh = () => { if (!NET.full) { NET.full = true; netSend({ t: 'full' }); } };
-  let S; try { S = decodeBoard(buf, G.settled.length); } catch (_) { refresh(); return; }
+  let S; try { S = decodeBoard(buf, G.settled.length); } catch (_) { netRequestFull(); return; }
   const h = S.head;
   if (h.g !== undefined && h.g !== NET.match) return; // a board of the last match, arriving after a rematch began
   if (h.n <= NET.n) return;
-  if (!h.full && (NET.full || h.n !== NET.n + 1)) { refresh(); return; }
+  if (!h.full && (NET.full || h.n !== NET.n + 1)) { netRequestFull(); return; }
   // A full board replaces the membership, not the identity of surviving soldiers.
   // The guest may already have picked or started leading a band during recovery:
   // its fingers, tap and selection all refer to these same soldier objects.
@@ -2333,6 +2341,7 @@ function netGuestTick(dt) {
   if (NET.state === 'playing' && now - lastBoardAt > 4000 && now - (NET.stallAt || 0) > 6000) { NET.stallAt = now; toast(t('net.stall')); }
   // nothing at all for ten seconds: the link may be dead without the network having said so (a phone that changed from Wi-Fi to mobile data). Open a new one; the seat is kept
   if (NET.state === 'playing' && NET.link && now - lastBoardAt > 10000) { NET.gotAt = now; NET.link.drop(); }
+  else if (NET.full && NET.state === 'playing' && NET.link?.open && now - NET.fullAt >= FULL_RETRY_MS) netRequestFull(true);
   updateHud();
 }
 // ---- the online screen: sign in, choose a name, make or join a room
