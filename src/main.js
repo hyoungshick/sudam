@@ -3260,12 +3260,32 @@ const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padSt
 // Progress and preference stores are records. An array silently drops named
 // properties on save, and writing a property on a primitive can stop a game.
 const isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Everything this game keeps on the device under sudam.* is one of two kinds. What the player did or was shown (progress,
+// records, what the rivals remember, the hints and scenes already seen) is erased by 기록 지우기; what belongs to the
+// device (language, options, team colours, the chosen and drafted board, the PC key help, the test id, the sign-in, the maker's mark
+// this session) stays. A key in neither list fails the storage test, so a new record cannot be forgotten.
+const PLAYER_DATA = ['sudam.scen', 'sudam.opp', 'sudam.fails', 'sudam.skip', 'sudam.learn', 'sudam.mind', 'sudam.best', 'sudam.hints', 'sudam.scenes', 'sudam.prologue'];
+const DEVICE_DATA = ['sudam.lang', 'sudam.opts', 'sudam.colors2', 'sudam.map', 'sudam.mapdraft', 'sudam.pckeys', 'sudam.devid', 'sudam.session', 'sudam.ident'];
+// the records read from storage, by key: erasing a key empties the copies the game still holds in memory as well (held
+// weakly, so a record read once for a moment is not kept alive by this list)
+const LOADED = new Map();
 function loadRecord(k) {
+  let rec = {};
   try {
     const v = JSON.parse(localStorage.getItem(k));
-    if (isRecord(v)) return v;
+    if (isRecord(v)) rec = v;
   } catch (_) { /* invalid JSON or storage unavailable */ }
-  return {};
+  if (!LOADED.has(k)) LOADED.set(k, new Set());
+  const refs = LOADED.get(k); for (const ref of refs) if (!ref.deref()) refs.delete(ref);
+  refs.add(new WeakRef(rec));
+  return rec;
+}
+function erasePlayerData() {
+  for (const k of PLAYER_DATA) {
+    try { localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
+    const refs = LOADED.get(k) || new Set();
+    for (const ref of refs) { const rec = ref.deref(); if (rec) for (const f of Object.keys(rec)) delete rec[f]; else refs.delete(ref); }
+  }
 }
 const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* storage unavailable */ } };
 // Progress counters were written as numbers. Accept a recoverable decimal
@@ -3410,10 +3430,8 @@ function openOpts() {
     if (resetArmed === null || now - resetArmed > 5000 || $('oResetNote').textContent !== t('opt.resetAsk')) {
       resetArmed = now; $('oResetNote').textContent = t('opt.resetAsk'); return;
     }
-    // progress, the habits the rivals remember, and the farewell scene (so it plays again when the school is finished anew)
-    for (const k of ['sudam.scen', 'sudam.opp', 'sudam.fails', 'sudam.skip', 'sudam.learn', 'sudam.mind']) try { localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
-    for (const o of [SCEN, OPP, FAILS, SKIP, LEARN]) for (const k of Object.keys(o)) delete o[k];
-    if (SEEN.grad) { delete SEEN.grad; saveJSON('sudam.scenes', SEEN); }
+    // all of the player's data (PLAYER_DATA): the game then starts again as on a new device, prologue and hints included
+    erasePlayerData();
     resetArmed = null; $('oResetNote').textContent = t('opt.resetDone'); refreshTitle();
   };
   $('oAbout').textContent = t('opt.about'); $('oPrivacy').textContent = t('opt.privacy'); $('oVer').textContent = t('opt.ver', { v: VERSION }); $('oOss').textContent = t('opt.oss'); $('oPpol').textContent = t('opt.ppol');

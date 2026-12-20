@@ -97,6 +97,22 @@ async function destructiveConfirm(browser) {
       assert.deepEqual(await record(), [null, null, saved[2]], 'valid reset at 5000ms clears progress, not options');
     });
 
+    // A confirmed reset erases every kind of player data the game keeps (its PLAYER_DATA list), in storage and in the
+    // copies the game holds in memory, and keeps what belongs to the device.
+    const player_data = { 'sudam.best': '{"cap":37}', 'sudam.hints': '{"tap":1}', 'sudam.scenes': '{"d-board":1,"grad":1}', 'sudam.prologue': '1',
+      'sudam.fails': '{"pz-river":2}', 'sudam.skip': '{"pz-eye":1}', 'sudam.learn': '{"press":3}', 'sudam.mind': '{"n":3,"home":1}' };
+    await page.addInitScript((data) => { for (const [k, v] of Object.entries(data)) localStorage.setItem(k, v); }, player_data);
+    await boot();
+    await page.click('#mOpt');
+    await withConfirmationClock(page, async advance => {
+      await reset.click(); await advance(100); await reset.click();
+    });
+    const left = await page.evaluate((ks) => ks.filter((k) => localStorage.getItem(k) !== null), [...keys.slice(0, 2), ...Object.keys(player_data)]);
+    assert.deepEqual(left, [], 'a confirmed reset left player data in storage');
+    assert.equal(await page.evaluate(() => localStorage.getItem('sudam.opts')), saved[2], 'a confirmed reset erased the options');
+    await page.keyboard.press('Escape'); await page.click('#mScen');
+    assert.equal(await page.locator('#scenCards .stamp.hz').count(), 0, 'lessons still won in memory after a reset');
+
     await boot();
     await page.click('#m2P'); await page.click('#nDev'); await page.click('#nAcctBtn');
     await page.waitForFunction(() => document.querySelector('#nAcct').classList.contains('on'));
