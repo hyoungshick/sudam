@@ -2345,6 +2345,7 @@ function onlineShow(msg) {
     const rec = HIST && HIST.record.rated; $('nRec').textContent = rec ? t('n.recShort', { w: rec.w, l: rec.l }) : '';
   }
   if (box === 'nProf') drawProfile(p);
+  if (box !== 'nSign') LOBBY.google?.end();
   if (box === 'nSign') {
     $('nDev').style.display = cfg.dev ? '' : 'none';
     if (PLATFORM !== 'web') $('nGoogle').textContent = t('n.appSoon');
@@ -2443,11 +2444,28 @@ function drawList(rooms) {
 }
 // Google's button carries a nonce from our server; a nonce works once, so the button is drawn anew after each try
 async function drawGoogle() {
-  $('nGoogle').dataset.on = '1';
-  let nonce = ''; try { nonce = await ACC.nonce(); } catch (_) { /* shown as a failed sign-in below */ }
-  if (!nonce) { delete $('nGoogle').dataset.on; onlineShow(nDownMsg()); return; }
-  googleButton($('nGoogle'), ACC.config.googleClientId, nonce, async (tok) => { let r; try { r = await ACC.google(tok, nonce); } catch (_) { r = null; } delete $('nGoogle').dataset.on; onlineShow(!r ? nDownMsg() : r.access ? undefined : nErr(r) || t('n.err.token')); },
-    (why) => { delete $('nGoogle').dataset.on; if (curScreen === 'online') $('nMsg').textContent = t('n.err.google') + (why ? ' (' + why + ')' : ''); }, t('n.gBtn'));
+  // A widget is a child of the visit, and only lives while sign-in is shown.
+  // Its nonce, library load and popup callback cannot draw or sign in later.
+  const visit = LOBBY, el = $('nGoogle'), clientId = ACC.config.googleClientId;
+  visit.google?.end();
+  const widget = visit.google = new Scope('google sign-in');
+  el.dataset.on = '1';
+  widget.onEnd(() => { delete el.dataset.on; el.textContent = ''; });
+  visit.onEnd(() => widget.end());
+  let nonce = ''; try { nonce = await widget.wait(ACC.nonce()); } catch (_) { /* shown as a failed sign-in below, only if still current */ }
+  widget.bind(() => {
+    if (!nonce) { widget.end(); onlineShow(nDownMsg()); return; }
+    const report = widget.bind((msg) => { widget.end(); onlineShow(msg); });
+    googleButton(el, clientId, nonce, widget.bind((tok) => nDo(async () => {
+      let r; try { r = await ACC.google(tok, nonce); } catch (_) { r = null; }
+      // A sign-in submitted while the widget was current is an account
+      // operation, like the other nDo writes. Its successful account change
+      // can refresh the current view; its obsolete widget cannot show errors.
+      if (r?.access) onlineShow(); else report(!r ? nDownMsg() : nErr(r) || t('n.err.token'));
+    })()), widget.bind((why) => {
+      widget.end(); $('nMsg').textContent = t('n.err.google') + (why ? ' (' + why + ')' : '');
+    }), t('n.gBtn'), widget);
+  })();
 }
 // A ticket can arrive after Back, or after a second visit to the same lobby: each visit is a scope (ended by leaving the
 // screen or by the next visit), and what its requests answer is used only while it lasts
@@ -2456,9 +2474,10 @@ async function openOnline(quick = false) {
   LOBBY.end(); const visit = LOBBY = new Scope('lobby');
   joinRequest++;
   HIST = null; profOpen = false;
-  back.online = 'title'; showScreen('online'); onlineShow();
   if (!ACC) ACC = makeAccount(ONLINE_API);
-  ACC.config = null; onlineShow();
+  // Do not briefly render the last visit's configuration on the new screen.
+  ACC.config = null;
+  back.online = 'title'; showScreen('online'); onlineShow();
   let cfg;
   try { cfg = await ACC.load(); delete cfg.status; } catch (_) { cfg = { status: -1 }; }
   if (!visit.alive || curScreen !== 'online') return;
