@@ -1,7 +1,7 @@
 // SUDAM service worker: plays offline, and always takes fresh code when online.
 // Code and the page are fetched from the network first (revalidating past the HTTP cache) and fall back to
 // the saved copy; fonts, three.js, voices and icons are served from the saved copy first.
-const CACHE = 'sudam-v101';
+const CACHE = 'sudam-v102';
 const CORE = [
   './',
   './index.html',
@@ -412,18 +412,22 @@ const CORE = [
   './vendor/fonts/sudam-hanja-7.woff2',
   './vendor/three.module.js',
 ];
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
+// Revalidate every entry when installing a version. Otherwise a still-fresh
+// HTTP cache entry from the previous release can become the new offline copy.
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE.map((url) => new Request(url, { cache: 'no-cache' })))).then(() => self.skipWaiting())); });
+// CacheStorage is shared by all apps on this origin: own only Sudam's versions.
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('sudam-v') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
+const saved = (request) => caches.match(request, { cacheName: CACHE, ignoreSearch: true });
 const fresh = (url) => url.pathname.endsWith('/') || /\.(html|js|css|webmanifest|json)$/.test(url.pathname) && !url.pathname.includes('/vendor/');
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (fresh(url)) {
     e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); } return r; })
-      .catch(() => caches.match(e.request, { ignoreSearch: true })));
+      .catch(() => saved(e.request)));
   } else {
-    e.respondWith(caches.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); } return r; })));
+    e.respondWith(saved(e.request).then((hit) => hit || fetch(e.request).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); } return r; })));
   }
 });

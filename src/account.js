@@ -1,7 +1,10 @@
 // 둘이서: the player's account on the server, the same on the web, in the Android app and in the iOS app.
 // Signing in gives two keys: a short one sent with every call (kept in memory only) and a long one that buys the next
 // pair and is replaced each time (kept on this device). No e-mail, name or picture of the player is asked for.
+import { Scope, ENDED } from './life.js';
 const KEY = 'sudam.session', OPEN = /^\/(auth\/(google|apple|dev|refresh|nonce)|config)$/;
+// Only these responses carry an authoritative live profile; /me/export is an archive.
+const PROFILE_WRITES = new Set(['POST /me/consent', 'POST /me/guardian/resend', 'POST /me/nick', 'DELETE /me', 'POST /me/restore']);
 export const PLATFORM = (() => { try { const c = window.Capacitor; return c && c.isNativePlatform && c.isNativePlatform() ? c.getPlatform() : 'web'; } catch (_) { return 'web'; } })();
 export function makeAccount(api) {
   const A = { api, access: null, refresh: null, player: null, config: null };
@@ -10,7 +13,15 @@ export function makeAccount(api) {
   // Requests started by the lobby can outlive logout and another login.
   let generation = 0;
   const current = (g) => { if (g !== generation) throw new Error('session changed'); };
-  const clear = () => { generation++; A.access = null; A.refresh = null; A.player = null; keep(); };
+  // One lifetime for the newest profile read. An authoritative write or a
+  // newer read retires it; even if its response arrives later it cannot
+  // overwrite the current profile. Keys and the downloadable archive have
+  // independent purposes and are not ordered by this read lifetime.
+  let profileRead = ENDED;
+  const startRead = () => { profileRead.end(); return profileRead = new Scope('profile read'); };
+  const publish = (player) => { profileRead.end(); A.player = player; };
+  const publishRead = (read, r) => { if (r.status < 400 && r.player) read.bind(() => { A.player = r.player; })(); };
+  const clear = () => { generation++; A.access = null; A.refresh = null; publish(null); keep(); };
   const raw = async (method, path, body) => {
     // The deadline covers headers AND the body: either can stall and hang the screen.
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 10000);
@@ -25,7 +36,7 @@ export function makeAccount(api) {
       return { ...(j && typeof j === 'object' && !Array.isArray(j) ? j : {}), status: r.status };
     } finally { clearTimeout(timer); }
   };
-  const took = (r) => { if (r.access) { A.access = r.access; A.refresh = r.refresh; A.player = r.player; keep(); } return r; };
+  const took = (r, read) => { if (r.access) { A.access = r.access; A.refresh = r.refresh; if (read) publishRead(read, r); else publish(r.player); keep(); } return r; };
   // Share a renewal only within the same login. An old renewal must not
   // write keys (or clear the new renewal) after the player changes.
   let turning = null;
@@ -36,10 +47,11 @@ export function makeAccount(api) {
     turning = attempt;
     attempt.promise = (async () => {
       try {
+        const read = startRead();
         const r = await raw('POST', '/auth/refresh', { refresh: A.refresh });
         current(g);
         if (r.status === 401) { clear(); return 'expired'; }
-        return !!took(r).access;
+        return !!took(r, read).access;
       } catch (_) { return false; }
       finally { if (turning === attempt) turning = null; }
     })();
@@ -55,17 +67,21 @@ export function makeAccount(api) {
       current(g);
       if (!renewed) throw new Error('network');
     }
-    let r = await raw(method, path, body);
+    let read;
+    const send = () => { if (method === 'GET' && path === '/me') read = startRead(); return raw(method, path, body); };
+    let r = await send();
     current(g);
     if (r.status === 401 && A.refresh) {
       const renewed = await renew(g);
       if (renewed === 'expired') return r;
       current(g);
       if (!renewed) throw new Error('network');
-      r = await raw(method, path, body);
+      r = await send();
       current(g);
     }
-    if (r.status === 401) clear(); else if (r.player) A.player = r.player;
+    if (r.status === 401) clear();
+    else if (read) publishRead(read, r);
+    else if (r.status < 400 && r.player && PROFILE_WRITES.has(method + ' ' + path)) publish(r.player);
     return r;
   };
   const signIn = async (path, body) => {
