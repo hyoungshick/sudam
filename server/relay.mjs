@@ -68,6 +68,7 @@ export function startRelay(opts = PORT) {
     const r = o.onEnd(room.gameId, result, how, { reports: { a: rh && side(rh.w), b: rg && side(rg.w) }, flags: [...room.flags] });
     if (r && r.rated) for (const s of room.seats) { const me = s.role === 'host' ? r.a : r.b; tell(s.ws, { s: 'rating', ...me }); s.rating = me; }
   };
+  const recordIfDue = (room, now) => { if (room.over && !room.recorded && now - room.overAt > REPORT_MS) record(room); };
   // A terminal host report is not the end of the guest's recovery window.
   // Until the report deadline, a guest that has not seen that board can
   // resume its retained seat and request the full terminal board as usual.
@@ -112,6 +113,7 @@ export function startRelay(opts = PORT) {
       // coming back to a seat
       const room = rooms.get(code); seat = room ? room.seats.find((s) => s.key === key) : null;
       if (!seat) { tell(ws, { s: 'error', why: 'gone' }); ws.close(); return; } // the room is not known (any more): the server was restarted, or too long has passed
+      recordIfDue(room, Date.now()); // a rejoin just past the deadline need not wait for the next sweep
       const recoveringTerminal = terminalRecovery(room, seat);
       if (room.over && !recoveringTerminal) { tell(ws, room.loser ? { s: room.loser === seat ? 'lost' : 'left', why: room.why } : { s: 'over', result: room.result }); if (seat.rating) tell(ws, { s: 'rating', ...seat.rating }); ws.close(); return; } // came back too late
       if (recoveringTerminal) room.again = null; // a new seat visit retires an unanswered rematch request
@@ -165,6 +167,8 @@ export function startRelay(opts = PORT) {
           begin(room); return;
         }
         if (m && m.s === 'over') {
+          recordIfDue(room, Date.now());
+          if (room.recorded) return;
           if (room.started && seat.role && !room.reports[seat.role]) room.reports[seat.role] = { w: m.w, how: String(m.how || '').slice(0, 12) };
           if (!room.over) { room.over = true; room.overAt = Date.now(); }
           if (room.reports.host && room.reports.guest) record(room);
@@ -203,7 +207,7 @@ export function startRelay(opts = PORT) {
         if (gone) finish(r, gone, 'away'); // did not come back in time
         else { const h = r.seats.find((s) => s.role === 'host'); if (h && h.ws && r.seats.every((s) => s.ws) && now - r.hostAt > STALL_MS) finish(r, h, 'stall'); }
       }
-      if (r.over && !r.recorded && now - r.overAt > REPORT_MS) record(r); // one report never came
+      recordIfDue(r, now); // one report never came
       if (now - r.at > ROOM_IDLE_MS || (r.over ? now - (r.overAt || r.at) > OVER_KEEP_MS && !r.seats.some((s) => s.ws) : !r.seats.some((s) => s.ws) && (!r.started || now - r.at > AWAY_MS * 2))) {
         if (r.started && !r.over) { r.over = true; record(r); }
         for (const s of r.seats) if (s.ws) s.ws.close(); rooms.delete(code);

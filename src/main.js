@@ -2099,7 +2099,16 @@ function netJoin(code, seat, ticket, how) {
       else if (m.s === 'old') toast(t('n.err.version'));
       else if (m.s === 'again') { if (NET.again !== 'me') { NET.again = 'peer'; toast(t('res.peerAgain')); } if (G && G.over) resultOnline(); }
       else if (m.s === 'gone') { NET.peerGone = true; if (G && G.over) resultOnline(); }
-      else if (m.s === 'over') { NET.state = 'left'; if (G && !G.over && NET.role) { showScreen(null); endGame(-1, 'cut'); } } // came back after the game had ended without this device
+      else if (m.s === 'over') {
+        NET.state = 'left';
+        if (G && !G.over && NET.role) {
+          // The late rejoin has no final board, but the relay may already
+          // know the outcome. Don't turn a recorded win/loss into a cut.
+          const winner = m.result === 'a' ? 0 : m.result === 'b' ? 1 : -1;
+          const how = ['a', 'b', 'draw'].includes(m.result) ? 'recorded' : ['void', 'disputed'].includes(m.result) ? 'recordedVoid' : 'cut';
+          endGame(winner, how);
+        }
+      }
       else if (m.s === 'error') {
         NET.state = 'error';
         // in the middle of a game this means the server no longer knows it (it was restarted): the game is void and nobody lost
@@ -2151,7 +2160,7 @@ function netStart(role, seed) {
 }
 // ---- the 판주
 function netHostTick(dt) {
-  if ((NET.overSent && !NET.full) || !NET.link || !NET.link.open) return;
+  if (NET.state === 'left' || NET.state === 'error' || (NET.overSent && !NET.full) || !NET.link || !NET.link.open) return;
   // boards piling up unsent: the link is dead without having said so. Open a new one; the seat is kept
   if (NET.link.waiting > 400000 && NET.state === 'playing') { NET.link.drop(); return; }
   NET.acc += dt; if (NET.acc < SNAP_DT && !G.over) return; NET.acc = 0; NET.n++;
@@ -2656,7 +2665,8 @@ function endGame(winner, how) {
   if (!G || G.over) return;
   if (G.scen) { endScenario(winner === 0 ? 'win' : 'lose', how); return; }
   // the device that only draws the game reports how it saw the end too; the server compares the two reports
-  if (NET.role === 'guest' && NET.link && !NET.overSent && !['left', 'lost', 'void', 'cut'].includes(how)) { NET.overSent = true; NET.link.send({ s: 'over', w: winner, how }); }
+  const recorded = how === 'recorded' || how === 'recordedVoid';
+  if (NET.role === 'guest' && NET.link && !NET.overSent && !recorded && !['left', 'lost', 'void', 'cut'].includes(how)) { NET.overSent = true; NET.link.send({ s: 'over', w: winner, how }); }
   G.over = { winner, how };
   NET.resignPending = false;
   // A host can finish a match while browsing pause, rules or settings.
@@ -2694,10 +2704,10 @@ function endGame(winner, how) {
     else if (winner === 0 && nx && !(nx.hidden && !OPP._revealed)) { if (firstWin) note += '  ·  ' + t('opp.next', { name: on(nx, 'name'), role: on(nx, 'role') }); next = { label: t('opp.play', { name: on(nx, 'name') }), go: () => openSetup('ai', nx) }; } // a win: the next rival is the big button
   }
   fillResult({
-    big: how === 'void' ? '無' : how === 'cut' ? '斷' : won0 === null ? '和' : won0 ? '勝' : '敗', small: how === 'void' || how === 'cut' ? '' : won0 === null ? t('res.draw') : G.mode === '2p' ? t('res.win2p', { who }) : won0 ? t('res.win') : t('res.lose'),
-    reason: how === 'king' ? t('res.king', { who, loser }) : how === 'resign' ? t('res.resign', { loser }) : how === 'left' ? t('res.left', { loser }) : how === 'lost' ? t('res.lost') : how === 'void' ? t('res.void') : how === 'cut' ? t('res.cut') : how === 'kings' ? t('res.kings') : t('res.time'), table: true, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
+    big: how === 'void' || how === 'recordedVoid' ? '無' : how === 'cut' ? '斷' : won0 === null ? '和' : won0 ? '勝' : '敗', small: how === 'void' || how === 'recordedVoid' || how === 'cut' ? '' : won0 === null ? t(recorded ? 'res.drawBig' : 'res.draw') : G.mode === '2p' ? t('res.win2p', { who }) : won0 ? t('res.win') : t('res.lose'),
+    reason: recorded ? t('res.recorded') : how === 'king' ? t('res.king', { who, loser }) : how === 'resign' ? t('res.resign', { loser }) : how === 'left' ? t('res.left', { loser }) : how === 'lost' ? t('res.lost') : how === 'void' ? t('res.void') : how === 'cut' ? t('res.cut') : how === 'kings' ? t('res.kings') : t('res.time'), table: !recorded, note: G.replay ? (note ? note + '  ·  ' : '') + t('dm.practice') : note, next,
     stars: G.opp && !AUTOPLAY && !G.replay && winner === 0 ? G.oppStars : null, starRule: starNote, review: G.opp && !AUTOPLAY ? mindReview(1) : [],
-    rival: !!(opp && !AUTOPLAY), turn: TURN && !AUTOPLAY ? turnText(TURN) : '', why: winner >= 0 && winner !== ME && G.mode === 'ai' && !AUTOPLAY ? lossWhy() : ''
+    rival: !!(opp && !AUTOPLAY), turn: TURN && !AUTOPLAY ? turnText(TURN) : '', why: !recorded && winner >= 0 && winner !== ME && G.mode === 'ai' && !AUTOPLAY ? lossWhy() : ''
   });
   showOverIn(1600);
 }
