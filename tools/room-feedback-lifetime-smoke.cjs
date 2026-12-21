@@ -48,8 +48,9 @@ async function roomFeedback(browser, seed = 181) {
           const b = document.querySelector('#nCopy'), handler = b.onclick;
           b.onclick = (...args) => window.__copyDone = handler.apply(b, args);
           window.__toasts = [];
-          new MutationObserver(() => window.__toasts.push(document.querySelector('#toast').textContent))
-            .observe(document.querySelector('#toast'), { childList: true, subtree: true });
+          new MutationObserver(records => {
+            for (const record of records) for (const node of record.addedNodes) window.__toasts.push(node.textContent);
+          }).observe(document.querySelector('#toast'), { childList: true, subtree: true });
         });
         await click('nCopy');
         await page.waitForFunction(() => !!window.__copy);
@@ -61,8 +62,24 @@ async function roomFeedback(browser, seed = 181) {
           await page.evaluate(() => window.__rts.onBack());
           await enter();
         } else if (action === 'ready') {
+          // Freeze before delivering ready. Observe its synchronous screen
+          // transition via the DOM rather than polling on the paused clock.
+          await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 5000));
+          await page.evaluate(() => {
+            window.__readyDone = new Promise(resolve => {
+              const panel = document.querySelector('#online');
+              const obs = new MutationObserver(() => {
+                if (window.__rts.NET.role === 'guest' && panel.classList.contains('hidden')) { obs.disconnect(); resolve(); }
+              });
+              obs.observe(panel, { attributes: true, attributeFilter: ['class'] });
+            });
+          });
           sockets[0].send(JSON.stringify({ s: 'ready', role: 'guest', seed, kind: 'friend', peer: 'OldFixtureRival' }));
-          await page.waitForFunction(() => window.__rts.NET.role === 'guest');
+          let deadline;
+          try {
+            await Promise.race([page.evaluate(() => window.__readyDone),
+              new Promise((_, reject) => { deadline = setTimeout(() => reject(Error('ready did not replace lobby')), 8000); })]);
+          } finally { clearTimeout(deadline); }
         }
         const result = await page.evaluate(async failed => {
           const copy = window.__copy;
@@ -76,9 +93,12 @@ async function roomFeedback(browser, seed = 181) {
           // A normal live match still receives its introduction; a match
           // ended before the deadline must not get an obsolete rival toast.
           if (failed) await page.evaluate(() => window.__rts.endGame(-1, 'cut'));
-          await page.clock.fastForward(1601);
-          const rival = await page.evaluate(() => window.__toasts.some(s => s.includes('OldFixtureRival')));
-          cases.push({ seed, action: failed ? 'ended-peer' : 'live-peer', rival, ok: rival === !failed });
+          const rivalShown = () => page.evaluate(() => window.__toasts.some(s => s.includes('OldFixtureRival')));
+          await page.clock.runFor(1599);
+          const before = await rivalShown();
+          await page.clock.runFor(1);
+          const rival = await rivalShown();
+          cases.push({ seed, action: failed ? 'ended-peer' : 'live-peer', before, rival, ok: !before && rival === !failed });
         }
         assert.deepEqual(errors, []);
       } finally { await page.close(); }
