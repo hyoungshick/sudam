@@ -287,6 +287,8 @@ async function main() {
     catch (e) { failures.push(e.message); console.error('snapshot input FAIL', e); }
     try { await require('./invite-resume-smoke.cjs')(browser, from); console.log('invitation resume: 8 cases ok'); }
     catch (e) { googleOK = false; console.error('invitation resume FAIL', e); }
+    try { await require('./room-feedback-lifetime-smoke.cjs')(browser); }
+    catch (e) { failures.push(e.message); console.error('room feedback lifetime FAIL', e); }
     try { await require('./lobby-join-lifetime-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('lobby join lifetime FAIL', e); }
     try { await require('./google-lifetime-smoke.cjs')(browser); console.log('Google lobby lifetime: 6 cases ok'); }
