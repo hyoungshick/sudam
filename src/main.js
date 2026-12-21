@@ -3475,16 +3475,23 @@ document.addEventListener('pointerdown', checkControl, true);
 // the same activation rule. A held key is not another choice.
 document.addEventListener('keydown', (e) => {
   const el = e.target?.closest?.(CONTROL);
+  const activation = e.key === 'Enter' || e.key === ' ';
+  // The tutorial shortcut is a fallback, not a second action for a focused
+  // control. Route it through the same active-screen check as native buttons.
+  const next = $('tutorNext');
+  if (activation && !e.repeat && !e.isComposing && (!el || el === next) && activeControl(next, e)) {
+    rejectControl(e); G.tutorNextAt = performance.now(); return;
+  }
   if (!el) return;
   const action = el.dataset.enter, textField = el.matches('input[data-enter], input[type=email]');
-  if ((e.key === 'Enter' || e.key === ' ') && !activeControl(el, e)) { rejectControl(e); return; }
+  if (activation && !activeControl(el, e)) { rejectControl(e); return; }
   if (e.key === 'Enter' && action) {
     if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
     const button = $(action);
     if (e.repeat || !activeControl(el, e) || !button || !activeControl(button, e)) { rejectControl(e); return; }
     rejectControl(e); button.click(); return;
   }
-  if (e.repeat && (e.key === 'Enter' || e.key === ' ') && el.matches('button, [role=button]')) { rejectControl(e); return; }
+  if (e.repeat && activation && el.matches('button, [role=button]')) { rejectControl(e); return; }
   // Text entry must not become a board or Back shortcut.
   if (textField) e.stopPropagation();
 }, true);
@@ -3959,7 +3966,6 @@ function hudMark(ids) {
 }
 // a line read at the player's own pace: the 다음 button (or Enter or Space) goes on
 $('tutorNext').addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); if (curScreen === null && G && !G.over && !$('tutorNext').classList.contains('hidden') && !$('tutor').classList.contains('hidden')) { G.tutorNextAt = performance.now(); AU.stone(false); } });
-window.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && curScreen === null && G && !G.over && !$('tutorNext').classList.contains('hidden') && !$('tutor').classList.contains('hidden')) { e.preventDefault(); G.tutorNextAt = performance.now(); } });
 function tutorSay(key, opt) {
   opt = opt || {};
   // Check again after text loading and voice waits. An explicit hint wins
