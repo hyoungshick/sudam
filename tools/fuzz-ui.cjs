@@ -271,6 +271,8 @@ async function main() {
     }
     try { await require('./control-lifetime-smoke.cjs')(browser, from + seeds); }
     catch (e) { failures.push(e.message); console.error('control lifetime FAIL', e); }
+    try { await require('./board-control-smoke.cjs')(browser); }
+    catch (e) { failures.push(e.message); console.error('board control lifetime FAIL', e); }
     try { await require('./recorded-result-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('recorded result FAIL', e); }
     try { await require('./terminal-seat-smoke.cjs')(browser); }

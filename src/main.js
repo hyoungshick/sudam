@@ -3454,22 +3454,30 @@ const uiOpen = () => curScreen !== null;
 // replaced the screen the player was looking at.
 const CONTROL = 'button, [role=button], .card, input, select';
 const activeControl = (el, e) => {
-  const sc = el.closest('.screen'); if (!sc) return true;
-  const early = e.isTrusted && e.timeStamp > 0 && e.timeStamp < screenAt;
-  // A lobby subpanel can disappear without changing the outer screen.
-  return sc.id === curScreen && !early && el.getClientRects().length > 0;
+  const sc = el.closest('.screen'), board = el.closest('#hud, #tutor');
+  if (!sc && !board) return true;
+  // Board controls stay mounted behind pause, rules and results. They
+  // belong to the live board, not to the browser's retained focus.
+  const since = board ? Math.max(screenAt, G?.readyAt || 0) : screenAt;
+  const early = e.isTrusted && e.timeStamp > 0 && e.timeStamp < since;
+  const active = sc ? sc.id === curScreen : !!G && !G.over && curScreen === null;
+  // A lobby subpanel (or a board control) can disappear within its view.
+  return active && !early && el.getClientRects().length > 0;
 };
 const rejectControl = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
-document.addEventListener('click', (e) => {
+const checkControl = (e) => {
   const el = e.target?.closest?.(CONTROL);
   if (el && !activeControl(el, e)) rejectControl(e);
-}, true);
+};
+document.addEventListener('click', checkControl, true);
+document.addEventListener('pointerdown', checkControl, true);
 // Native buttons and text fields with an explicit Enter action share
 // the same activation rule. A held key is not another choice.
 document.addEventListener('keydown', (e) => {
   const el = e.target?.closest?.(CONTROL);
   if (!el) return;
   const action = el.dataset.enter, textField = el.matches('input[data-enter], input[type=email]');
+  if ((e.key === 'Enter' || e.key === ' ') && !activeControl(el, e)) { rejectControl(e); return; }
   if (e.key === 'Enter' && action) {
     if (e.isComposing || e.keyCode === 229) { e.stopPropagation(); return; }
     const button = $(action);
