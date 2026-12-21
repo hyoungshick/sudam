@@ -64,6 +64,28 @@ module.exports = async function boardControl(browser, seed = 107) {
     const liveSound = await sound();
     await page.click('#btnSound');
     check('fresh sound after replacement',await sound(),!liveSound);
+    // A learning exercise has a further board control which can advance
+    // the tutorial while the pause sheet covers it. It must obey the same
+    // common rule, including its normal activation after resuming.
+    await page.evaluate(() => {
+      const r = window.__rts;
+      r.newGame('ai', true, { scenario:r.SCENARIOS.find(sc=>sc.id==='pz-river') });
+      r.G.aiOn = false;
+    });
+    const hint = () => page.evaluate(() => [!!window.__rts.G.hinted, !!window.__rts.G.hintRequested]);
+    await page.click('#btnPause');
+    const coveredHint = await hint();
+    await page.locator('#btnHint').dispatchEvent('click');
+    check('covered hint cannot mutate lesson state',await hint(),coveredHint);
+    await page.click('#pResume');
+    await page.click('#btnHint');
+    check('fresh lesson hint',await hint(),[true,true]);
+    // The hidden PC key helper stores its setting on click. A queued event
+    // on an invisible board control must not write that preference.
+    const keys = () => page.evaluate(() => localStorage.getItem('sudam.pckeys'));
+    const beforeKeys = await keys();
+    await page.locator('#pcKeys').dispatchEvent('click');
+    check('hidden board key helper cannot save preference',await keys(),beforeKeys);
     console.log('board control seed '+seed+': '+JSON.stringify(cases));
     assert.deepEqual(errors,[]);
     assert.ok(cases.every(c=>c.ok),'covered or retired board controls accepted');
