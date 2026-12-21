@@ -2367,7 +2367,7 @@ function netGuestTick(dt) {
 // ?api=<address> points elsewhere, ?api=off turns 둘이서 back into a game on one device
 const DEFAULT_API = PLATFORM === 'web' && location.hostname === 'hyoungshick.github.io' || PLATFORM === 'android' ? 'https://hersoft-sudam.fly.dev' : '';
 const ONLINE_API = Q.get('api') === 'off' ? '' : (Q.get('api') || DEFAULT_API).replace(/\/$/, '');
-let ACC = null, delArmed = null, nickEdit = false, acctOpen = false, profOpen = false, HIST = null, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+let ACC = null, delArmed = null, acctOpen = false, profOpen = false, HIST = null, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const N_BOXES = ['nProf', 'nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
 const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' });
 // what the server said no to, in the player's words
@@ -2375,6 +2375,9 @@ const nErr = (r) => { if (r.error === 'wait') return t('n.err.wait', { date: nDa
 const nBad = (r) => !!r.error || r.status >= 400;
 const nDownMsg = () => t(navigator.onLine === false ? 'n.offline' : 'n.noServer');
 let historyPlayer = null, historyRequest = 0;
+// A nickname editor is part of one lobby visit, not of the saved account.
+// Once the rename has been used, a stale editor cannot block the lobby.
+const editingNick = () => LOBBY.alive && !!ACC?.player?.nickFree && LOBBY.nickEditFor === ACC.player.id;
 function onlineShow(msg) {
   if (curScreen !== 'online') return;
   // If the warning is no longer on screen, the next press must ask again.
@@ -2383,11 +2386,12 @@ function onlineShow(msg) {
   // A player can switch accounts without leaving this screen.
   if (historyPlayer !== p?.id) {
     historyPlayer = p?.id;
+    LOBBY.nickEditFor = null;
     historyRequest++;
     HIST = null;
     $('nRec').textContent = '';
   }
-  const box = !cfg ? '' : down ? 'nDown' : old ? '' : !p ? 'nSign' : p.state === 'consent' ? 'nConsent' : p.state === 'guardian' ? 'nGuard' : p.state === 'leaving' ? 'nLeaving' : p.state === 'suspended' ? 'nSusp' : p.state === 'nick' || nickEdit ? 'nNick' : profOpen ? 'nProf' : 'nLobby';
+  const box = !cfg ? '' : down ? 'nDown' : old ? '' : !p ? 'nSign' : p.state === 'consent' ? 'nConsent' : p.state === 'guardian' ? 'nGuard' : p.state === 'leaving' ? 'nLeaving' : p.state === 'suspended' ? 'nSusp' : p.state === 'nick' || editingNick() ? 'nNick' : profOpen ? 'nProf' : 'nLobby';
   for (const id of N_BOXES) $(id).classList.toggle('on', id === box);
   const T = { nTitle: 'n.title', nSignL: 'n.signL', nDev: 'n.dev', nNickL: 'n.nickL', nNickOk: 'n.ok', nMake: 'n.make', nJoin: 'n.join', nRename: 'n.rename', nOut: 'n.out', nOut2: 'n.out', nOut3: 'n.out', nDelete: 'n.delete', nOthers: 'n.others', nExport: 'n.export', nRetry: 'n.retry', nAcctBtn: 'n.acct', nProfBack: 'n.back', nPWL: 'n.wins', nPLL: 'n.losses', nPDL: 'n.draws', nPPctL: 'n.winPct', nPHistH: 'n.recent', nQuickL: 'n.quick', nQuickS: 'n.quickS', nOpenH: 'n.openH', nFriendH: 'n.friendH', nFriend: 'n.friend', nCopy: 'n.copy', nCancel: 'n.cancel',
     nConL: 'n.conL', nTermsL: 'n.termsL', nPrivL: 'n.privL', nTermsA: 'n.see', nPrivA: 'n.see', nAgeOL: 'n.ageO', nAgeUL: 'n.ageU', nGMailL: 'n.gmailL', nConOk: 'n.conOk', nConNo: 'n.conNo', nGCheck: 'n.gCheck', nGAgain: 'n.gAgain', nGCancel: 'n.conNo', nRestore: 'n.restore' };
@@ -2577,9 +2581,11 @@ const nDo = (f, abandonOnLeave = false) => async () => {
   if (nBusy && (!nBusy.abandonOnLeave || nBusy.visit.alive)) return;
   const op = { visit: LOBBY, abandonOnLeave }; nBusy = op;
   const live = () => nBusy === op && (!abandonOnLeave || op.visit.alive);
-  const slow = setTimeout(() => { if (live() && curScreen === 'online') $('nMsg').textContent = t('n.loading'); }, 600);
-  try { await f(); } catch (_) { if (live()) onlineShow(nDownMsg()); }
-  finally { clearTimeout(slow); if (nBusy === op) nBusy = null; }
+  // The account write can outlive its visit, but its loading and network
+  // failure messages cannot. Keep serialization, retire only the visit UI.
+  const slow = op.visit.later(() => { if (live()) $('nMsg').textContent = t('n.loading'); }, 600);
+  try { await f(); } catch (_) { if (live()) op.visit.bind(() => onlineShow(nDownMsg()))(); }
+  finally { op.visit.cancel(slow); if (nBusy === op) nBusy = null; }
 };
 $('nRetry').onclick = () => openOnline();
 $('nDev').onclick = nDo(async () => { let id = null; try { id = localStorage.getItem('sudam.devid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); localStorage.setItem('sudam.devid', id); } } catch (_) { id = 'dev-' + Math.random().toString(36).slice(2, 10); } const r = await ACC.dev(id); onlineShow(r.access ? undefined : nErr(r) || t('n.err.token')); });
@@ -2605,7 +2611,13 @@ $('nGCancel').onclick = declineAccount('guardian', 'nGuard');
 $('nGCheck').onclick = nDo(async () => { const r = await ACC.me(); if (nBad(r) && ACC.player) { onlineShow(nErr(r)); return; } onlineShow(ACC.player && ACC.player.state === 'guardian' ? t('n.gWait') : undefined); });
 $('nGAgain').onclick = nDo(async () => { const r = await ACC.resend(); onlineShow(nBad(r) ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent')); });
 $('nRestore').onclick = nDo(async () => { const r = await ACC.restore(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
-$('nNickOk').onclick = nDo(async () => { const visit = LOBBY, r = await ACC.setNick($('nNickIn').value); if (!visit.alive) return; if (r.player) nickEdit = false; onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
+$('nNickOk').onclick = nDo(async () => {
+  const visit = LOBBY, r = await ACC.setNick($('nNickIn').value);
+  // Like the other account writes, a successful rename must refresh the
+  // current account view, including onboarding that ended in a new visit.
+  if (!nBad(r) && r.player) { visit.nickEditFor = null; onlineShow(); }
+  else visit.bind(() => onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined))();
+});
 $('nQuick').onclick = nDo(() => onlineJoin('QUICK', 'quick'), true);
 $('nMake').onclick = nDo(() => onlineJoin(newCode(), 'open'), true);
 $('nFriend').onclick = nDo(() => onlineJoin(newCode(), 'friend'), true);
@@ -2643,15 +2655,15 @@ $('nCopy').onclick = async () => {
   try { if (navigator.share && PLATFORM !== 'web') { await navigator.share({ title: t('n.title'), text: t('n.shareText', { code: NET.code }), url }); return; } await navigator.clipboard.writeText(url); toast(t('n.copied')); } catch (_) { window.prompt(t('n.copy'), url); }
 };
 $('nJoin').onclick = nDo(() => onlineJoin($('nCode').value, 'join'), true);
-$('nRename').onclick = () => { nickEdit = true; $('nNickIn').value = ACC.player.nick || ''; onlineShow(); };
-$('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async () => { await accountExit(() => ACC.signOut()); nickEdit = false; onlineShow(); });
+$('nRename').onclick = () => { LOBBY.nickEditFor = ACC.player.id; $('nNickIn').value = ACC.player.nick || ''; onlineShow(); };
+$('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async () => { await accountExit(() => ACC.signOut()); LOBBY.nickEditFor = null; onlineShow(); });
 $('nOthers').onclick = nDo(async () => { const r = await ACC.signOutOthers(); onlineShow(r.ok ? t('n.othersDone') : nErr(r)); });
 $('nExport').onclick = nDo(async () => { const r = await ACC.export(); if (!r.player) { onlineShow(nErr(r)); return; } delete r.status; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' })); a.download = 'sudam-my-data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
 $('nDelete').onclick = nDo(async () => {
   const p = ACC?.player, cfg = ACC?.config;
   // A queued click must not act on an account panel which is no longer visible.
   if (curScreen !== 'online' || !p || p.state !== 'ok' || !cfg || cfg.status || cfg.net?.min > NET_VERSION ||
-      !acctOpen || profOpen || nickEdit || NET.role || waitingForMatch()) { delArmed = null; return; }
+      !acctOpen || profOpen || editingNick() || NET.role || waitingForMatch()) { delArmed = null; return; }
   const now = performance.now();
   if (!delArmed || delArmed.player !== p.id || delArmed.visit !== LOBBY || !LOBBY.alive || now - delArmed.at > 5000 ||
       $('nMsg').textContent !== t('n.deleteAsk')) {
