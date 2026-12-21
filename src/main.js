@@ -2522,12 +2522,12 @@ async function drawGoogle() {
   widget.bind(() => {
     if (!nonce) { widget.end(); onlineShow(nDownMsg()); return; }
     const report = widget.bind((msg) => { widget.end(); onlineShow(msg); });
-    googleButton(el, clientId, nonce, widget.bind((tok) => nDo(async () => {
+    googleButton(el, clientId, nonce, widget.bind((tok) => nDo(async (feedback) => {
       let r; try { r = await ACC.google(tok, nonce); } catch (_) { r = null; }
       // A sign-in submitted while the widget was current is an account
       // operation, like the other nDo writes. Its successful account change
       // can refresh the current view; its obsolete widget cannot show errors.
-      if (r?.access) onlineShow(); else report(!r ? nDownMsg() : nErr(r) || t('n.err.token'));
+      if (r?.access) feedback(undefined, true); else report(!r ? nDownMsg() : nErr(r) || t('n.err.token'));
     })()), widget.bind((why) => {
       widget.end(); $('nMsg').textContent = t('n.err.google') + (why ? ' (' + why + ')' : '');
     }), t('n.gBtn'), widget);
@@ -2585,39 +2585,46 @@ const nDo = (f, abandonOnLeave = false) => async () => {
   // The account write can outlive its visit, but its loading and network
   // failure messages cannot. Keep serialization, retire only the visit UI.
   const slow = op.visit.later(() => { if (live()) $('nMsg').textContent = t('n.loading'); }, 600);
-  try { await f(); } catch (_) { if (live()) op.visit.bind(() => onlineShow(nDownMsg()))(); }
+  // Every account action uses the same visit-owned feedback. A retired
+  // visit can still have committed an account change on the server; redraw
+  // the current profile in that case, without replaying its old message.
+  const report = (msg, refresh = false) => {
+    if (op.visit.alive) onlineShow(msg);
+    else if (refresh && !abandonOnLeave) onlineShow();
+  };
+  try { await f(report, op.visit); } catch (_) { if (live()) report(nDownMsg()); }
   finally { op.visit.cancel(slow); if (nBusy === op) nBusy = null; }
 };
 $('nRetry').onclick = () => openOnline();
-$('nDev').onclick = nDo(async () => { let id = null; try { id = localStorage.getItem('sudam.devid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); put('sudam.devid', id); } } catch (_) { id = 'dev-' + Math.random().toString(36).slice(2, 10); } const r = await ACC.dev(id); onlineShow(r.access ? undefined : nErr(r) || t('n.err.token')); });
+$('nDev').onclick = nDo(async (report) => { let id = null; try { id = localStorage.getItem('sudam.devid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); put('sudam.devid', id); } } catch (_) { id = 'dev-' + Math.random().toString(36).slice(2, 10); } const r = await ACC.dev(id); report(r.access ? undefined : nErr(r) || t('n.err.token'), !!r.access); });
 $('nAgeO').onchange = $('nAgeU').onchange = () => onlineShow();
-$('nConOk').onclick = nDo(async () => {
+$('nConOk').onclick = nDo(async (report) => {
   if (!$('nTerms').checked || !$('nPriv').checked) { onlineShow(t('n.err.agree')); return; }
   const age = $('nAgeO').checked ? 'over14' : $('nAgeU').checked ? 'under14' : ''; if (!age) { onlineShow(t('n.err.age')); return; }
   const r = await ACC.consent({ terms: ACC.config.legal.terms, privacy: ACC.config.legal.privacy, age, guardianEmail: age === 'under14' ? $('nGMail').value : undefined });
   if (!nBad(r)) { $('nTerms').checked = $('nPriv').checked = $('nAgeO').checked = $('nAgeU').checked = false; $('nGMail').value = ''; }
-  onlineShow(nBad(r) ? nErr(r) : r.mail === false ? t('n.mailFail') : undefined);
+  report(nBad(r) ? nErr(r) : r.mail === false ? t('n.mailFail') : undefined, !!r.player || !ACC.player);
 });
 // Account exit retires the pending ticket and any waiting table before
 // sending the account request. Its response may arrive after the ticket.
 function accountExit(action) { PENDING_ROOM = ''; netLeave(); return action(); }
 // Onboarding cancellation also deletes the account. A queued click must
 // not delete a now-approved account, or survive leaving the onboarding box.
-const declineAccount = (state, box) => nDo(async () => {
+const declineAccount = (state, box) => nDo(async (report) => {
   if (curScreen !== 'online' || ACC?.player?.state !== state || !$(box).classList.contains('on')) return;
-  const r = await accountExit(() => ACC.remove()); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
+  const r = await accountExit(() => ACC.remove()); report(nBad(r) && ACC.player ? nErr(r) : undefined, !!r.player || !ACC.player);
 });
 $('nConNo').onclick = declineAccount('consent', 'nConsent');
 $('nGCancel').onclick = declineAccount('guardian', 'nGuard');
-$('nGCheck').onclick = nDo(async () => { const r = await ACC.me(); if (nBad(r) && ACC.player) { onlineShow(nErr(r)); return; } onlineShow(ACC.player && ACC.player.state === 'guardian' ? t('n.gWait') : undefined); });
-$('nGAgain').onclick = nDo(async () => { const r = await ACC.resend(); onlineShow(nBad(r) ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent')); });
-$('nRestore').onclick = nDo(async () => { const r = await ACC.restore(); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined); });
-$('nNickOk').onclick = nDo(async () => {
-  const visit = LOBBY, r = await ACC.setNick($('nNickIn').value);
+$('nGCheck').onclick = nDo(async (report) => { const r = await ACC.me(); report(nBad(r) && ACC.player ? nErr(r) : ACC.player && ACC.player.state === 'guardian' ? t('n.gWait') : undefined, !!r.player || !ACC.player); });
+$('nGAgain').onclick = nDo(async (report) => { const r = await ACC.resend(); report(nBad(r) ? t('n.err.slow') : r.mail === false ? t('n.mailFail') : t('n.gSent'), !!r.player || !ACC.player); });
+$('nRestore').onclick = nDo(async (report) => { const r = await ACC.restore(); report(nBad(r) && ACC.player ? nErr(r) : undefined, !!r.player || !ACC.player); });
+$('nNickOk').onclick = nDo(async (report, visit) => {
+  const r = await ACC.setNick($('nNickIn').value);
   // Like the other account writes, a successful rename must refresh the
   // current account view, including onboarding that ended in a new visit.
-  if (!nBad(r) && r.player) { visit.nickEditFor = null; onlineShow(); }
-  else visit.bind(() => onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined))();
+  if (!nBad(r) && r.player) visit.nickEditFor = null;
+  report(nBad(r) && ACC.player ? nErr(r) : undefined, !!r.player || !ACC.player);
 });
 $('nQuick').onclick = nDo(() => onlineJoin('QUICK', 'quick'), true);
 $('nMake').onclick = nDo(() => onlineJoin(newCode(), 'open'), true);
@@ -2657,10 +2664,10 @@ $('nCopy').onclick = async () => {
 };
 $('nJoin').onclick = nDo(() => onlineJoin($('nCode').value, 'join'), true);
 $('nRename').onclick = () => { LOBBY.nickEditFor = ACC.player.id; $('nNickIn').value = ACC.player.nick || ''; onlineShow(); };
-$('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async () => { await accountExit(() => ACC.signOut()); LOBBY.nickEditFor = null; onlineShow(); });
-$('nOthers').onclick = nDo(async () => { const r = await ACC.signOutOthers(); onlineShow(r.ok ? t('n.othersDone') : nErr(r)); });
-$('nExport').onclick = nDo(async () => { const r = await ACC.export(); if (!r.player) { onlineShow(nErr(r)); return; } delete r.status; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' })); a.download = 'sudam-my-data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
-$('nDelete').onclick = nDo(async () => {
+$('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async (report, visit) => { await accountExit(() => ACC.signOut()); visit.nickEditFor = null; report(undefined, true); });
+$('nOthers').onclick = nDo(async (report) => { const r = await ACC.signOutOthers(); report(r.ok ? t('n.othersDone') : nErr(r), !ACC.player); });
+$('nExport').onclick = nDo(async (report) => { const r = await ACC.export(); if (!r.player) { report(nErr(r), !ACC.player); return; } delete r.status; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' })); a.download = 'sudam-my-data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
+$('nDelete').onclick = nDo(async (report) => {
   const p = ACC?.player, cfg = ACC?.config;
   // A queued click must not act on an account panel which is no longer visible.
   if (curScreen !== 'online' || !p || p.state !== 'ok' || !cfg || cfg.status || cfg.net?.min > NET_VERSION ||
@@ -2672,7 +2679,7 @@ $('nDelete').onclick = nDo(async () => {
     onlineShow(t('n.deleteAsk')); return;
   }
   delArmed = null;
-  const r = await accountExit(() => ACC.remove()); onlineShow(nBad(r) && ACC.player ? nErr(r) : undefined);
+  const r = await accountExit(() => ACC.remove()); report(nBad(r) && ACC.player ? nErr(r) : undefined, !!r.player || !ACC.player);
 });
 function endGame(winner, how) {
   if (!G || G.over) return;
