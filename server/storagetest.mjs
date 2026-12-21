@@ -26,4 +26,7 @@ const used = new Set();
 for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/['"`](sudam\.[A-Za-z0-9.]+)['"`]/g)) if (!NOT_KEYS.has(m[1])) used.add(m[1]);
 const missing = [...used].filter((k) => !player.includes(k) && !device.includes(k)).sort();
 assert.deepEqual(missing, [], 'keys used in src/ but in neither PLAYER_DATA nor DEVICE_DATA (src/main.js)');
+// every write goes through src/store.js, which tells the player once when this device cannot keep their progress
+const direct = files.filter((f) => !f.endsWith('/store.js') && /localStorage\.setItem/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(SRC.length));
+assert.deepEqual(direct, [], 'localStorage.setItem outside src/store.js (use put/putJSON)');
 console.log(`storagetest: ${used.size} keys, ${player.length} player data, ${device.length} device data`);

@@ -470,6 +470,18 @@ async function run() {
     // Release the first WebGL renderer before starting the independent fixtures.
     await page.close();
     await require('./destructive-confirm-smoke.cjs')(browser);
+    // A device that cannot keep anything (private mode, storage full) still plays, and says so once, on the title.
+    {
+      const p2 = await browser.newPage({ viewport: { width: 844, height: 390 } });
+      const errs = []; p2.on('pageerror', (e) => errs.push(e.message));
+      await p2.addInitScript(() => { Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
+      await p2.goto('http://127.0.0.1:8231/?notitle&nosw&noscene&lang=ko&seed=3');
+      await p2.waitForFunction(() => window.__rtsBooted && document.getElementById('toast').style.opacity === '1', null, { timeout: 5000 });
+      const note = await p2.evaluate(() => [document.getElementById('toast').textContent, getComputedStyle(document.getElementById('toast')).display]);
+      assert.match(note[0], /저장되지 않아요/); assert.notEqual(note[1], 'none');
+      assert.deepEqual(errs, []);
+      await p2.close();
+    }
     // A short deterministic gate fits the existing CI time budget; ASTRA
     // also runs the full 20-seed suite standalone on each bug hunt.
     await require('./lifecycle-stress.cjs')(browser, 4);

@@ -1,6 +1,7 @@
 // 둘이서: the player's account on the server, the same on the web, in the Android app and in the iOS app.
 // Signing in gives two keys: a short one sent with every call (kept in memory only) and a long one that buys the next
 // pair and is replaced each time (kept on this device). No e-mail, name or picture of the player is asked for.
+import { putJSON } from './store.js';
 import { Scope, ENDED } from './life.js';
 const KEY = 'sudam.session', OPEN = /^\/(auth\/(google|apple|dev|refresh|nonce)|config)$/;
 // Only these responses carry an authoritative live profile; /me/export is an archive.
@@ -9,7 +10,7 @@ export const PLATFORM = (() => { try { const c = window.Capacitor; return c && c
 export function makeAccount(api) {
   const A = { api, access: null, refresh: null, player: null, config: null };
   try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && j.refresh) A.refresh = j.refresh; } catch (_) { /* no storage, or the older form */ }
-  const keep = () => { try { if (A.refresh) localStorage.setItem(KEY, JSON.stringify({ refresh: A.refresh })); else localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
+  const keep = () => { if (A.refresh) putJSON(KEY, { refresh: A.refresh }); else try { localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
   // Requests started by the lobby can outlive logout and another login.
   let generation = 0;
   const current = (g) => { if (g !== generation) throw new Error('session changed'); };

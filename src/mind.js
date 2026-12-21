@@ -10,6 +10,7 @@
 //  - drama: a pincer on a thinly guarded king from two sides, a feint, and a last gamble when behind near the end;
 //  - a record of these decisions with their reasons, read back after the game (복기).
 // main.js calls in through a small api so this file holds no game state of its own beyond G.mind.
+import { putJSON } from './store.js';
 
 let A = null;
 export function initMind(api) { A = api; }
@@ -174,7 +175,7 @@ export function mindEnd() {
   const h = G.mind.habit[0]; if (h.n < 4) return;
   const mem = loadMem() || { n: 0, home: 0, cross: 0, press: 0, wall: 0 }, k = 1 / Math.min(mem.n + 1, 5);
   for (const f of ['home', 'cross', 'press', 'wall']) mem[f] += (h[f] - mem[f]) * k;
-  mem.n++; try { localStorage.setItem('sudam.mind', JSON.stringify(mem)); } catch (e) { /* private mode */ }
+  mem.n++; putJSON('sudam.mind', mem);
 }
 function loadMem() { try { const m = JSON.parse(localStorage.getItem('sudam.mind') || 'null'); return m && m.n ? m : null; } catch (e) { return null; } }
 // the rival's own account of the game: up to three of its decisions, most telling first
