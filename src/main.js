@@ -10,6 +10,7 @@ import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
 import { Scope, ENDED, isStale } from './life.js';
+import { put, putJSON, onStoreFail, probeStore } from './store.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -2588,7 +2589,7 @@ const nDo = (f, abandonOnLeave = false) => async () => {
   finally { op.visit.cancel(slow); if (nBusy === op) nBusy = null; }
 };
 $('nRetry').onclick = () => openOnline();
-$('nDev').onclick = nDo(async () => { let id = null; try { id = localStorage.getItem('sudam.devid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); localStorage.setItem('sudam.devid', id); } } catch (_) { id = 'dev-' + Math.random().toString(36).slice(2, 10); } const r = await ACC.dev(id); onlineShow(r.access ? undefined : nErr(r) || t('n.err.token')); });
+$('nDev').onclick = nDo(async () => { let id = null; try { id = localStorage.getItem('sudam.devid'); if (!id) { id = 'dev-' + Math.random().toString(36).slice(2, 10); put('sudam.devid', id); } } catch (_) { id = 'dev-' + Math.random().toString(36).slice(2, 10); } const r = await ACC.dev(id); onlineShow(r.access ? undefined : nErr(r) || t('n.err.token')); });
 $('nAgeO').onchange = $('nAgeU').onchange = () => onlineShow();
 $('nConOk').onclick = nDo(async () => {
   if (!$('nTerms').checked || !$('nPriv').checked) { onlineShow(t('n.err.agree')); return; }
@@ -3217,6 +3218,7 @@ function fitCamera() {
 // ===================================================================== HUD, menu, input
 let toastT = null;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, Math.min(4200, 1400 + Math.max(0, String(msg).length - 16) * 70)); } // a longer reason stays long enough to read
+onStoreFail(() => setTimeout(() => toast(t('store.off')), 600)); probeStore();
 // PC: a small card of the five mouse controls during play (click to fold)
 const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
 let pcKeysLang = '';
@@ -3230,7 +3232,7 @@ function updatePcKeys() {
     el.innerHTML = `<div class="hd">${MOUSE_SVG('')}${t('pc.title')}</div><table>${row('l', 'l')}${row('r', 'l')}${row('drag', 'l')}${row('hold', 'l')}${row('dbl', 'l')}</table>`;
   }
 }
-$('pcKeys').onclick = () => { $('pcKeys').classList.toggle('small'); try { localStorage.setItem('sudam.pckeys', $('pcKeys').classList.contains('small') ? '0' : '1'); } catch (_) { /* ignore */ } };
+$('pcKeys').onclick = () => { $('pcKeys').classList.toggle('small'); put('sudam.pckeys', $('pcKeys').classList.contains('small') ? '0' : '1'); };
 try { if (localStorage.getItem('sudam.pckeys') === '0') $('pcKeys').classList.add('small'); } catch (_) { /* ignore */ }
 function updateHud() {
   updatePcKeys();
@@ -3384,7 +3386,7 @@ function erasePlayerData() {
     for (const ref of refs) { const rec = ref.deref(); if (rec) for (const f of Object.keys(rec)) delete rec[f]; else refs.delete(ref); }
   }
 }
-const saveJSON = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) { /* storage unavailable */ } };
+const saveJSON = putJSON;
 // Progress counters were written as numbers. Accept a recoverable decimal
 // string too, but never let an invalid value hide a win or poison arithmetic.
 function loadCounts(k) {
@@ -3626,7 +3628,7 @@ function buildLangs() {
     const b = document.createElement('button'); b.textContent = name; b.lang = c; if (c === getLang()) b.classList.add('on');
     b.onclick = () => {
       setLang(c); if (AU.ctx) AU.loadVoices(c); setTeams(); buildTeamTextures(); buildLangs(); refreshTitle();
-      [...$('dots').children].forEach((d, i) => d.setAttribute('aria-label', t('rules.page', { n: i + 1 }))); setPage(page);
+      setPage(page);
     };
     box.appendChild(b);
   }
@@ -3757,7 +3759,7 @@ function buildPicker() {
       const b = document.createElement('button'); b.className = 'chip'; b.style.background = P.hex; b.title = t('tn' + i); b.setAttribute('aria-label', t('tn' + i));
       const other = pick[1 - who];
       if (i === pick[who]) b.classList.add('on'); else if (tooSimilar(i, other)) { b.classList.add('off'); b.disabled = true; b.title = t('set.similar', { a: t('tn' + i), b: t('tn' + other) }); }
-      b.onclick = () => { pick[who] = i; try { localStorage.setItem('sudam.colors2', JSON.stringify(pick)); } catch (_) { /* ignore */ } setTeams(); buildPicker(); };
+      b.onclick = () => { pick[who] = i; putJSON('sudam.colors2', pick); setTeams(); buildPicker(); };
       el.appendChild(b);
     });
   }
@@ -3811,7 +3813,7 @@ function openMaps() {
   }
   $('mapUse').onclick = () => {
     if (!sel) return;
-    if (!(mapChoice && mapChoice.id === sel.id)) { mapChoice = MAPSPEC[sel.id]; mapChoice.id = sel.id; try { localStorage.setItem('sudam.map', sel.id); } catch (_) { /* ignore */ } previewSetupMap(); }
+    if (!(mapChoice && mapChoice.id === sel.id)) { mapChoice = MAPSPEC[sel.id]; mapChoice.id = sel.id; put('sudam.map', sel.id); previewSetupMap(); }
     showMapLine(); showScreen('setup');
   };
   if (sel) pick(sel);
@@ -4038,7 +4040,8 @@ function cheerNext(next) {
 // rulebook: pages, dots, swipe and arrow keys
 const pageEls = [...document.querySelectorAll('#pages .page')];
 let page = 0;
-pageEls.forEach((_, i) => { const d = document.createElement('button'); d.setAttribute('aria-label', t('rules.page', { n: i + 1 })); d.onclick = () => setPage(i); $('dots').appendChild(d); });
+// the dots only show where you are (too many and too small to be targets); 이전 and 다음, swipes and keys turn the pages
+pageEls.forEach(() => $('dots').appendChild(document.createElement('span')));
 function setPage(n) {
   page = clamp(n, 0, pageEls.length - 1);
   pageEls.forEach((p, i) => p.classList.toggle('on', i === page));
@@ -4504,7 +4507,8 @@ function runIdent(done) {
     setTimeout(done, stage ? 400 : 0);
   };
   const go = (e) => { if (e.type === 'keydown' && ['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return; if (stage === 0) { stage = 1; t1 = performance.now(); AU.init(); el.classList.add('play'); setTimeout(identChime, 120); setTimeout(finish, 3000); return; } if (performance.now() - t1 > 900) finish(); };
-  el.addEventListener('pointerdown', go); window.addEventListener('keydown', go);
+  // on release, so the press that skips the ident cannot also land on the title behind it
+  el.addEventListener('pointerup', go); window.addEventListener('keydown', go);
 }
 
 // ===================================================================== boot
@@ -4540,4 +4544,4 @@ async function boot() {
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { NET, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { NET, ui: { go, showScreen, renderRoster, renderScen, openBrief, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };

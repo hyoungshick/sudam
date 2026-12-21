@@ -48,6 +48,29 @@ jobs:
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8231/ -o /dev/null
           node tools/browser-smoke.cjs
 
+  layout:
+    # every screen, in every language, at phone to desktop sizes: no cut-off text, nothing off the window, no overlapping controls, touch areas of 44 px
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the layout of every screen in Chromium
+        run: |
+          npm install --prefix "$RUNNER_TEMP/sudam-ui" --ignore-scripts --no-fund --no-audit playwright-core@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/sudam-ui/node_modules"
+          CHROMIUM_PATH="$(command -v google-chrome)"
+          export CHROMIUM_PATH
+          python3 -m http.server 8231 --bind 127.0.0.1 > "$RUNNER_TEMP/sudam-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8231/ -o /dev/null
+          node tools/ui-fit.cjs
+
   fuzz:
     # seeded random play of the screens and of many fingers on the board, with the rules every moment must keep
     runs-on: ubuntu-latest

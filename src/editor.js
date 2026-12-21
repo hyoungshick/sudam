@@ -1,6 +1,7 @@
 // SUDAM map editor (internal). Paints terrain blobs, moves kings and crossings, shapes the river,
 // and saves the same JSON spec the game loads with ?map=<name> (from maps/) or ?map=draft (from this editor).
 import { W, H, CELL, GW, GH, T, CFG, riverX, genMap, buildMap, mapSpec, dist, clamp } from './map.js';
+import { putJSON } from './store.js';
 
 const $ = (id) => document.getElementById(id);
 const cv = $('cv'), cx = cv.getContext('2d');
@@ -11,7 +12,7 @@ const mir = (x, y) => [W - x, H - y];
 
 // ------------------------------------------------------------------ state
 function snapshot() { undo.push(JSON.stringify(spec)); if (undo.length > 60) undo.shift(); redo.length = 0; }
-function rebuild() { m = buildMap(spec); render(); status(); try { localStorage.setItem('sudam.mapdraft', JSON.stringify(spec)); } catch (_) { /* ignore */ } }
+function rebuild() { m = buildMap(spec); render(); status(); putJSON('sudam.mapdraft', spec); }
 function fromSeed(seed) {
   const g = genMap(seed); spec = mapSpec(g, $('name').value || `seed ${seed}`); syncSliders(); rebuild();
 }
@@ -152,7 +153,7 @@ $('file').onchange = async () => {
   catch (err) { $('status').innerHTML = `<div class="bad">• 지도 파일이 아닙니다 (${err.message})</div>`; }
   $('file').value = '';
 };
-const playUrl = (q) => { localStorage.setItem('sudam.mapdraft', JSON.stringify(spec)); window.open(`./index.html?map=draft&${q}`, 'sudam-test'); };
+const playUrl = (q) => { putJSON('sudam.mapdraft', spec); window.open(`./index.html?map=draft&${q}`, 'sudam-test'); };
 $('play').onclick = () => playUrl('notitle');
 $('auto').onclick = () => playUrl('autoplay=1&speed=4');
 
