@@ -2512,20 +2512,31 @@ function drawList(rooms) {
     row.append(name, age, b); el.appendChild(row);
   }
 }
-// Google's button carries a nonce from our server; a nonce works once, so the button is drawn anew after each try
-async function drawGoogle() {
-  // A widget is a child of the visit, and only lives while sign-in is shown.
-  // Its nonce, library load and popup callback cannot draw or sign in later.
-  const visit = LOBBY, el = $('nGoogle'), clientId = ACC.config.googleClientId;
+// Both the sign-in widget and its retry control belong to the lobby visit.
+function googleView(visit, name) {
+  const el = $('nGoogle');
   visit.google?.end();
-  const widget = visit.google = new Scope('google sign-in');
+  const view = visit.google = new Scope(name);
   el.dataset.on = '1';
-  widget.onEnd(() => { delete el.dataset.on; el.textContent = ''; });
-  visit.onEnd(() => widget.end());
+  view.onEnd(() => { delete el.dataset.on; el.textContent = ''; });
+  return view;
+}
+// A nonce works once. On failure retire the old widget, but keep the new
+// retry view mounted: an ordinary onlineShow must not issue another nonce.
+async function drawGoogle() {
+  const visit = LOBBY, el = $('nGoogle'), clientId = ACC.config.googleClientId;
+  const widget = googleView(visit, 'google sign-in');
+  const report = widget.bind((msg) => {
+    const retry = googleView(visit, 'google retry');
+    const b = document.createElement('button');
+    b.className = 'btn net-g'; b.textContent = t('n.retry');
+    b.onclick = retry.bind(() => { drawGoogle(); onlineShow(); });
+    el.appendChild(b);
+    onlineShow(msg);
+  });
   let nonce = ''; try { nonce = await widget.wait(ACC.nonce()); } catch (_) { /* shown as a failed sign-in below, only if still current */ }
   widget.bind(() => {
-    if (!nonce) { widget.end(); onlineShow(nDownMsg()); return; }
-    const report = widget.bind((msg) => { widget.end(); onlineShow(msg); });
+    if (!nonce) { report(nDownMsg()); return; }
     googleButton(el, clientId, nonce, widget.bind((tok) => nDo(async (feedback) => {
       let r; try { r = await ACC.google(tok, nonce); } catch (_) { r = null; }
       // A sign-in submitted while the widget was current is an account
@@ -2533,7 +2544,7 @@ async function drawGoogle() {
       // can refresh the current view; its obsolete widget cannot show errors.
       if (r?.access) feedback(undefined, true); else report(!r ? nDownMsg() : nErr(r) || t('n.err.token'));
     })()), widget.bind((why) => {
-      widget.end(); $('nMsg').textContent = t('n.err.google') + (why ? ' (' + why + ')' : '');
+      report(t('n.err.google') + (why ? ' (' + why + ')' : ''));
     }), t('n.gBtn'), widget);
   })();
 }
@@ -2542,7 +2553,7 @@ async function drawGoogle() {
 let LOBBY = ENDED;
 async function openOnline(quick = false) {
   LOBBY.end(); const visit = LOBBY = new Scope('lobby');
-  visit.onEnd(() => { visit.join?.end(); visit.room?.end(); });
+  visit.onEnd(() => { visit.join?.end(); visit.room?.end(); visit.google?.end(); });
   if (quick) PENDING_ROOM = ''; // the player explicitly asked for the next quick opponent
   HIST = null; profOpen = false;
   if (!ACC) ACC = makeAccount(ONLINE_API);

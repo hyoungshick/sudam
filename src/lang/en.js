@@ -429,7 +429,7 @@ export default {
     "n.err.ticket": "The connection was slow. Please press again.",
     "n.err.restart": "The server is being updated. Please try again in a moment.",
     "n.err.busy": "Too many connections from the same place",
-    "n.err.google": "Google sign-in could not be loaded. Check your connection and come back.",
+    "n.err.google": "Google sign-in could not be loaded. Check your connection and try again.",
     "n.err.connect": "Could not reach the game server",
     "res.void": "The game was voided by a server problem. Nobody lost.",
     "res.recorded": "This is the result recorded by the server. The final board was not received.",

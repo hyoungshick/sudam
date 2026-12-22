@@ -138,7 +138,13 @@ export function googleButton(el, clientId, nonce, onToken, onFail, label, scope)
     });
     el.appendChild(b); return;
   }
-  const draw = scope.bind(() => { el.textContent = ''; window.google.accounts.id.initialize({ client_id: clientId, nonce, callback: (r) => onToken(r.credential), ux_mode: 'popup' }); window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill' }); });
+  const draw = scope.bind(() => {
+    try {
+      el.textContent = '';
+      window.google.accounts.id.initialize({ client_id: clientId, nonce, callback: (r) => onToken(r.credential), ux_mode: 'popup' });
+      window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill' });
+    } catch (_) { if (onFail) onFail(); }
+  });
   if (window.google && window.google.accounts) { draw(); return; }
   const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = draw; s.onerror = () => { s.remove(); if (onFail) onFail(); }; document.head.appendChild(s);
 }
