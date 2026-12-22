@@ -2092,7 +2092,7 @@ function netJoin(code, seat, ticket, how) {
         return;
       }
       if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; if (m.code) NET.code = m.code; toast(t('net.wait')); onlineShow(); }
-      else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) setTimeout(() => toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')), 1600); }
+      else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) G.life.later(() => { if (!G.over) toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')); }, 1600); }
       else if (m.s === 'moved') NET.code = m.code;
       else if (m.s === 'rating') netRating(m);
       else if (m.s === 'rejoined' || m.s === 'away' || m.s === 'back') netPeer(m);
@@ -2341,7 +2341,7 @@ function netResign() {
   }
   endGame(1 - ME, 'resign'); netHostTick(1);
 }
-function netLeave() { LOBBY.join?.end(); NET.resignPending = false; NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
+function netLeave() { LOBBY.join?.end(); LOBBY.room?.end(); NET.resignPending = false; NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
 
 function netGuestTick(dt) {
   G.time += dt; if (G.over) return;
@@ -2421,8 +2421,12 @@ function onlineShow(msg) {
   if (box === 'nGuard' && p.guardian) { $('nGuardL').textContent = t('n.guardL', { email: p.guardian.email, date: nDate(p.guardian.until) }); $('nGAgain').style.display = p.guardian.again ? '' : 'none'; }
   if (box === 'nLeaving') $('nLeaveL').textContent = t('n.leaveL', { date: nDate(p.deleteAt) });
   if (box === 'nSusp') $('nSuspL').textContent = t('n.suspL', { date: nDate(p.until), why: p.why || '' });
+  // A waiting table is a child of the lobby visit, even when the player
+  // cancels and opens another table without leaving the lobby screen.
+  const waiting = box === 'nLobby' && (NET.state === 'waiting' || NET.state === 'joining');
+  if (waiting) { if (!LOBBY.room?.alive) LOBBY.room = new Scope('waiting table'); }
+  else LOBBY.room?.end();
   if (box === 'nLobby') {
-    const waiting = NET.state === 'waiting' || NET.state === 'joining';
     $('nPlay').classList.toggle('on', !waiting); $('nWait').classList.toggle('on', waiting); $('nAcct').classList.toggle('on', acctOpen && !waiting);
     $('nMake').textContent = t('n.make');
     if (waiting) {
@@ -2538,7 +2542,7 @@ async function drawGoogle() {
 let LOBBY = ENDED;
 async function openOnline(quick = false) {
   LOBBY.end(); const visit = LOBBY = new Scope('lobby');
-  visit.onEnd(() => visit.join?.end());
+  visit.onEnd(() => { visit.join?.end(); visit.room?.end(); });
   if (quick) PENDING_ROOM = ''; // the player explicitly asked for the next quick opponent
   HIST = null; profOpen = false;
   if (!ACC) ACC = makeAccount(ONLINE_API);
@@ -2658,9 +2662,16 @@ function seekShow() {
 $('nAcctBtn').onclick = () => { acctOpen = !acctOpen; onlineShow(); };
 $('nMe').onclick = () => { profOpen = true; onlineShow(); loadHist(); };
 $('nProfBack').onclick = () => { profOpen = false; onlineShow(); };
-$('nCopy').onclick = async () => {
-  const url = roomLink(NET.code);
-  try { if (navigator.share && PLATFORM !== 'web') { await navigator.share({ title: t('n.title'), text: t('n.shareText', { code: NET.code }), url }); return; } await navigator.clipboard.writeText(url); toast(t('n.copied')); } catch (_) { window.prompt(t('n.copy'), url); }
+$('nCopy').onclick = () => {
+  const room = LOBBY.room || ENDED;
+  return room.bind(async () => {
+    const url = roomLink(NET.code);
+    try {
+      if (navigator.share && PLATFORM !== 'web') { await navigator.share({ title: t('n.title'), text: t('n.shareText', { code: NET.code }), url }); return; }
+      await room.wait(navigator.clipboard.writeText(url));
+      toast(t('n.copied'));
+    } catch (_) { room.bind(() => window.prompt(t('n.copy'), url))(); }
+  })();
 };
 $('nJoin').onclick = nDo(() => onlineJoin($('nCode').value, 'join'), true);
 $('nRename').onclick = () => { LOBBY.nickEditFor = ACC.player.id; $('nNickIn').value = ACC.player.nick || ''; onlineShow(); };

@@ -3,8 +3,9 @@
 const assert = require('node:assert/strict');
 // Keep native input and network timers real. Control only the monotonic
 // time read by the confirmation handlers, so a slow runner cannot expire
-// a valid click or hide a repeat-key regression. Each scenario advances
-// the clock explicitly and restores it before leaving the menu.
+// a valid click or hide a repeat-key regression. Native input timeStamp and
+// screenAt must use the same clock when changing screens; resume the
+// confirmation clock afterwards to keep the original deadline deterministic.
 async function withConfirmationClock(page, run) {
   const base = await page.evaluate(() => performance.now());
   let elapsed = 0;
@@ -14,9 +15,15 @@ async function withConfirmationClock(page, run) {
       configurable: true, value: () => now
     }), base + elapsed);
   };
+  const restoreNative = () => page.evaluate(() => { delete performance.now; });
+  const transition = async fn => {
+    await restoreNative();
+    try { await fn(); }
+    finally { await advance(0); }
+  };
   await advance(0);
-  try { await run(advance); }
-  finally { await page.evaluate(() => { delete performance.now; }); }
+  try { await run(advance, transition); }
+  finally { await restoreNative(); }
 }
 async function destructiveConfirm(browser) {
   const page = await browser.newPage({ viewport: { width: 1100, height: 650 } });
@@ -79,14 +86,23 @@ async function destructiveConfirm(browser) {
 
     await boot();
     await page.click('#mOpt');
-    await withConfirmationClock(page, async advance => {
+    await withConfirmationClock(page, async (advance, transition) => {
       await reset.click();
-      await advance(100);
-      await page.keyboard.press('Escape');
+      // At the inclusive confirmation boundary, the previous warning is
+      // still armed; a real screen transition must use the native event clock.
+      await advance(5000);
+      await transition(async () => {
+        await page.keyboard.press('Escape');
+        await page.locator('#title').waitFor();
+      });
       // Simulate a click already queued before the menu was dismissed.
       await reset.dispatchEvent('click');
       await checkSaved('queued click after Escape erased local progress');
-      await page.click('#mOpt'); await reset.click();
+      await transition(async () => {
+        await page.click('#mOpt');
+        await page.locator('#opts').waitFor();
+      });
+      await reset.click();
       await checkSaved('re-opening settings did not require a fresh warning');
       // After expiry, even an intentional click may only start a fresh window.
       await advance(5001);
