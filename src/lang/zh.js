@@ -428,7 +428,7 @@ export default {
     "n.err.ticket": "连接较慢，请再按一次。",
     "n.err.restart": "服务器正在更新，请稍后再试。",
     "n.err.busy": "同一地点的连接过多",
-    "n.err.google": "无法加载Google登录，请检查网络后重新进入。",
+    "n.err.google": "无法加载Google登录，请检查网络后重试。",
     "n.err.connect": "无法连接对局服务器",
     "res.void": "因服务器问题，本局无效，双方均不判负。",
     "res.recorded": "这是服务器记录的对局结果。未收到最终棋盘。",

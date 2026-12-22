@@ -293,6 +293,8 @@ async function main() {
     catch (e) { failures.push(e.message); console.error('lobby join lifetime FAIL', e); }
     try { await require('./google-lifetime-smoke.cjs')(browser); console.log('Google lobby lifetime: 6 cases ok'); }
     catch (e) { googleOK = false; console.error('Google lobby lifetime FAIL', e); }
+    try { await require('./google-retry-smoke.cjs')(browser, 193); }
+    catch (e) { failures.push(e.message); console.error('Google retry FAIL', e); }
     // The branch checkout is tested against the actual latest main release when supplied.
     // CI's single checkout still exercises the existing installation fixture.
     if (process.env.SUDAM_BASE_CHECKOUT) {
