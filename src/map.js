@@ -113,16 +113,22 @@ export function mapSpec(m, name) {
 // Geometry may still be invalid while editing; the game additionally checks
 // mapProblems before it accepts a board for play.
 export function isMapSpec(s) {
-  const xy = p => p && Number.isFinite(p.x) && Number.isFinite(p.y);
-  const point = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite);
+  // Board-scale bounds also protect consumers of otherwise finite numbers:
+  // forest radius controls sprite count and terrain heights are Float32.
+  // Allow off-board editor strokes, without allowing unbounded geometry.
+  const span = Math.hypot(W, H);
+  const bounded = (n, limit = span) => Number.isFinite(n) && Math.abs(n) <= limit;
+  const coordinate = n => bounded(n, 2 * span);
+  const xy = p => p && coordinate(p.x) && coordinate(p.y);
+  const point = p => Array.isArray(p) && p.length === 2 && p.every(coordinate);
   const blobs = (a, mountain) => Array.isArray(a) && a.every(b => Array.isArray(b) &&
-    b.every(p => xy(p) && Number.isFinite(p.r) && p.r > 0 && (!mountain || Number.isFinite(p.peak))));
-  const stream = st => st && Number.isFinite(st.w) && st.w > 0 &&
+    b.every(p => xy(p) && bounded(p.r) && p.r > 0 && (!mountain || bounded(p.peak))));
+  const stream = st => st && bounded(st.w) && st.w > 0 &&
     Array.isArray(st.pts) && st.pts.length >= 2 && st.pts.every(point) &&
     (st.fords == null || Array.isArray(st.fords) && st.fords.every(point));
-  return !!s && ['ra', 'rk', 'rb', 'ford'].every(k => Number.isFinite(s[k])) &&
+  return !!s && ['ra', 'rk', 'rb', 'ford'].every(k => bounded(s[k])) &&
     (s.seed == null || Number.isFinite(s.seed)) && (s.name == null || typeof s.name === 'string') &&
-    Array.isArray(s.bridges) && s.bridges.length === 2 && s.bridges.every(Number.isFinite) &&
+    Array.isArray(s.bridges) && s.bridges.length === 2 && s.bridges.every(n => bounded(n)) &&
     Array.isArray(s.home) && s.home.length === 2 && s.home.every(xy) &&
     ['mountains', 'forests', 'stones'].every(k => blobs(s[k], k === 'mountains')) &&
     (s.streams == null || Array.isArray(s.streams) && s.streams.every(stream));

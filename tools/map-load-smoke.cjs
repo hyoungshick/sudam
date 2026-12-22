@@ -15,10 +15,41 @@ const cases = [
   { name: 'bad-rival-map', files: { 'cloud-peaks': { ...river, streams: [{ w: 10, pts: [null, [1, 2]] }] } }, want: 'river-bend', start: 'rival' },
   { name: 'bad-draft', draft: bad, want: 'generated' },
   { name: 'unplayable-draft', draft: { ...river, home: [{x:-10,y:400},river.home[1]] }, want: 'generated' },
+  { name: 'oversized-forest-draft', draft: { ...river, forests: [[{ x: -3500, y: 400, r: 3000 }]] }, want: 'generated' },
   { name: 'valid-draft', draft: river, want: 'draft' },
   { name: 'normal-catalog', want: 'river-bend' }
 ];
+// Numeric values can be finite in JavaScript yet explode Float32 terrain
+// heights or make the forest renderer allocate billions of sprites. Check
+// the admission rule directly so a red test cannot hang a renderer.
+async function validateNumerics(seed = 213) {
+  const { isMapSpec, playableMapSpec, W, H } = await import('../src/map.js');
+  const bad = [
+    ['forest-radius', { ...river, forests: [[{ x: -1e12, y: 400, r: 1e10 }]] }],
+    ['mountain-peak', { ...river, mountains: [[{ x: 500, y: 350, r: 30, peak: 1e100 }]] }],
+    ['stream-width', { ...river, streams: [{ w: 1e100, pts: [[200, 300], [220, 320]] }] }],
+    ['terrain-position', { ...river, stones: [[{ x: 1e100, y: 400, r: 30 }]] }],
+    ['river-frequency', { ...river, rk: 1e100 }],
+    ['crossing', { ...river, bridges: [1e100, river.bridges[1]] }]
+  ];
+  const cases = bad.map(([name, spec]) => ({ name, ok: !isMapSpec(spec) && !playableMapSpec(spec) }));
+  // Preserve the editor's legitimate empty fields and modest off-board strokes.
+  const experimental = { ...river, forests: [[{ x: -20, y: H / 2, r: 70 }]], stones: [], mountains: [] };
+  cases.push({ name: 'editor-experimental', ok: isMapSpec(experimental) });
+  const span = Math.hypot(W, H);
+  for (const r of [span - 1, span, span + 1]) {
+    const spec = { ...experimental, forests: [[{ x: 300, y: 400, r }]] };
+    cases.push({ name: 'radius-boundary-' + r, ok: isMapSpec(spec) === (r <= span) });
+  }
+  for (const name of fs.readdirSync(path.join(__dirname, '../maps/')).filter(n => n.endsWith('.json') && n !== 'index.json')) {
+    const spec = map(name.replace(/\.json$/, ''));
+    cases.push({ name, ok: isMapSpec(spec) && playableMapSpec(spec) });
+  }
+  console.log('map numeric seed ' + seed + ': ' + JSON.stringify(cases));
+  assert.ok(cases.every(c => c.ok), 'map numeric bounds or valid map compatibility');
+}
 async function mapLoad(browser, seed = 211) {
+  await validateNumerics();
   const failures = [];
   for (const c of cases) {
     const page = await browser.newPage({ viewport: { width: 1100, height: 650 } });
@@ -69,6 +100,7 @@ async function mapLoad(browser, seed = 211) {
   assert.deepEqual(failures, [], 'map load regression');
 }
 module.exports = mapLoad;
+module.exports.validateNumerics = validateNumerics;
 if (require.main === module) {
   const {chromium}=require('playwright-core');
   (async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await mapLoad(b,+(process.argv[2]||211));}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

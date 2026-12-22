@@ -32,7 +32,7 @@ module.exports = async function nicknameLifetime(browser, seed = 131) {
         await route.fulfill({ json, status });
       });
       await page.addInitScript(() => localStorage.setItem('sudam.session', JSON.stringify({ refresh: 'fixture' })));
-      await page.goto(BASE + '?notitle&nosw&noscene&seed=' + seed + '&api=' + encodeURIComponent(new URL('nick-fixture', BASE).href), { waitUntil: 'domcontentloaded' });
+      await page.goto(BASE + '?notitle&nosw&noscene&norender&seed=' + seed + '&api=' + encodeURIComponent(new URL('nick-fixture', BASE).href), { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => window.__rtsBooted);
       const click = id => page.evaluate(id => document.getElementById(id).click(), id);
       await click('m2P');
@@ -46,25 +46,52 @@ module.exports = async function nicknameLifetime(browser, seed = 131) {
       // lifetime from trusted input timestamps under the simulated clock.
       // Wait for the action itself, not an arbitrary delay or a retry.
       if (mode !== 'cancel') {
+        // Fill while the native input clock is running. Freeze only the
+        // pending request, so a slow runner cannot reach its 10s deadline.
+        await page.fill('#nNickIn', 'Changed');
         await page.clock.install();
+        await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000));
         await page.evaluate(() => {
           const b = document.querySelector('#nNickOk'), handler = b.onclick;
           b.onclick = (...args) => { window.__renameDone = handler.apply(b, args); return window.__renameDone; };
         });
-        await page.fill('#nNickIn', 'Changed');
         const request = page.waitForRequest(r => r.url().endsWith('/me/nick'));
         await click('nNickOk'); await request;
       }
-      const back = async () => { await page.evaluate(() => window.__rts.onBack()); await page.waitForFunction(() => !document.querySelector('#title').classList.contains('hidden')); };
-      const enter = async () => { await click('m2P'); await page.waitForFunction(() => window.__rts.ACC.config?.v === 1); };
+      // The browser clock is paused: Playwright's frame/interval polling
+      // can no longer complete. Observe the DOM transition and use a real
+      // Node-side deadline rather than advancing the application's request clock.
+      const waitView = async kind => {
+        let timer;
+        try {
+          await Promise.race([page.evaluate(kind => new Promise(resolve => {
+            const ready = () => kind === 'title' ? !document.querySelector('#title').classList.contains('hidden') :
+              window.__rts.ACC?.config?.v === 1 && !document.querySelector('#online').classList.contains('hidden');
+            if (ready()) { resolve(); return; }
+            const observer = new MutationObserver(() => { if (ready()) { observer.disconnect(); resolve(); } });
+            observer.observe(document.querySelector('#' + (kind === 'title' ? 'title' : 'online')),
+              { attributes: true, childList: true, subtree: true, characterData: true });
+          }), kind), new Promise((_, reject) => { timer = setTimeout(() => reject(Error('view did not settle: ' + kind)), 15000); })]);
+        } finally { clearTimeout(timer); }
+      };
+      const back = async () => { await page.evaluate(() => window.__rts.onBack()); await waitView('title'); };
+      const enter = async () => { await click('m2P'); await waitView('online'); };
       if (returning || mode === 'cancel') await back();
       if (mode.includes('before') || mode === 'cancel') await enter();
       // Advance the clock past the 600ms slow indicator in the old visit.
       // A retired lobby must not publish its loading status into a new one.
       let staleLoading = false;
-      if (mode.includes('before')) {
-        await page.clock.fastForward(601);
-        staleLoading = !!(await page.locator('#nMsg').textContent());
+      const message = () => page.evaluate(() => document.querySelector('#nMsg').textContent);
+      if (mode.includes('before') || mode.startsWith('same-')) {
+        await page.clock.runFor(599);
+        assert.equal(await message(), '', 'loading before deadline');
+        await page.clock.runFor(1);
+        if (mode.includes('before')) {
+          await page.clock.runFor(1);
+          staleLoading = !!(await message());
+        } else {
+          assert.ok(await message(), 'same-visit loading at deadline');
+        }
       }
       release();
       if (mode !== 'cancel') await page.evaluate(() => window.__renameDone);
