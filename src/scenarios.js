@@ -47,6 +47,7 @@ function drill(id, steps) {
     A.hush(); tell(A, S, { next: !!s.next }); A.hud(s.hud || []);
   };
   return {
+    refused: (S) => !!(steps[S.i] && steps[S.i].refused),
     drill: true, free: true, noAI: true, opp: 'dongi', map: 'lesson', time: 180, ki: [100, 0],
     tick(A) {
       const S = A.state; if (S.i === undefined) { S.i = -1; S.born = performance.now(); }
@@ -65,6 +66,10 @@ function drill(id, steps) {
     },
     guide(A) {
       const S = A.state, s = S.i >= 0 && S.i < steps.length ? steps[S.i] : null; if (!s) return null;
+      // a mark waits for the words it belongs to: while 박 훈장 is still on an earlier line, showing it would explain one
+      // thing and point at another (once its line has been up, a word on something else does not take the mark away)
+      const l = A.G.tutor; if (l && l.key === key(S.i) && l.at >= S.at) S.told = S.i;
+      if (S.told !== S.i && performance.now() - S.at < 12000) return null;
       if (s.guide) return s.guide(A, S);
       if (s.look) { const p = s.look(A, S); return p ? { kind: 'look', at: p } : null; }
       return null;
@@ -76,19 +81,23 @@ function drill(id, steps) {
   };
 }
 const KING = (A, tm) => A.G.sides[tm].king;
+// how 돌쇠 answers a band near his king while his army is out: seen this near, at most so many at a time, this often (s), so many times (more, and his king cannot be brought down in time)
+const KING_ANSWER = { see: 300, most: 5, every: 12, times: 2 };
 
 const DRILLS = [
   Object.assign(drill('board', [
     { next: true },
     { next: true, look: (A) => KING(A, 0) },
     { next: true, hud: ['nameL', 'scoreL'] },
+    { next: true, hud: ['scoreL', 'scoreR'], look: (A) => KING(A, 0), key: 'dr.board.3b' }, // why both sides have land before a move is made
     { next: true, hud: ['kiL'], key: 'dr.board.4' },
     { next: true, hud: ['metaL'], key: 'dr.board.4b' },
     { next: true, hud: ['hpL'], key: 'dr.board.5' },
     { next: true, hud: ['metaL'], key: 'dr.board.6' },
     { next: true, hud: ['timer'], key: 'dr.board.7' },
     { next: true, hud: ['sideR'], key: 'dr.board.8' }
-  ]), { id: 'd-board', prologue: true, day: '첫째 날', title: '판 읽기', tag: '조작', sum: '목표와 화면 보는 법' }),
+  ]), { id: 'd-board', prologue: true, day: '첫째 날', title: '판 읽기', tag: '조작', sum: '목표와 화면 보는 법',
+    setup(A) { A.settle(); } }), // the ground round each king counts from the first moment, not only once the golden line has passed
 
   Object.assign(drill('seal', [
     { start: (A, S) => { S.p = A.bestSeal(sealBox(A), 10, []) || A.near(KING(A, 0).x + 140, KING(A, 0).y - 90); },
@@ -98,16 +107,12 @@ const DRILLS = [
       tick: (A, S) => { for (const b of A.G.barracks) if (b.team === 0 && !b.anchors && !S.pre.has(b) && !S.made.has(b)) { S.made.add(b); S.big = Math.max(S.big, b.total); } },
       guide: (A, S) => ({ kind: 'press', at: S.p2, area: 60 }), done: (A, S) => S.big >= 15 || S.made.size >= 3 },
     { next: true, hud: ['kiL'] },
-    // a press by 동이's king: refused, and the closed ground shows
-    { start: (A, S) => { const E = KING(A, 1), dir = A.riverX(E.y) < E.x ? -1 : 1; S.q = { x: E.x + dir * 150, y: E.y + 40 }; },
+    // a press by 동이's king: refused, and the closed ground shows (refused: the step itself explains it)
+    { refused: true, start: (A, S) => { const E = KING(A, 1), dir = A.riverX(E.y) < E.x ? -1 : 1; S.q = { x: E.x + dir * 150, y: E.y + 40 }; },
       guide: (A, S) => ({ kind: 'press', at: S.q }), done: (A, S) => A.denied(S.at) || A.stats.dark > S.base.dark },
-    // the red wash first (박 훈장 has just said it, with the button to read it at one's pace), then the ring and the river
-    { next: true, start: (A) => A.zone(true), key: 'why.place' },
-    { next: true, key: 'dr.seal.5' },
-    { key: 'dr.seal.6', start: (A, S) => { A.zone(false); S.p3 = A.bestSeal(sealBox(A), 12, [S.p, S.p2]) || A.near(KING(A, 0).x + 260, KING(A, 0).y); },
-      guide: (A, S) => ({ kind: 'press', at: S.p3, area: 60 }), done: (A, S) => A.stats.dark > S.base.dark },
+    { next: true, start: (A) => A.zone(true), key: 'dr.seal.5' },
     // the golden line is watched, not just named: the step waits until it has crossed the last seal
-    { start: (A, S) => { const b = [...A.G.barracks].reverse().find((o) => o.team === 0 && !o.anchors); S.seal = b ? { x: b.x, y: b.y } : S.p3; S.sx = A.sweepX(); S.crossed = false; },
+    { start: (A, S) => { A.zone(false); const b = [...A.G.barracks].reverse().find((o) => o.team === 0 && !o.anchors); S.seal = b ? { x: b.x, y: b.y } : S.p2; S.sx = A.sweepX(); S.crossed = false; },
       tick: (A, S) => { const x = A.sweepX(); if (S.sx >= 0 && x >= 0 && ((S.sx < S.seal.x && x >= S.seal.x) || (S.sx > x && x >= S.seal.x))) S.crossed = true; S.sx = x; },
       look: (A, S) => S.seal, done: (A, S) => S.crossed && performance.now() - S.at > 2500, key: 'dr.seal.7' },
     { next: true, hud: ['scoreL'], key: 'dr.seal.8' }
@@ -126,12 +131,14 @@ const DRILLS = [
 
   Object.assign(drill('move', [
     { guide: (A) => { const c = A.center('band'); return c ? { kind: 'tap2', at: c } : null; }, done: (A) => !!A.G.sel },
-    { start: (A, S) => { const c = A.center('band') || KING(A, 0); S.t1 = A.near(c.x + 170, c.y + 40); },
+    // every spot is set from where the band will stand after its last order (it may still be marching, and the player may
+    // have sent it anywhere), so a mark never points back the way it came
+    { start: (A, S) => { S.t1 = A.onward(A.bound('band') || KING(A, 0), 170); },
       guide: (A, S) => A.G.sel ? { kind: 'tap', at: S.t1 } : bandMark(A), done: (A, S) => A.stats.cmd > S.base.cmd },
-    { start: (A, S) => { S.t2 = A.near(A.state.home.x + 120, A.state.home.y - 170); },
+    { start: (A, S) => { S.t2 = A.onward(A.bound('band') || KING(A, 0), 180, true); },
       guide: (A, S) => { const c = A.center('band'); return c ? { kind: 'move', at: c, to: S.t2 } : null; }, done: (A, S) => A.stats.cmd > S.base.cmd },
-    // the attack-move: 동이's few soldiers stand in the way, on our side of the river
-    { start: (A, S) => { const c = A.center('band') || KING(A, 0), K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1; S.foe = A.near(c.x + dir * 150, c.y + 60); A.group(1, S.foe.x, S.foe.y, 5, 'hold', 'foe'); S.t3 = A.near(S.foe.x + dir * 110, S.foe.y + 10); },
+    // the attack-move: 동이's few soldiers stand in the way, on the band's own bank
+    { start: (A, S) => { const c = A.bound('band') || KING(A, 0); S.t3 = A.onward(c, 260); S.foe = { x: c.x + (S.t3.x - c.x) * 0.58, y: c.y + (S.t3.y - c.y) * 0.58 }; A.group(1, S.foe.x, S.foe.y, 5, 'hold', 'foe'); },
       guide: (A, S) => A.G.sel ? { kind: 'tap2', at: S.t3 } : bandMark(A), done: (A, S) => A.stats.atk > S.base.atk },
     { start: (A) => A.unpick(), guide: (A) => { const c = A.center('wall'); return c ? { kind: 'tap2', at: c } : null; },
       done: (A, S) => A.G.soldiers.some((s) => s.tag === 'wall' && s.fixAt !== undefined && s.fixAt >= S.t0) },
@@ -176,12 +183,13 @@ const RULES = [
       tick: (A, S) => { const x = A.sweepX(); if (S.sx >= 0 && x >= 0 && ((S.sx < S.mid.x && x >= S.mid.x) || (S.sx > x && x >= S.mid.x))) S.crossed = true; S.sx = x; },
       look: (A, S) => S.mid, done: (A, S) => S.crossed && performance.now() - S.at > 2500 },
     { next: true, hud: ['scoreL', 'metaL'] },
-    // 동이's few soldiers leap into the new land: on our own land ours fall less and they fall sooner
-    { start: (A, S) => { const c = S.rc || A.center('band'); A.group(1, c.x, c.y, 7, 'hold', 'foe'); S.c = c; },
-      look: (A, S) => A.center('foe') || S.c, done: (A) => A.tagged('foe') === 0 },
-    { next: true }
+    // 동이's few soldiers leap into the new land: on our own land ours fall less and they fall sooner. Nobody falls until
+    // 박 훈장 has said so (or the words have been up long enough to read), so they are there while he speaks of them
+    { start: (A, S) => { const c = S.rc || A.center('band'); A.truce(true); A.group(1, c.x, c.y, 7, 'hold', 'foe'); S.c = c; },
+      tick: (A, S) => { const l = A.G.tutor, now = performance.now(); if ((l?.key === 'dr.land.5' && now - l.at > 7000 && !A.speaking()) || now - S.at > 30000) A.truce(false); },
+      look: (A, S) => A.center('foe') || S.c, done: (A) => A.tagged('foe') === 0 }
   ]), { id: 'd-land', day: '둘째 날', title: '집과 금빛 선', tag: '규칙', sum: '둘러싸서 집 짓기', ki: [150, 0],
-    scene1: '이튿날 아침, 동이는 어제 진 것이 분했는지 먼저 와 있었다.', scene2: '박 훈장은 오늘은 땅이 집이 되는 법과 왕이 무너지는 법을 가르치겠다고 했다.',
+    scene1: '이튿날 아침, 동이가 먼저 와서 판 앞에 앉아 있었다.', scene2: '박 훈장은 오늘은 땅이 집이 되는 법과 왕이 무너지는 법을 가르치겠다고 했다.',
     setup(A) { const K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1, p = A.near(K.x + dir * 240, K.y - 170); A.group(0, p.x, p.y, 12, 'hold', 'band'); } }),
 
   keepKing(Object.assign(drill('king', [
@@ -194,8 +202,7 @@ const RULES = [
       hud: ['hpL'], guide: (A, S) => S.sealAt ? { kind: 'look', at: KING(A, 0) } : { kind: 'press', at: S.p, area: 50 },
       done: (A, S) => !!S.sealAt && (A.tagged('press') === 0 || (!KING(A, 0).dps && performance.now() - S.sealAt > 6000)) },
     { next: true, hud: ['hpL'] },
-    { next: true, look: (A) => KING(A, 0) },
-    { next: true, look: (A) => KING(A, 1) }
+    { next: true, look: (A) => KING(A, 1), key: 'dr.king.6' }
   ]), { id: 'd-king', day: '둘째 날', title: '왕', tag: '규칙', sum: '활로와 왕 지키기', ki: [80, 0] }))
 ];
 // a drill is not lost: our king's strength is kept from running out while the player learns to answer
@@ -222,29 +229,32 @@ const RB = { mount: { x: 665, y: 380 }, stones: { x: 452, y: 284 }, forest: { x:
 const TERRAIN = [
   Object.assign(drill('terrain', [
     { next: true, look: (A) => KING(A, 0) },
-    // a press on the mountain and one on the stones: both refused, and 박 훈장 says what each ground does
-    { start: (A, S) => { S.m = groundOf(A, RB.mount, 'mount'); }, guide: (A, S) => ({ kind: 'press', at: S.m }), done: (A, S) => A.denied(S.at) },
+    // one press on the mountain is refused; the stones are only shown, as they refuse in the same way
+    { refused: true, start: (A, S) => { S.m = groundOf(A, RB.mount, 'mount'); }, guide: (A, S) => ({ kind: 'press', at: S.m }), done: (A, S) => A.denied(S.at) },
     { next: true, look: (A, S) => S.m },
-    { start: (A, S) => { S.s = groundOf(A, RB.stones, 'stone'); }, guide: (A, S) => ({ kind: 'press', at: S.s }), done: (A, S) => A.denied(S.at) },
+    { next: true, look: (A) => groundOf(A, RB.stones, 'stone'), key: 'dr.terrain.4b' },
     // a band sent straight over the mountain: it slows on the slope for all to see
-    { start: (A, S) => { const m = S.m, c = A.center('band'); S.to = A.near(m.x + (m.x - c.x) * 0.6, m.y + (m.y - c.y) * 0.6); },
+    { key: 'dr.terrain.5', start: (A, S) => { const m = S.m, c = A.bound('band'); S.to = A.near(m.x + (m.x - c.x) * 0.6, m.y + (m.y - c.y) * 0.6); },
       guide: (A, S) => { const c = A.center('band'); return c ? { kind: 'move', at: c, to: S.to } : null; }, done: (A, S) => A.stats.cmd > S.base.cmd },
-    { next: true, look: (A) => A.center('band') },
-    { next: true, look: (A) => groundOf(A, RB.forest, 'forest') },
-    { next: true, look: (A, S) => S.m }
+    { next: true, look: (A) => A.center('band'), key: 'dr.terrain.6' },
+    { next: true, look: (A) => groundOf(A, RB.forest, 'forest'), key: 'dr.terrain.7' }
   ]), { id: 'd-terrain', day: '셋째 날', title: '산과 숲', tag: '지형', sum: '땅의 생김새 읽기', map: 'river-bend', opp: 'dolsoe', ki: [100, 0],
     scene1: '나뭇짐을 지고 지나가던 돌쇠가 마루 끝에 걸터앉았다.', scene2: '구경만 하겠다던 그가 어느새 동이 자리에 앉아 있었다.', sceneSay: 'hello',
     setup(A) { const K = KING(A, 0); const p = A.near(K.x + 160, K.y + 10); A.group(0, p.x, p.y, 12, 'hold', 'band'); } }),
 
-  Object.assign(drill('cross', [
+  keepKing(Object.assign(drill('cross', [
     { next: true, look: (A) => crossing(A, 0) },
-    { next: true, look: (A) => crossing(A, 0) },
+    { next: true, look: (A) => crossing(A, 0), key: 'dr.cross.2b' },
     { next: true, look: (A) => crossing(A, 2) },
-    { start: (A, S) => { S.b = crossing(A, 1); }, guide: (A, S) => ({ kind: 'press', at: S.b }), done: (A, S) => A.denied(S.at) },
-    // a half ring before our end of the bridge, open toward the river: the way over is shut with few soldiers
-    { start: (A, S) => { S.ring = bridgeRing(A, 1); }, guide: (A, S) => S.ring ? { kind: 'path', pts: S.ring } : null, done: (A, S) => A.stats.line > S.base.line },
-    { next: true, look: (A) => crossing(A, 1) }
-  ]), { id: 'd-cross', day: '셋째 날', title: '다리와 여울', tag: '지형', sum: '세 길목과 다리 끝 막기', map: 'river-bend', opp: 'dolsoe', ki: [120, 0] })
+    // a half ring before our end of the upper bridge (the words at the foot of the screen would cover the lower one), open
+    // toward the river: the way over is shut with few soldiers
+    { key: 'dr.cross.4b', start: (A, S) => { S.ring = bridgeRing(A, 0); }, tick: (A, S) => { if (!A.drawable(S.ring) && performance.now() - (S.rt || 0) > 700) { S.rt = performance.now(); S.ring = bridgeRing(A, 0) || S.ring; } },
+      guide: (A, S) => S.ring ? { kind: 'path', pts: S.ring } : null, done: (A, S) => A.stats.line > S.base.line },
+    // the ring at work: ten of 돌쇠's come over the bridge in a file into the half ring, and fall to those round it
+    { key: 'dr.cross.5b', start: (A, S) => { const b = crossing(A, 0), dir = b.x > KING(A, 0).x ? 1 : -1, g = A.near(b.x + dir * 90, b.y); A.group(1, g.x, g.y, 10, 'hold', 'file'); A.march('file', b.x - dir * (A.riverHalf + 45), b.y); },
+      look: (A) => crossing(A, 0), done: (A) => A.tagged('file') === 0 },
+    { next: true, look: (A) => crossing(A, 0), key: 'dr.cross.6' }
+  ]), { id: 'd-cross', day: '셋째 날', title: '다리와 여울', tag: '지형', sum: '세 길목과 다리 끝 막기', map: 'lesson', opp: 'dolsoe', ki: [120, 0] }))
 ];
 // the ground of a kind nearest a spot (the spot itself when the map has moved it)
 function groundOf(A, p, kind) {
@@ -270,9 +280,8 @@ const PLAY = [
     { start: (A, S) => { const K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1; S.home = A.near(A.riverX(K.y) - dir * 170, K.y + 40); },
       guide: (A, S) => { const c = A.center('stray'); return !c ? null : A.G.sel ? { kind: 'tap', at: S.home } : { kind: 'tap2', at: c }; },
       done: (A, S) => A.stats.cmd > S.base.cmd },
-    { next: true, hud: ['scoreL', 'scoreR'] },
     // the clock runs for the last fifteen seconds and the game ends on the count (it is won either way)
-    { start: (A) => { A.clock(15); }, hud: ['timer'], look: (A) => A.center('lost'), done: () => false }
+    { key: 'dr.end.6', start: (A) => { A.clock(15); }, hud: ['timer'], look: (A) => A.center('lost'), done: () => false }
   ]), { id: 'd-end', day: '넷째 날', title: '끝내기', tag: '실전', sum: '끝나면 셈하는 법', dead: true, count: true, ki: [60, 0],
     scene1: '나흘째, 박 훈장은 오늘은 처음부터 끝까지 제대로 한 판씩 두어 보자고 했다.', scene2: '동이와 돌쇠가 마루에 나란히 앉아 제 차례를 기다렸다.',
     setup(A) {
@@ -465,7 +474,7 @@ const LESSONS = [
       const g = A.spot((A.riverX(S.by) + S.dir * 160) / A.W, (S.by - 30) / A.H); A.group(1, g.x, g.y, 26, 'charge');
     },
     tick(A) {
-      const S = A.state;
+      const S = A.state; if (!A.G.aiOn) A.kingAnswer(KING_ANSWER);
       if (!S.wave && A.t >= 40) { S.wave = 1; const g = A.spot((A.riverX(S.by2) + S.dir * 170) / A.W, (S.by2 + 30) / A.H); A.group(1, g.x, g.y, 20, 'charge'); A.say('ms.ford.wave', { again: true }); }
     },
     guide(A) {
@@ -516,7 +525,7 @@ const LESSONS = [
       midBoard(A, [[0.21, 0, 125, 0, 1], [0.21, 1, 125, 1, 2], [0, 0.27, 120, -0.5, 0.5], [0, 0.76, 120, -0.5, 0.5]], [[0.21, 0, 125, 0, 1], [0.21, 1, 125, 1, 2], [0, 0.27, 120, -0.5, 0.5], [0, 0.76, 120, -0.5, 0.5]], 1);
     },
     // a second wave comes over the ford forty seconds in: the shield has to stay or come back
-    tick(A) { const S = A.state, K = A.G.sides[0].king; if (!S.wave && A.t >= 40) { S.wave = 1; const f = A.crossings().slice(-1)[0]; const g = A.spot((A.riverX(f) + S.dir * 140) / A.W, f / A.H); A.group(1, g.x, g.y, 18, 'charge'); } },
+    tick(A) { const S = A.state, K = A.G.sides[0].king; if (!A.G.aiOn) A.kingAnswer(KING_ANSWER); if (!S.wave && A.t >= 40) { S.wave = 1; const f = A.crossings().slice(-1)[0]; const g = A.spot((A.riverX(f) + S.dir * 140) / A.W, f / A.H); A.group(1, g.x, g.y, 18, 'charge'); } },
     guide(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king;
       if (A.G.cmds[0]) return null;

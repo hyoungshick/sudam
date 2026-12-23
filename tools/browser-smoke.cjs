@@ -456,7 +456,7 @@ async function run() {
     await page.waitForFunction(() => window.__rtsBooted && window.__rts.MAP);
     await page.evaluate(() => { localStorage.removeItem('sudam.scen'); window.__rts.startScenario(0, true); });
     const marks = [];
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 10; i++) {
       await page.waitForFunction(i => window.__rts.G.scState.i === i && !document.querySelector('#tutorNext').classList.contains('hidden'), i);
       await page.waitForTimeout(550);
       marks.push(await page.evaluate(() => [...document.querySelectorAll('.hl')].map(e => e.id || e.firstElementChild?.id).join(',')));
@@ -465,7 +465,7 @@ async function run() {
     }
     await page.waitForFunction(() => window.__rts.G?.scen?.id === window.__rts.SCENARIOS[1].id, null, { timeout: 10000 });
     console.log({ marks });
-    assert.deepEqual(marks, ['', '', 'nameL,scoreL', 'kiL', 'metaL', 'hpL', 'metaL', 'timer', 'sideR']);
+    assert.deepEqual(marks, ['', '', 'nameL,scoreL', 'scoreL,scoreR', 'kiL', 'metaL', 'hpL', 'metaL', 'timer', 'sideR']);
     assert.deepEqual(errors, []);
     // Release the first WebGL renderer before starting the independent fixtures.
     await page.close();
