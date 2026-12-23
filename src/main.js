@@ -3406,8 +3406,8 @@ function takePicture() {
     PICTURE = c; const th = $('rPicCv'); th.width = 300; th.height = Math.round(300 * H2 / W2); th.getContext('2d').drawImage(c, 0, 0, th.width, th.height); b.style.display = '';
   } catch (_) { PICTURE = null; } // a phone out of memory still shows its result
 }
-const pictureFile = () => new Promise((ok) => PICTURE.toBlob((b) => ok(new File([b], 'sudam.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.93));
-const canSend = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'sudam.jpg', { type: 'image/jpeg' })] }); } catch (_) { return false; } };
+const pictureFile = () => new Promise((ok) => PICTURE.toBlob((b) => ok(new File([b], 'sudam-painting.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.93));
+const canSend = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'sudam-painting.jpg', { type: 'image/jpeg' })] }); } catch (_) { return false; } };
 function openPicture() {
   if (!PICTURE) return; const v = $('picCv'); v.width = PICTURE.width; v.height = PICTURE.height; v.getContext('2d').drawImage(PICTURE, 0, 0);
   $('picSave').textContent = t(canSend() && !isPC() ? 'pic.send' : 'pic.save'); $('picSave').style.display = PLATFORM === 'web' || canSend() ? '' : 'none'; go('picture');
