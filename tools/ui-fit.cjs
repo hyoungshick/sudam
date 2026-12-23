@@ -27,6 +27,7 @@ const STATES = [
   ['game', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); }],
   ['pause', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); u.showScreen('pause'); }],
   ['over', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); r.endGame(1, 'score'); u.showScreen('over'); }],
+  ['picture', (u) => { u.go('picture'); }],
 ];
 
 function measure() {
@@ -44,6 +45,11 @@ function measure() {
     if (parseFloat(cs.fontSize) < 10) out.push(['tiny', name(el), cs.fontSize]);
     const hides = /(hidden|clip)/.test(cs.overflowX + cs.overflowY) || cs.textOverflow === 'ellipsis' || cs.webkitLineClamp !== 'none';
     if (hides && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2)) out.push(['clip', name(el), el.scrollWidth + 'x' + el.scrollHeight + ' in ' + el.clientWidth + 'x' + el.clientHeight]);
+  }
+  // a title or a caption pushed past the edge of the window (the game's own name was, once, on the most common phone size)
+  for (const el of document.querySelectorAll('h1, h2, h3, .tagline, .tfoot, .side, #timer')) {
+    if (!visible(el) || scrolls(el)) continue; const r = el.getBoundingClientRect();
+    if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) out.push(['out', name(el), [r.left, r.top, r.right, r.bottom].map(Math.round).join(',')]);
   }
   for (const el of controls) {
     const r = el.getBoundingClientRect();
