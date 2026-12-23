@@ -128,6 +128,7 @@ export function isMapSpec(s) {
     (st.fords == null || Array.isArray(st.fords) && st.fords.every(point));
   return !!s && ['ra', 'rk', 'rb', 'ford'].every(k => bounded(s[k])) &&
     (s.seed == null || Number.isFinite(s.seed)) && (s.name == null || typeof s.name === 'string') &&
+    (s.id == null || typeof s.id === 'string') &&
     Array.isArray(s.bridges) && s.bridges.length === 2 && s.bridges.every(n => bounded(n)) &&
     Array.isArray(s.home) && s.home.length === 2 && s.home.every(xy) &&
     ['mountains', 'forests', 'stones'].every(k => blobs(s[k], k === 'mountains')) &&

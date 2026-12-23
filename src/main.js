@@ -3799,7 +3799,9 @@ function buildPicker() {
 }
 // map picker: hand-made maps (maps/index.json) shown as small ink minimaps; the choice is remembered
 let MAPS = [], MAPSPEC = Object.create(null);
-const mapName = (e) => e ? (e.name[getLang()] || e.name.ko) : '';
+// Every localized catalog string uses the validated Korean value as its fallback.
+const mapLabel = field => { const v = field[getLang()]; return typeof v === 'string' && v ? v : field.ko; };
+const mapName = e => e ? mapLabel(e.name) : '';
 async function loadMaps() {
   const entry = e => e && typeof e.id === 'string' && /^[a-z0-9-]+$/.test(e.id) &&
     typeof e.name?.ko === 'string' && typeof e.about?.ko === 'string';
@@ -3839,7 +3841,7 @@ function openMaps() {
   $('mapsEye').textContent = t('map.eye'); $('mapsTitle').textContent = t('map.title'); $('mapUse').textContent = t('map.use');
   const box = $('mapCards'); box.innerHTML = '';
   let sel = MAPS.find((x) => mapChoice && x.id === mapChoice.id) || MAPS[0];
-  const pick = (e) => { sel = e; for (const c of box.children) c.classList.toggle('on', c.dataset.id === e.id); $('mapAbout').textContent = `${mapName(e)} · ${e.about[getLang()] || e.about.ko}`; };
+  const pick = (e) => { sel = e; for (const c of box.children) c.classList.toggle('on', c.dataset.id === e.id); $('mapAbout').textContent = `${mapName(e)} · ${mapLabel(e.about)}`; };
   for (const e of MAPS) {
     const b = document.createElement('button'); b.className = 'mcard'; b.dataset.id = e.id;
     const cv = document.createElement('canvas'); drawMini(cv, MAPSPEC[e.id]);
