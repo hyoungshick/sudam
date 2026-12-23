@@ -109,6 +109,37 @@ export function mapSpec(m, name) {
     bridges: m.bridges.map(r1), ford: r1(m.ford), home: m.home.map((k) => ({ x: r1(k.x), y: r1(k.y) })),
     mountains: blobs(m.mountains), forests: blobs(m.forests), stones: blobs(m.stones), streams: (m.streams || []).map((st) => ({ w: st.w, pts: st.pts.map(([x, y]) => [r1(x), r1(y)]), fords: (st.fords || []).map(([x, y]) => [r1(x), r1(y)]) })) };
 }
+// Validate the serialized data before it reaches the renderer or the editor.
+// Geometry may still be invalid while editing; the game additionally checks
+// mapProblems before it accepts a board for play.
+export function isMapSpec(s) {
+  // Board-scale bounds also protect consumers of otherwise finite numbers:
+  // forest radius controls sprite count and terrain heights are Float32.
+  // Allow off-board editor strokes, without allowing unbounded geometry.
+  const span = Math.hypot(W, H);
+  const bounded = (n, limit = span) => Number.isFinite(n) && Math.abs(n) <= limit;
+  const coordinate = n => bounded(n, 2 * span);
+  const xy = p => p && coordinate(p.x) && coordinate(p.y);
+  const point = p => Array.isArray(p) && p.length === 2 && p.every(coordinate);
+  const blobs = (a, mountain) => Array.isArray(a) && a.every(b => Array.isArray(b) &&
+    b.every(p => xy(p) && bounded(p.r) && p.r > 0 && (!mountain || bounded(p.peak))));
+  const stream = st => st && bounded(st.w) && st.w > 0 &&
+    Array.isArray(st.pts) && st.pts.length >= 2 && st.pts.every(point) &&
+    (st.fords == null || Array.isArray(st.fords) && st.fords.every(point));
+  return !!s && ['ra', 'rk', 'rb', 'ford'].every(k => bounded(s[k])) &&
+    (s.seed == null || Number.isFinite(s.seed)) && (s.name == null || typeof s.name === 'string') &&
+    (s.id == null || typeof s.id === 'string') &&
+    Array.isArray(s.bridges) && s.bridges.length === 2 && s.bridges.every(n => bounded(n)) &&
+    Array.isArray(s.home) && s.home.length === 2 && s.home.every(xy) &&
+    ['mountains', 'forests', 'stones'].every(k => blobs(s[k], k === 'mountains')) &&
+    (s.streams == null || Array.isArray(s.streams) && s.streams.every(stream));
+}
+export function playableMapSpec(s) {
+  if (!isMapSpec(s) || s.home.some(k => k.x < 0 || k.x >= W || k.y < 0 || k.y >= H)) return false;
+  const m = { ...s };
+  fillGrid(m);
+  return mapProblems(m).length === 0;
+}
 export function fillGrid(m) {
   m.grid = new Uint8Array(N);
   const inBlobs = (bl, x, y, k) => bl.some((b) => b.some((p) => (x - p.x) ** 2 + (y - p.y) ** 2 < (p.r * k) ** 2));

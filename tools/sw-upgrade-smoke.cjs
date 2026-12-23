@@ -13,7 +13,7 @@ async function swUpgrade(browser, base) {
   const version = root => Number(fs.readFileSync(path.join(root, 'sw.js'), 'utf8').match(/const CACHE = 'sudam-v(\d+)'/)[1]);
   const [before, after] = roots.map(version);
   assert.equal(after, before + 1, 'changed release must increment latest main CACHE');
-  const files = ['/src/main.js', '/src/account.js'];
+  const files = ['/src/main.js', '/src/account.js', '/src/map.js'];
   let index = 0;
   const read = (i, url) => fs.readFileSync(path.join(roots[i], url === '/' ? 'index.html' : url.slice(1)));
   const server = http.createServer((req, res) => {

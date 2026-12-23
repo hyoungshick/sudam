@@ -1,6 +1,6 @@
 // SUDAM (수담): real-time Go painted in ink wash. Game rules, drawing, input and the computer opponent.
 import * as THREE from 'three';
-import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, mapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
+import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, mapSpec, playableMapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
 import { AU } from './audio.js';
 import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
@@ -608,8 +608,10 @@ const mapKey = () => { const c = mapForce || mapChoice; return c ? 'spec:' + (c.
 function makeMap() { const c = mapForce || mapChoice; const m = c ? buildMap(c.id ? varySpec(c, mapVar) : c) : genMap(mapSeed); m.key = mapKey(); return m; }
 async function loadMapChoice(id) {
   try {
-    if (id === 'draft') return JSON.parse(localStorage.getItem('sudam.mapdraft') || 'null');
-    const r = await fetch(`./maps/${encodeURIComponent(id)}.json`); return r.ok ? await r.json() : null;
+    let spec;
+    if (id === 'draft') spec = JSON.parse(localStorage.getItem('sudam.mapdraft') || 'null');
+    else { const r = await fetch(`./maps/${encodeURIComponent(id)}.json`); if (!r.ok) return null; spec = await r.json(); }
+    return playableMapSpec(spec) ? spec : null;
   } catch (_) { return null; }
 }
 const objMeshes = [];
@@ -3873,15 +3875,22 @@ function buildPicker() {
   $('pickBName').textContent = t('tn' + pick[1]); $('pickBName').style.color = PIGMENTS[pick[1]].hex;
 }
 // map picker: hand-made maps (maps/index.json) shown as small ink minimaps; the choice is remembered
-let MAPS = [], MAPSPEC = {};
-const mapName = (e) => e ? (e.name[getLang()] || e.name.ko) : '';
+let MAPS = [], MAPSPEC = Object.create(null);
+// Every localized catalog string uses the validated Korean value as its fallback.
+const mapLabel = field => { const v = field[getLang()]; return typeof v === 'string' && v ? v : field.ko; };
+const mapName = e => e ? mapLabel(e.name) : '';
 async function loadMaps() {
-  try { MAPS = await (await fetch('./maps/index.json')).json(); } catch (_) { MAPS = []; }
-  await Promise.all(MAPS.map(async (e) => { try { MAPSPEC[e.id] = await (await fetch(`./maps/${e.id}.json`)).json(); } catch (_) { /* skip */ } }));
-  MAPS = MAPS.filter((e) => MAPSPEC[e.id]);
-  // the lessons play on their own plain board (maps/lesson.json), kept out of the map list
-  for (const sc of SCENARIOS) if (sc.map && !MAPSPEC[sc.map]) try { MAPSPEC[sc.map] = await (await fetch(`./maps/${sc.map}.json`)).json(); MAPSPEC[sc.map].id = sc.map; } catch (_) { /* the lesson falls back to its seed */ }
-  for (const o of OPPONENTS) if (o.map) try { MAPSPEC[o.map] = await (await fetch(`./maps/${o.map}.json`)).json(); MAPSPEC[o.map].id = o.map; } catch (_) { /* the rival plays on the chosen map */ }
+  const entry = e => e && typeof e.id === 'string' && /^[a-z0-9-]+$/.test(e.id) &&
+    typeof e.name?.ko === 'string' && typeof e.about?.ko === 'string';
+  try {
+    const r = await fetch('./maps/index.json'), catalog = r.ok ? await r.json() : null;
+    MAPS = Array.isArray(catalog) ? catalog.filter(entry) : [];
+  } catch (_) { MAPS = []; }
+  // One validation/fallback path for the list, lessons, rivals and URL/draft.
+  const load = async id => { const spec = await loadMapChoice(id); if (spec) MAPSPEC[id] = { ...spec, id }; };
+  const ids = new Set([...MAPS.map(e => e.id), ...SCENARIOS.map(sc => sc.map), ...OPPONENTS.map(o => o.map)].filter(Boolean));
+  await Promise.all([...ids].map(load));
+  MAPS = MAPS.filter(e => MAPSPEC[e.id]);
   let id = null; try { id = localStorage.getItem('sudam.map'); } catch (_) { /* ignore */ }
   const e = MAPS.find((x) => x.id === id) || MAPS[0];
   if (e && !Q.has('seed') && !Q.get('map')) { mapChoice = MAPSPEC[e.id]; mapChoice.id = e.id; }
@@ -3909,7 +3918,7 @@ function openMaps() {
   $('mapsEye').textContent = t('map.eye'); $('mapsTitle').textContent = t('map.title'); $('mapUse').textContent = t('map.use');
   const box = $('mapCards'); box.innerHTML = '';
   let sel = MAPS.find((x) => mapChoice && x.id === mapChoice.id) || MAPS[0];
-  const pick = (e) => { sel = e; for (const c of box.children) c.classList.toggle('on', c.dataset.id === e.id); $('mapAbout').textContent = `${mapName(e)} · ${e.about[getLang()] || e.about.ko}`; };
+  const pick = (e) => { sel = e; for (const c of box.children) c.classList.toggle('on', c.dataset.id === e.id); $('mapAbout').textContent = `${mapName(e)} · ${mapLabel(e.about)}`; };
   for (const e of MAPS) {
     const b = document.createElement('button'); b.className = 'mcard'; b.dataset.id = e.id;
     const cv = document.createElement('canvas'); drawMini(cv, MAPSPEC[e.id]);

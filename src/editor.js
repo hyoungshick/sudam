@@ -1,6 +1,6 @@
 // SUDAM map editor (internal). Paints terrain blobs, moves kings and crossings, shapes the river,
 // and saves the same JSON spec the game loads with ?map=<name> (from maps/) or ?map=draft (from this editor).
-import { W, H, CELL, GW, GH, T, CFG, riverX, genMap, buildMap, mapSpec, dist, clamp } from './map.js';
+import { W, H, CELL, GW, GH, T, CFG, riverX, genMap, buildMap, mapSpec, isMapSpec, dist, clamp } from './map.js';
 import { putJSON } from './store.js';
 
 const $ = (id) => document.getElementById(id);
@@ -12,9 +12,9 @@ const mir = (x, y) => [W - x, H - y];
 
 // ------------------------------------------------------------------ state
 function snapshot() { undo.push(JSON.stringify(spec)); if (undo.length > 60) undo.shift(); redo.length = 0; }
-function rebuild() { m = buildMap(spec); render(); status(); putJSON('sudam.mapdraft', spec); }
-function fromSeed(seed) {
-  const g = genMap(seed); spec = mapSpec(g, $('name').value || `seed ${seed}`); syncSliders(); rebuild();
+function rebuild(save = true) { m = buildMap(spec); render(); status(); if (save) putJSON('sudam.mapdraft', spec); }
+function fromSeed(seed, save = true) {
+  const g = genMap(seed); spec = mapSpec(g, $('name').value || `seed ${seed}`); syncSliders(); rebuild(save);
 }
 function syncSliders() {
   $('ra').value = spec.ra; $('rb').value = spec.rb; $('rkn').value = (spec.rk * H / Math.PI).toFixed(2); $('name').value = spec.name || '';
@@ -149,7 +149,7 @@ $('save').onclick = () => {
 $('load').onclick = () => $('file').click();
 $('file').onchange = async () => {
   const f = $('file').files[0]; if (!f) return;
-  try { const s = JSON.parse(await f.text()); if (!s.home || !s.bridges) throw new Error('not a map'); snapshot(); spec = s; syncSliders(); rebuild(); }
+  try { const s = JSON.parse(await f.text()); if (!isMapSpec(s)) throw new Error('not a map'); snapshot(); spec = s; syncSliders(); rebuild(); }
   catch (err) { $('status').innerHTML = `<div class="bad">• 지도 파일이 아닙니다 (${err.message})</div>`; }
   $('file').value = '';
 };
@@ -158,5 +158,12 @@ $('play').onclick = () => playUrl('notitle');
 $('auto').onclick = () => playUrl('autoplay=1&speed=4');
 
 // start from the last draft, or a fresh random map
-try { const d = JSON.parse(localStorage.getItem('sudam.mapdraft') || 'null'); if (d && d.home) { spec = d; syncSliders(); rebuild(); } } catch (_) { /* ignore */ }
-if (!spec) fromSeed(4242);
+let storedDraft = false;
+try {
+  const raw = localStorage.getItem('sudam.mapdraft'); storedDraft = raw !== null;
+  const d = JSON.parse(raw || 'null');
+  if (isMapSpec(d)) { spec = d; syncSliders(); rebuild(false); }
+} catch (_) { spec = null; }
+// A corrupt draft can still be retrieved from storage until the user edits
+// the recovered board. Do not replace it just by opening the editor.
+if (!spec) fromSeed(4242, !storedDraft);
