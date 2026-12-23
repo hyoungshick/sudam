@@ -485,6 +485,7 @@ async function run() {
     // A short deterministic gate fits the existing CI time budget; ASTRA
     // also runs the full 20-seed suite standalone on each bug hunt.
     await require('./lifecycle-stress.cjs')(browser, 4);
+    await require('./scenery-smoke.cjs')(browser);
   } finally { await browser.close(); }
 }
 run().catch(error => { console.error(error); process.exitCode = 1; });

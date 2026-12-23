@@ -1,8 +1,9 @@
 // SUDAM sound: everything is scheduled on one beat clock so play and music stay in time (Lumines style).
-// Instruments are synthesised: gayageum plucks (Karplus-Strong, rendered once into buffers), janggu and buk drums,
-// FM bells, a gong, and go-stone clicks for captured groups.
+// The strings, drums and gongs come from instruments.js, worked out once when the sound starts; the flute, the fiddle, the
+// glass bells and the go-stone clicks are played live.
 import { SIXTEENTH, clamp } from './map.js';
 import { getLang } from './i18n.js';
+import { buildDrum, buildString, buildHall } from './instruments.js';
 
 const PENTA_PC = [2, 4, 6, 9, 11]; // D major pentatonic
 const isPenta = (n) => PENTA_PC.includes(((n % 12) + 12) % 12);
@@ -31,16 +32,15 @@ export const AU = {
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
     const nd = this.noise.getChannelData(0); for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
     // a large, soft hall
-    const rlen = Math.floor(ctx.sampleRate * 3.0), rb = ctx.createBuffer(2, rlen, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) { const dd = rb.getChannelData(ch); for (let i = 0; i < rlen; i++) dd[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rlen, 2.6); }
-    this.verb = ctx.createConvolver(); this.verb.buffer = rb;
+    this.verb = ctx.createConvolver(); this.verb.buffer = buildHall(ctx);
+    this.drumSend = ctx.createGain(); this.drumSend.gain.value = 0.55; this.drumSend.connect(this.verb);
     const vg = ctx.createGain(); vg.gain.value = 0.38; this.verb.connect(vg).connect(comp);
     // ping-pong delay at a dotted eighth
     const dl = ctx.createDelay(1), dr = ctx.createDelay(1), fb = ctx.createGain(), mg = ctx.createChannelMerger(2), dlv = ctx.createGain();
     dl.delayTime.value = SIXTEENTH * 3; dr.delayTime.value = SIXTEENTH * 3; fb.gain.value = 0.33; dlv.gain.value = 0.28;
     this.delay = ctx.createGain(); this.delay.connect(dl); dl.connect(dr); dr.connect(fb); fb.connect(dl);
     dl.connect(mg, 0, 0); dr.connect(mg, 0, 1); mg.connect(dlv).connect(comp); dlv.connect(this.verb);
-    this.buildStrings();
+    this.buildAll();
     this.ambience();
     this.loadLoops();
     this.loadVoices();
@@ -135,22 +135,25 @@ export const AU = {
     const now = this.ctx.currentTime; if (gap && now - (this.sayAt[k] || -99) < gap) return; this.sayAt[k] = now;
     this.speak(b, 0.85, 0.15, { drop: true });
   },
-  // Karplus-Strong gayageum strings, one buffer per pentatonic note
-  buildStrings() {
-    const ctx = this.ctx, sr = ctx.sampleRate;
-    this.ks = {};
-    for (let n = 38; n <= 93; n++) {
-      if (!isPenta(n)) continue;
-      const f = mtof(n), p = Math.max(2, Math.floor(sr / f - 0.5)), dur = n < 55 ? 2.6 : n < 75 ? 2.0 : 1.4, L = Math.floor(sr * dur);
-      const buf = ctx.createBuffer(1, L, sr), d = buf.getChannelData(0);
-      let last = 0; const pos = 0.18; // pluck near the bridge for a bright attack
-      for (let i = 0; i < p; i++) { const r = Math.random() * 2 - 1; last = last * 0.35 + r * 0.65; d[i] = last * (1 - 0.6 * Math.sin(Math.PI * i / p * (1 / pos)) ** 2); }
-      const rho = n < 55 ? 0.9985 : 0.9965;
-      for (let i = p; i < L; i++) d[i] = rho * 0.5 * (d[i - p] + d[i - p - 1 < 0 ? 0 : i - p - 1]);
-      let pk = 0; for (let i = 0; i < L; i++) pk = Math.max(pk, Math.abs(d[i]));
-      for (let i = 0; i < L; i++) d[i] *= 0.6 / (pk || 1);
-      this.ks[n] = { buf, rate: f / (sr / (p + 0.5)) };
-    }
+  // the instruments are worked out a piece at a time between frames, so the first touch never holds the screen: all are
+  // ready within the few seconds of the opening. A string not there yet is played on its neighbour, a drum not there yet rests
+  buildAll() {
+    this.ks = {}; this.drums = {}; const ctx = this.ctx, notes = [], jobs = [];
+    for (let n = 38; n <= 93; n++) if (isPenta(n)) notes.push(n);
+    notes.sort((a, b) => Math.abs(a - 66) - Math.abs(b - 66)); // the middle of the instrument first
+    for (const k of ['wood', 'kung', 'deok', 'buk']) jobs.push(() => { this.drums[k] = buildDrum(ctx, k); });
+    for (const n of notes) jobs.push(() => { this.ks[n] = { buf: buildString(ctx, mtof(n), n < 51), rate: 1 }; });
+    for (const k of ['deong', 'kkwaeng', 'jing']) jobs.splice(12, 0, () => { this.drums[k] = buildDrum(ctx, k); });
+    const run = () => { const t0 = performance.now(); while (jobs.length && performance.now() - t0 < 6) jobs.shift()(); if (jobs.length) setTimeout(run, 8); };
+    run();
+  },
+  // one stroke of a drum or gong. No two are quite alike: the strength, the pitch and the take change a little each time
+  hit(k, t, a, o) {
+    const L = this.drums && this.drums[k]; if (!L) return; o = o || {};
+    const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = L[(this.hitN = (this.hitN || 0) + 1) % L.length];
+    src.playbackRate.value = (o.rate || 1) * (1 + (Math.random() - 0.5) * (o.drift === undefined ? 0.02 : o.drift)); g.gain.value = a * (0.92 + Math.random() * 0.16);
+    if (o.cut) { g.gain.setValueAtTime(g.gain.value, t + o.cut * 0.4); g.gain.exponentialRampToValueAtTime(0.0004, t + o.cut); }
+    src.connect(g); g.connect(o.dest || this.music); g.connect(this.drumSend); src.start(Math.max(0, t)); if (o.cut) src.stop(t + o.cut + 0.02);
   },
   ambience() {
     const ctx = this.ctx;
@@ -175,10 +178,13 @@ export const AU = {
     { name: '세마치', chords: [[50, 57, 62, 64, 69], [45, 52, 57, 62, 66], [47, 54, 59, 62, 69], [43, 50, 55, 62, 64]], scale: [62, 64, 66, 69, 71, 74, 76, 78, 81, 83, 86], lead: 'gayageum', jang: 'D..K..d..D..K.d.', arp: [0, 2, 1, 3, 2, 4, 3, 1] },
     { name: '엇모리', chords: [[45, 52, 57, 64, 66], [43, 50, 57, 62, 66], [47, 54, 59, 64, 69], [50, 57, 62, 66, 71]], scale: [64, 66, 69, 71, 74, 76, 78, 81, 83, 86, 88], lead: 'haegeum', jang: 'D...K..D..K....d', arp: [0, 3, 2, 5, 4, 2, 1, 3] }
   ],
-  // each game walks the sections in its own order (the first stays 평조), and each time round the lead passes to another
+  // each game walks the sections in its own order (the first is its season's), and each time round the lead passes to another
   // instrument, so a long evening of games does not hear the same piece twice in a row
   order: [0, 1, 2, 3, 4, 5], LEADS: ['daegeum', 'gayageum', 'haegeum'],
-  shuffleMusic() { const rest = [1, 2, 3, 4, 5]; for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; } this.order = [0].concat(rest); this.motif = null; },
+  // a season opens with its own piece: 평조 in spring, 굿거리 in summer, 중모리 in autumn, 엇모리 in winter
+  season: 'spring', OPEN: { spring: 0, summer: 1, autumn: 3, winter: 5 },
+  setSeason(k) { this.season = k; this.airAt = 0; },
+  shuffleMusic() { const first = this.OPEN[this.season] || 0, rest = [0, 1, 2, 3, 4, 5].filter((v) => v !== first); for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; } this.order = [first].concat(rest); this.motif = null; },
   secIndex(step) { const k = Math.floor(step / 128); return { k, i: this.order[k % this.order.length], round: Math.floor(k / this.order.length) }; },
   DARK: { name: '계면', chords: [[40, 52, 55, 59, 62], [45, 52, 57, 60, 64], [43, 50, 55, 59, 62], [47, 54, 59, 62, 66]], scale: [64, 67, 69, 71, 74, 76, 79, 81, 83, 86, 88], lead: 'haegeum', jang: 'D.dKd.K.D.dKd.Kd', arp: [0, 2, 1, 3, 2, 4, 3, 5] },
   // 기신's realm: open fourths and fifths, a pentatonic without leading tones, played sparsely over wind and a temple bell
@@ -211,6 +217,8 @@ export const AU = {
     if (s % 32 === 0 && (I > 0.2 || Math.random() < 0.6)) this.leadPhrase(sec, t, I, s);
     if (s % 32 === 0) this.buk(t, 0.22 + 0.25 * I);
     if (st === 0 || st === 10) this.pluck(ch[0] - 12, t, 0.13, 0, this.music, true);
+    if (I > 0.5 && st === 6) this.pluck(ch[1] - 12, t, 0.08, 0, this.music, true); // the bass walks once the board is awake
+    this.outdoors(s, t, I);
     // janggu: calm pulse, then a driving pattern in battle, doubled at the climax
     if (I > 0.3 && I <= 0.55 && (st === 0 || st === 8)) this.kung(t, 0.16);
     if (I > 0.55 || this.climax) {
@@ -231,6 +239,18 @@ export const AU = {
     this.playSettle(t, 0.085);
     this.playFx(t, ch);
   },
+  // what is heard past the edge of the board while it is calm: a cuckoo in spring, cicadas in summer, a cricket in autumn, a
+  // wind bell under the eaves in winter. Rare, soft, and silent once a battle is on
+  outdoors(s, t, I) {
+    if (s % 16 !== 8 || I > 0.5 || this.climax || t < (this.airAt || 0) || !this.on) return;
+    const R = Math.random, pan = (R() - 0.5) * 1.4; this.airAt = t + 7 + R() * 9;
+    if (this.season === 'spring') { if (R() < 0.55) [[78, 0], [74, 0.34]].forEach(([n, d]) => { for (let k = 0; k < 2; k++) this.call(mtof(n), mtof(n) * 0.985, t + d + k * 1.2, 0.2, 0.017, pan); }); else for (let k = 0, at = t; k < 5; k++) { const f = 2300 + R() * 900; this.call(f, f * (R() < 0.5 ? 1.3 : 0.8), at, 0.05 + R() * 0.08, 0.008, pan); at += 0.11 + R() * 0.08; } }
+    else if (this.season === 'summer') this.insect(t, 3.2, 4700, 9, 0.011, pan);
+    else if (this.season === 'autumn') for (let k = 0; k < 4; k++) this.insect(t + k * 0.62, 0.3, 4350, 26, 0.010, pan);
+    else { const P = this.PENTA; for (let k = 0, at = t; k < 3 + R() * 3; k++) { this.bell(P[4 + ((R() * 6) | 0)] + 24, at, 0.007, 2.4, pan, this.music); at += 0.12 + R() * 0.5; } }
+  },
+  call(f0, f1, t, dur, a, pan) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = pan; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a, t + dur * 0.25); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.connect(g).connect(p); p.connect(this.music); p.connect(this.verb); o.start(t); o.stop(t + dur + 0.02); },
+  insect(t, dur, f, rate, a, pan) { const c = this.ctx, n = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), am = c.createGain(), l = c.createOscillator(), lg = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = pan; n.buffer = this.noise; n.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 14; l.frequency.value = rate; lg.gain.value = 0.5; am.gain.value = 0.5; l.connect(lg).connect(am.gain); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a * 4, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur); n.connect(b).connect(am).connect(g).connect(p); p.connect(this.music); p.connect(this.verb); n.start(t, Math.random()); l.start(t); n.stop(t + dur + 0.02); l.stop(t + dur + 0.02); },
   // under the recorded climax only what belongs to the game itself plays: territory notes, the countdown and the effects, all in D
   playRecorded(s, t) {
     const st = s % 16, ch = this.SECTIONS[0].chords[Math.floor(s / 16) % 4];
@@ -291,6 +311,9 @@ export const AU = {
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a, t + 0.07); g.gain.setValueAtTime(a, t + Math.max(0.08, dur - 0.1)); g.gain.exponentialRampToValueAtTime(0.0003, t + dur + 0.25);
     const br = ctx.createBufferSource(); br.buffer = this.noise; const bf = ctx.createBiquadFilter(); bf.type = 'bandpass'; bf.frequency.value = f * 2.2; bf.Q.value = 1.5; const bg = ctx.createGain(); bg.gain.setValueAtTime(a * 0.9, t); bg.gain.exponentialRampToValueAtTime(a * 0.12, t + 0.15); bg.gain.exponentialRampToValueAtTime(0.0002, t + dur + 0.2);
     br.connect(bf).connect(bg).connect(g);
+    // the reed membrane (청): a papery edge that comes in as the note is blown harder
+    const c = ctx.createOscillator(), cb = ctx.createBiquadFilter(), cg = ctx.createGain(); c.type = 'sawtooth'; c.frequency.value = f; lg.connect(c.frequency); cb.type = 'bandpass'; cb.frequency.value = 3300; cb.Q.value = 1.4;
+    cg.gain.setValueAtTime(0.0001, t); cg.gain.linearRampToValueAtTime(0.10, t + Math.min(dur * 0.7, 0.5)); c.connect(cb).connect(cg).connect(g); c.start(t); c.stop(t + dur + 0.3);
     g.connect(this.music); const v = ctx.createGain(); v.gain.value = 0.9; g.connect(v).connect(this.verb);
     o.start(t); o2.start(t); br.start(t, Math.random()); o.stop(t + dur + 0.3); o2.stop(t + dur + 0.3); br.stop(t + dur + 0.3);
   },
@@ -301,16 +324,12 @@ export const AU = {
     const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 6.2; lg.gain.setValueAtTime(f * 0.004, t); lg.gain.linearRampToValueAtTime(f * 0.02, t + dur); lfo.connect(lg).connect(o.frequency); lfo.start(t); lfo.stop(t + dur + 0.2);
     bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 1.8; lp.type = 'lowpass'; lp.frequency.value = 2600;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a, t + 0.09); g.gain.setValueAtTime(a * 0.85, t + Math.max(0.1, dur - 0.08)); g.gain.exponentialRampToValueAtTime(0.0003, t + dur + 0.15);
+    const f2 = ctx.createBiquadFilter(), fg = ctx.createGain(); f2.type = 'bandpass'; f2.frequency.value = 2900; f2.Q.value = 3; fg.gain.value = 0.42; o.connect(f2).connect(fg).connect(g); // the small resin-dark body speaks twice
     o.connect(bp).connect(lp).connect(g); g.connect(this.music); const v = ctx.createGain(); v.gain.value = 0.6; g.connect(v).connect(this.verb);
     o.start(t); o.stop(t + dur + 0.2);
   },
-  // kkwaenggwari: small bright gong for the climax and the first clash
-  kkwaeng(t, a) {
-    const ctx = this.ctx, hp = ctx.createBiquadFilter(), g = ctx.createGain(); hp.type = 'highpass'; hp.frequency.value = 1800;
-    g.gain.setValueAtTime(a, t); g.gain.exponentialRampToValueAtTime(0.0003, t + 0.35);
-    for (const f of [823, 1347, 2168, 2911]) { const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(hp); o.start(t); o.stop(t + 0.36); }
-    hp.connect(g); g.connect(this.music); g.connect(this.verb);
-  },
+  // kkwaenggwari: small bright gong for the climax and the first clash; a soft stroke is damped with the hand behind it
+  kkwaeng(t, a) { this.hit('kkwaeng', t, a * 4.2, { cut: a < 0.045 ? 0.22 : 0 }); },
   // ------------------------------------------------------------------ situational cues
   // a soft, dull knock on wood with a falling breath: something is in the way, nothing is broken
   deny() { if (!this.ok()) return; const t = this.now(); this.drum(t, 300, 190, 0.07, 0.1, 0.05, 900); this.drum(t + 0.07, 230, 150, 0.09, 0.06, 0.02, 600); },
@@ -445,22 +464,12 @@ export const AU = {
       og.gain.setValueAtTime(g * a, t); og.gain.exponentialRampToValueAtTime(0.0004, t + d * (firm ? 1.3 : 1)); o.connect(og); og.connect(this.sfx); og.connect(this.verb); o.start(t); o.stop(t + d * 1.4 + 0.02);
     }
   },
-  deong(t, a) { this.drum(t, 110, 62, 0.42, a, a * 0.5, 900); },
-  kung(t, a) { this.drum(t, 80, 48, 0.55, a, 0, 0); },
-  deok(t, a) { this.drum(t, 900, 700, 0.04, a * 0.6, a * 1.4, 3200); },
-  buk(t, a) { this.drum(t, 64, 36, 0.95, a, a * 0.3, 220); },
-  woodblock(t, a) { this.drum(t, 1250, 1180, 0.07, a, a * 0.3, 2500); },
-  gong(t, a, f) {
-    const ctx = this.ctx; f = f || 98;
-    [[1, 1.41, a], [2.76, 1.1, a * 0.35]].forEach(([mul, ratio, amp]) => {
-      const car = ctx.createOscillator(), mod = ctx.createOscillator(), mg = ctx.createGain(), g = ctx.createGain();
-      car.frequency.value = f * mul; car.frequency.setValueAtTime(f * mul * 1.01, t); car.frequency.linearRampToValueAtTime(f * mul * 0.995, t + 2.5);
-      mod.frequency.value = f * mul * ratio; mg.gain.setValueAtTime(f * 0.6, t); mg.gain.linearRampToValueAtTime(f * 1.5, t + 0.4); mg.gain.exponentialRampToValueAtTime(f * 0.1, t + 3);
-      mod.connect(mg).connect(car.frequency);
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(amp, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0005, t + 3.6);
-      car.connect(g); g.connect(this.sfx); g.connect(this.verb); car.start(t); mod.start(t); car.stop(t + 3.7); mod.stop(t + 3.7);
-    });
-  },
+  deong(t, a) { this.hit('deong', t, a * 1.9); },
+  kung(t, a) { this.hit('kung', t, a * 1.5); },
+  deok(t, a) { this.hit('deok', t, a * 1.7); },
+  buk(t, a) { this.hit('buk', t, a * 1.85); },
+  woodblock(t, a) { this.hit('wood', t, a * 1.25); },
+  gong(t, a, f) { this.hit('jing', t, a * 1.8, { rate: (f || 98) / 98, dest: this.sfx, drift: 0.004 }); },
   now() { return this.ctx ? this.ctx.currentTime + 0.005 : 0; },
   // effects share a voice budget (in oscillators): when many soldiers rise and fall at once, the extra notes are
   // dropped rather than piled up, which is what made a busy board crackle on phones. Music is never dropped.
@@ -533,6 +542,8 @@ export const AU = {
     for (let i = 0; i < m; i++) this.glass(up ? run[i] : run[m - 1 - i], t + i * SIXTEENTH / 2, 0.045, (pan || 0) + Math.sin(i) * 0.4, 1.2, up ? 1.3 : 0.7);
   },
   alarm() { if (!this.ok()) return; const t = this.now(); this.gong(t, 0.09, 110); this.bell(81, t + SIXTEENTH, 0.04, 1.2, 0, this.sfx); this.bell(76, t + SIXTEENTH * 3, 0.035, 1.2, 0, this.sfx); },
+  // the seal goes on the finished painting: wood on stone, and the hall answers
+  finished() { if (!this.ok()) return; const t = this.now(), ch = this.SECTIONS[0].chords[0]; this.woodblock(t, 0.4); this.kung(t, 0.5); ch.slice(1).forEach((n, i) => this.glass(n + 24, t + 0.12 + i * 0.07, 0.03, (i - 1.5) * 0.3, 2.4, 0.8)); },
   flagUp(team, pan) { if (!this.ok()) return; const t = this.now(); this.gong(t, 0.07, team ? 131 : 98); this.voiceAt(team, 74, t + 0.1, 0.06, pan); this.voiceAt(team, 81, t + 0.2, 0.05, pan); },
   flagDown(team, pan) { if (!this.ok()) return; const t = this.now(); this.voiceAt(team, 69, t, 0.05, pan); this.voiceAt(team, 62, t + 0.12, 0.05, pan); },
   charge(team, pan) { if (!this.ok()) return; const t = this.now(); this.buk(t, 0.35); this.deong(t + SIXTEENTH, 0.3); this.deong(t + SIXTEENTH * 2, 0.3); [62, 66, 69, 74].forEach((n, i) => this.voiceAt(team, n + 12, t + i * 0.05, 0.05, pan)); },

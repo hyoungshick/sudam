@@ -265,6 +265,7 @@ const KO = {
   'title.play': '상대 {total}명과 겨루기', 'title.playBeat': '상대 {total}명 중 {beat}명을 이김',
   'ros.lockRole': '앞 상대를 이기면', 'ros.about': '{name} · {role}  {about}  (전적 {w}승 {l}패)', 'ros.aboutNew': '{name} · {role}  {about}',
   'ros.lockAbout': '{name}을(를) 이기면 만날 수 있습니다.', 'ros.hiddenRole': '네 명을 모두 이기면', 'ros.hiddenAbout': '네 명을 모두 이기면 수담의 신이 기다립니다.', 'ros.wins': '이긴 상대 {beat} / {total}',
+  'pic.see': '이 판의 그림', 'pic.save': '그림 저장', 'pic.send': '그림 보내기', 'season.spring': '봄', 'season.summer': '여름', 'season.autumn': '가을', 'season.winter': '겨울',
   'set.eyeAi': '대국 준비', 'set.eye2p': '둘이서 대국 준비', 'set.titleAi': '컴퓨터와 대국', 'set.title2p': '한 기기로 마주 앉아', 'set.vs': '{name}에게 도전',
   'set.me': '내 색', 'set.opp': '상대 색', 'set.left': '왼쪽 색', 'set.right': '오른쪽 색', 'set.map': '지도 {seed}', 'set.similar': '{a}: {b}과 비슷해서 고를 수 없어요',
   'scen.locked': '앞 단계를 마치면 열립니다', 'scen.no': '{i}단계 · {tag}', 'scen.goal': '목표 · {goal}', 'scen.time': '제한 시간 {time}',
@@ -307,7 +308,7 @@ const PC_HTML = {
   "k132": "왼쪽 단추를 누른 채 끌기",
   "k134": "더블클릭, 갈 곳 클릭",
   "k136": "상대 왕을 더블클릭",
-  "k139": "위쪽 가운데 ‖ 버튼 또는 Esc 키"
+  "k139": "오른쪽 위 ‖ 버튼 또는 Esc 키"
  },
  "en": {
   "k044": "Release: they hold",
@@ -324,7 +325,7 @@ const PC_HTML = {
   "k132": "Left button drag",
   "k134": "Double-click, then click the spot",
   "k136": "Double-click the enemy king",
-  "k139": "‖ button at top centre, or the Esc key"
+  "k139": "‖ button at top right, or the Esc key"
  },
  "ja": {
   "k044": "離すとその場を守る",
@@ -341,7 +342,7 @@ const PC_HTML = {
   "k132": "左ボタンでドラッグ",
   "k134": "ダブルクリック、行き先をクリック",
   "k136": "相手の王をダブルクリック",
-  "k139": "上中央の ‖ ボタン、または Esc キー"
+  "k139": "右上の ‖ ボタン、または Esc キー"
  },
  "zh": {
   "k044": "松开则守住此地",
@@ -358,7 +359,7 @@ const PC_HTML = {
   "k132": "左键拖动",
   "k134": "双击，再点击目的地",
   "k136": "双击对方的王",
-  "k139": "上方中间的 ‖ 按钮，或 Esc 键"
+  "k139": "右上角的 ‖ 按钮，或 Esc 键"
  }
 };
 let pcMode = false;
