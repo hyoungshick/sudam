@@ -11,6 +11,7 @@ import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSIO
 import { makeFair } from './fair.js';
 import { Scope, ENDED, isStale } from './life.js';
 import { put, putJSON, onStoreFail, probeStore } from './store.js';
+import { SEASONS, SEASON_KEYS, seasonNow, DEPTH, bakeGround, paperOf, paintTrees, treeKind, treeMaterial, farRange, makeAir, makeGeese, makeMarks } from './scenery.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -79,7 +80,7 @@ renderer.toneMapping = THREE.NoToneMapping;
 const scene = new THREE.Scene();
 scene.background = PAPER.clone();
 const camera = new THREE.PerspectiveCamera(30, 1, 1, 1500);
-const camTarget = new THREE.Vector3(0, 0, 3);
+const camTarget = new THREE.Vector3(0, 0, -2); // a little beyond the middle: the far edge of the board stays clear of the scoreboard
 scene.add(new THREE.HemisphereLight(0xffffff, 0xd9d0bd, 1.5));
 const sun = new THREE.DirectionalLight(0xffffff, 1.5); sun.position.set(-60, 90, 50); scene.add(sun);
 const LIGHT_DIR = sun.position.clone().normalize();
@@ -94,6 +95,14 @@ float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f);
 float fbm(vec2 p){ float a=0.5, s=0.0; for(int i=0;i<4;i++){ s+=a*vnoise(p); p*=2.03; a*=0.5; } return s; }
 vec3 L(vec3 c){ return pow(c, vec3(2.2)); }`;
 
+// the same noise read from a small repeating picture (four independent fields, 32 cells across): what is drawn on every
+// frame uses this instead of working the noise out for each pixel, which a phone feels
+const NOISE_TEX = (() => {
+  const S = 256, C = 32, d = new Uint8Array(S * S * 4), r = mulberry32(404), L = Array.from({ length: 4 }, () => Float32Array.from({ length: C * C }, () => r()));
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const fx = x * C / S, fy = y * C / S, i = fx | 0, j = fy | 0, u = smooth(0, 1, fx - i), v = smooth(0, 1, fy - j), i1 = (i + 1) % C, j1 = (j + 1) % C; for (let k = 0; k < 4; k++) { const l = L[k]; d[(y * S + x) * 4 + k] = 255 * ((l[j * C + i] * (1 - u) + l[j * C + i1] * u) * (1 - v) + (l[j1 * C + i] * (1 - u) + l[j1 * C + i1] * u) * v); } }
+  const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+})();
+const TN_GLSL = 'uniform sampler2D uNoise; vec4 tn(vec2 p){ return texture2D(uNoise, p*0.03125); }';
 const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
 const canvasTex = (c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
 
@@ -107,44 +116,6 @@ function paperGrain() {
   $('grain').style.backgroundImage = `url(${c.toDataURL()})`;
 }
 
-// ink trees: three pines and one dotted-leaf tree, painted once into an atlas
-function treeAtlas() {
-  const [c, x] = mkCanvas(1024, 256), rnd = mulberry32(31);
-  const dab = (px, py, w, a) => { x.fillStyle = `rgba(28,27,31,${a})`; x.beginPath(); x.ellipse(px, py, w, w * 0.85, 0, 0, 6.283); x.fill(); };
-  for (let k = 0; k < 4; k++) {
-    const ox = k * 256, base = 250, cx = ox + 128 + (rnd() - 0.5) * 24, h = k === 3 ? 150 : 170 + rnd() * 50, lean = (rnd() - 0.5) * 70;
-    const at = (u) => [cx + lean * u * u + Math.sin(u * 5 + k) * 4, base - h * u];
-    for (let i = 0; i <= 80; i++) { const u = i / 80, [px, py] = at(u); dab(px, py, 7.5 * (1 - u * 0.75) + 1, 0.35 + 0.35 * rnd()); }
-    if (k < 3) {
-      const clump = (ex, ey, cw, ch) => {
-        x.fillStyle = 'rgba(70,82,72,0.30)'; x.beginPath(); x.ellipse(ex, ey, cw * 1.05, ch * 1.1, 0, 0, 6.283); x.fill();
-        x.strokeStyle = 'rgba(20,22,22,0.8)'; x.lineWidth = 1.3;
-        for (let n = 0; n < 70; n++) { const a = rnd() * 6.283, rr = Math.sqrt(rnd()), sx = ex + Math.cos(a) * cw * rr, sy = ey + Math.sin(a) * ch * rr * 0.7 - 2; x.beginPath(); x.moveTo(sx, sy); x.lineTo(sx + (rnd() - 0.5) * 9, sy - 3 - rnd() * 5); x.stroke(); }
-      };
-      const n = 4 + (rnd() * 2 | 0);
-      for (let j = 0; j < n; j++) {
-        const u = 0.42 + 0.5 * j / n + rnd() * 0.04, [bx, by] = at(u), dir = (j % 2 ? 1 : -1) * (0.7 + rnd() * 0.5), len = 22 + rnd() * 40 * (1 - u * 0.4);
-        const ex = bx + dir * len, ey = by - 6 - rnd() * 10;
-        x.strokeStyle = 'rgba(28,27,31,0.85)'; x.lineWidth = 3.2 * (1 - u * 0.5); x.beginPath(); x.moveTo(bx, by); x.quadraticCurveTo(bx + dir * len * 0.5, by - 12, ex, ey); x.stroke();
-        clump(ex, ey, 24 + rnd() * 22, 8 + rnd() * 5);
-      }
-      const [tx, ty] = at(1); clump(tx, ty - 4, 26 + rnd() * 10, 10);
-    } else {
-      for (let n = 0; n < 420; n++) { const a = rnd() * 6.283, rr = Math.sqrt(rnd()), [tx, ty] = at(0.85); const px = tx + Math.cos(a) * 62 * rr, py = ty - 10 + Math.sin(a) * 48 * rr; x.fillStyle = `rgba(24,26,26,${0.25 + rnd() * 0.55})`; x.beginPath(); x.ellipse(px, py, 3 + rnd() * 3, 2 + rnd() * 2, rnd() * 3, 0, 6.283); x.fill(); }
-    }
-  }
-  return canvasTex(c);
-}
-// distant ranges behind the board, three layers fading into mist
-function farRangeTex() {
-  const [c, x] = mkCanvas(2048, 512), n = makeNoise(77);
-  [[0.13, 230, 120], [0.22, 300, 90], [0.34, 370, 60]].forEach(([a, base, amp], li) => {
-    const ridge = (px) => base - amp * (n(px / 260 + li * 9, li) * 0.7 + n(px / 70, li * 3) * 0.3) - (li === 0 ? 60 * Math.max(0, Math.sin(px / 330 + 1)) : 0);
-    const g = x.createLinearGradient(0, base - amp - 60, 0, 512); g.addColorStop(0, `rgba(32,31,35,${a})`); g.addColorStop(0.55, `rgba(32,31,35,${a * 0.35})`); g.addColorStop(1, 'rgba(32,31,35,0)');
-    x.fillStyle = g; x.beginPath(); x.moveTo(0, 512); for (let px = 0; px <= 2048; px += 8) x.lineTo(px, ridge(px)); x.lineTo(2048, 512); x.closePath(); x.fill();
-  });
-  return canvasTex(c);
-}
 function mistTex() {
   const [c, x] = mkCanvas(256, 96), r = mulberry32(5);
   for (let i = 0; i < 26; i++) { const px = 30 + r() * 196, py = 30 + r() * 36, rr = 18 + r() * 30, g = x.createRadialGradient(px, py, 0, px, py, rr); g.addColorStop(0, 'rgba(250,246,238,0.5)'); g.addColorStop(1, 'rgba(250,246,238,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 96); }
@@ -187,91 +158,95 @@ terrTex.minFilter = terrTex.magFilter = THREE.LinearFilter; terrTex.needsUpdate 
 const freshTex = new THREE.DataTexture(new Uint8Array(TN), TW, TH, THREE.RedFormat);
 freshTex.minFilter = freshTex.magFilter = THREE.LinearFilter; freshTex.unpackAlignment = 1; freshTex.needsUpdate = true; // rows of 90 single bytes
 const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uFresh: { value: freshTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uSweepDir: { value: 1 }, uMyst: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
+// what a pigment does to paper it is laid over: its own hue at full strength, so blue stays blue instead of turning grey
+const glaze = (c) => { const m = Math.max(c.r, c.g, c.b, 1e-3); return new THREE.Color(Math.pow(c.r / m, 0.5), Math.pow(c.g / m, 0.5), Math.pow(c.b / m, 0.5)); };
+Object.assign(terrainU, { uNoise: { value: NOISE_TEX }, uBase: { value: null }, uG0: { value: glaze(TEAMS[0].col) }, uG1: { value: glaze(TEAMS[1].col) } });
 const terrainMat = new THREE.ShaderMaterial({
   uniforms: terrainU,
-  vertexShader: `attribute float aForest; attribute float aStone; attribute float aWet; attribute float aMt;
-    varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
-    void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix)*normal); vF = aForest; vS = aStone; vWet = aWet; vMt = aMt; gl_Position = projectionMatrix*viewMatrix*w; }`,
-  fragmentShader: `uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uC0; uniform vec3 uC1; uniform sampler2D uTerr; uniform sampler2D uFresh; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; uniform float uMyst; uniform vec3 uLight; uniform float uT;
-    varying vec3 vW; varying vec3 vN; varying float vF; varying float vS; varying float vWet; varying float vMt;
-    ${NOISE_GLSL}
+  vertexShader: `attribute float aMt; varying vec3 vW; varying float vMt;
+    void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vMt = aMt; gl_Position = projectionMatrix*viewMatrix*w; }`,
+  fragmentShader: `uniform vec3 uPaper; uniform vec3 uC0; uniform vec3 uC1; uniform vec3 uG0; uniform vec3 uG1; uniform sampler2D uBase; uniform sampler2D uTerr; uniform sampler2D uFresh; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; uniform float uMyst; uniform float uT;
+    varying vec3 vW; varying float vMt;
+    ${NOISE_GLSL} ${TN_GLSL}
     void main(){
-      float h = vW.y; vec3 n = normalize(vN); vec2 p = vW.xz;
-      float shade = clamp(0.55 - dot(n, uLight)*0.8, 0.0, 1.0);
-      float slope = 1.0 - n.y;
-      float mount = smoothstep(1.2, 4.0, h);
-      vec2 dv = normalize(n.xz + vec2(1e-4));
-      float streak = vnoise(vec2(dot(p, vec2(-dv.y, dv.x))*0.22, dot(p, dv)*2.0));
-      float grain = fbm(p*0.8);
-      // mountains: dark at the ridge and on the shaded flank, broken by dry-brush texture strokes
-      float ink = mount*(0.16 + 0.6*smoothstep(3.0, 10.0, h)) * (0.4 + 0.95*shade) * (0.5 + 0.75*streak);
-      ink += (1.0-mount)*smoothstep(0.04, 0.3, slope)*shade*0.32*(0.6+0.6*grain);
-      float cl = abs(fract(h*0.4 + grain*0.35) - 0.5);
-      ink += mount*smoothstep(0.045, 0.0, cl)*0.32*smoothstep(0.3, 0.7, streak);
-      float dots = smoothstep(0.80, 0.86, vnoise(p*2.6));
-      ink += dots*(mount*0.5 + vF*0.35);
-      ink += vS*(0.28*smoothstep(0.45, 0.75, vnoise(p*3.1)) + 0.1);
-      ink += vWet*0.06;
-      ink += (1.0-mount)*0.07*smoothstep(0.62, 0.9, vnoise(vec2(p.x*0.12, p.y*1.7)));
-      vec3 col = uPaper;
-      col = mix(col, L(vec3(0.84,0.86,0.75)), (1.0-mount)*0.4*(0.6+0.4*grain)*(1.0-vWet));
-      col = mix(col, L(vec3(0.70,0.77,0.69)), vF*0.5);
-      col = mix(col, L(vec3(0.56,0.65,0.62)), mount*0.35*(1.0-shade));
-      col = mix(col, L(vec3(0.88,0.84,0.74)), vWet*0.5);
-      col = mix(col, uInk, clamp(ink, 0.0, 0.9));
+      float h = vW.y; vec2 p = vW.xz;
+      // the ground itself was painted once, when the board was made (scenery.js)
+      vec3 base = texture2D(uBase, vec2(vW.x/180.0 + 0.5, 0.5 - vW.z/84.0), -0.4).rgb, col = base*base;
       // clouds of mist wrap the feet of the mountains so the peaks float, as in a landscape scroll
-      float mist = smoothstep(0.15, 0.6, vMt) * smoothstep(0.8, 2.0, h) * (1.0 - smoothstep(3.2, 5.5, h)) * smoothstep(0.4, 0.75, fbm(p*0.12 + vec2(uT*0.015, 0.0)));
-      col = mix(col, uPaper, mist*(0.7 + 0.25*uMyst));
+      float foot = smoothstep(0.15, 0.6, vMt) * smoothstep(0.8, 2.0, h) * (1.0 - smoothstep(3.2, 5.5, h));
+      if (foot > 0.0) col = mix(col, uPaper, foot*smoothstep(0.42, 0.75, tn(p*0.16 + vec2(uT*0.02, 0.0)).r*0.65 + tn(p*0.45 + vec2(uT*0.03, 0.0)).g*0.35)*(0.62 + 0.3*uMyst));
       // 기신's board: pale cool ink and a low fog that drifts across the whole field
       if (uMyst > 0.0) {
         col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(0.96, 0.99, 1.03), 0.45*uMyst);
         float fog = smoothstep(0.38, 0.78, fbm(p*0.05 + vec2(uT*0.022, uT*0.008))) * (0.55 + 0.45*smoothstep(1.5, -1.0, h));
         col = mix(col, uPaper*vec3(0.98, 0.99, 1.01), fog*0.7*uMyst);
       }
-      // territory: pigment soaks into the paper with ragged, pooled edges
-      vec2 tuv = vec2(vW.x/180.0 + 0.5, vW.z/84.0 + 0.5) + (vec2(vnoise(p*0.45), vnoise(p*0.45 + 7.0)) - 0.5)*0.012;
+      // territory: pigment soaks into the paper with ragged edges, pale inside and pooled dark where the wash stopped
+      vec2 uv0 = vec2(vW.x/180.0 + 0.5, vW.z/84.0 + 0.5);
+      float n1 = tn(p*0.7).b, n2 = tn(p*2.1).a, n3 = tn(p*0.16 + 5.0).r;
+      vec2 tuv = uv0 + (tn(p*0.45).rg - 0.5)*0.012;
       vec4 tt = texture2D(uTerr, tuv);
-      float e = vnoise(p*0.7)*0.5 + vnoise(p*2.1)*0.25;
+      float e = n1*0.5 + n2*0.25;
       // wet ink spreads a little past the land's edge and sits darker, then dries back to its place and its colour
-      float wet = texture2D(uFresh, tuv + (vec2(vnoise(p*1.3 + 3.0), vnoise(p*1.3 + 9.0)) - 0.5)*0.01).r;
-      float a0 = smoothstep(0.30 + e*0.3 - wet*0.16, 0.46 + e*0.3 - wet*0.1, tt.r), a1 = smoothstep(0.30 + e*0.3 - wet*0.16, 0.46 + e*0.3 - wet*0.1, tt.g);
+      float wet = texture2D(uFresh, tuv + (tn(p*1.3).gb - 0.5)*0.01).r;
+      float lo = 0.30 + e*0.3 - wet*0.16, hi = 0.46 + e*0.3 - wet*0.1;
+      float a0 = smoothstep(lo, hi, tt.r), a1 = smoothstep(lo, hi, tt.g);
       float l0 = smoothstep(0.2, 0.9, tt.b)*(1.0-a0), l1 = smoothstep(0.2, 0.9, tt.a)*(1.0-a1);
-      col *= mix(vec3(1.0), mix(vec3(1.0), uC0, 0.6), a0*(0.75+0.25*grain));
-      col *= mix(vec3(1.0), mix(vec3(1.0), uC1, 0.6), a1*(0.75+0.25*grain));
-      col *= mix(vec3(1.0), mix(vec3(1.0), uC0, 0.22), l0);
-      col *= mix(vec3(1.0), mix(vec3(1.0), uC1, 0.22), l1);
-      col = mix(col, col*uC0*1.4, a0*(1.0-a0)*1.5);
-      col = mix(col, col*uC1*1.4, a1*(1.0-a1)*1.5);
-      float bloom = wet*wet*(0.55 + 0.45*vnoise(p*3.1));
-      col *= mix(vec3(1.0), mix(vec3(1.0), uC0*0.85, 0.55), a0*bloom);
-      col *= mix(vec3(1.0), mix(vec3(1.0), uC1*0.85, 0.55), a1*bloom);
+      col *= mix(vec3(1.0), uG0, 0.17*l0); col *= mix(vec3(1.0), uG1, 0.17*l1);
+      float am = max(a0, a1);
+      if (am > 0.0) {
+        // how deep inside its own land this spot lies, from four looks around it
+        vec2 dx = vec2(0.0185, 0.0), dy = vec2(0.0, 0.040);
+        vec2 ar = (texture2D(uTerr, tuv + dx).rg + texture2D(uTerr, tuv - dx).rg + texture2D(uTerr, tuv + dy).rg + texture2D(uTerr, tuv - dy).rg)*0.25;
+        float own = a0 > a1 ? ar.r : ar.g, inside = smoothstep(0.30, 0.66, own);
+        vec3 gz = a0 > a1 ? uG0 : uG1, dp = a0 > a1 ? uC0 : uC1;
+        float body = 0.44 + 0.13*n3 + 0.05*(n2 - 0.5) - 0.09*inside;                 // the wash, uneven as a wide brush leaves it
+        float pool = (1.0 - inside)*0.34*(0.6 + 0.6*n1);                              // pigment carried to the edge
+        float rim = am*(1.0 - am)*4.0;                                               // and the hard line where it dried
+        // the season's own colour is lifted from under it first, or indigo over autumn ochre dries grey
+        vec3 under = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15)))*vec3(1.05, 1.03, 0.99), 0.62);
+        vec3 lay = under*mix(vec3(1.0), gz, clamp(body + pool, 0.0, 0.92));
+        lay = mix(lay, lay*mix(vec3(1.0), dp*1.6, 0.55), rim*0.62);
+        lay *= 1.0 - 0.10*smoothstep(0.62, 0.86, n2)*(0.5 + 0.5*inside);              // grains caught in the paper
+        float bloom = wet*wet*(0.55 + 0.45*n2);
+        lay *= mix(vec3(1.0), mix(gz, dp*1.3, 0.4), 0.62*bloom);
+        // gold dust along the ink the line has just set
+        lay += L(vec3(0.92,0.70,0.28))*wet*wet*wet*smoothstep(0.86, 0.97, hash(floor(p*5.5)))*0.9;
+        col = mix(col, lay, am);
+      }
       // the golden sweep line and its fading trail
-      float dx = (vW.x - uSweep) * uSweepDir;
-      float line = smoothstep(0.55, 0.0, abs(dx));
-      float trail = dx < 0.0 ? exp(dx*0.2)*0.3 : 0.0;
-      col = mix(col, L(vec3(0.85,0.64,0.24)), uSweepOn*(line*0.9 + trail*0.28));
+      float sx = (vW.x - uSweep) * uSweepDir;
+      float line = smoothstep(0.42, 0.0, abs(sx)), glow = exp(-abs(sx)*0.55);
+      float trail = sx < 0.0 ? exp(sx*0.16) : 0.0;
+      col = mix(col, L(vec3(0.90,0.70,0.30)), uSweepOn*(line*0.92 + glow*0.20 + trail*0.13));
       // the board edge melts into the paper
       float ed = min(min(vW.x + 90.0, 90.0 - vW.x), min(vW.z + 42.0, 42.0 - vW.z));
-      col = mix(uPaper, col, smoothstep(0.0, 10.0, ed));
+      col = mix(uPaper, col, smoothstep(0.0, 9.0, ed + (n1 - 0.5)*5.0));
       gl_FragColor = vec4(col, 1.0);
       #include <colorspace_fragment>
     }`
 });
-const waterU = { uT: { value: 0 }, uPaper: { value: PAPER }, uInk: { value: INK }, uSweep: terrainU.uSweep, uSweepOn: terrainU.uSweepOn };
+const waterU = { uNoise: terrainU.uNoise, uT: { value: 0 }, uPaper: { value: PAPER }, uInk: { value: INK }, uWater: { value: new THREE.Color(0.32, 0.47, 0.52) }, uBase: terrainU.uBase, uSweep: terrainU.uSweep, uSweepOn: terrainU.uSweepOn };
 const waterMat = new THREE.ShaderMaterial({
   uniforms: waterU, transparent: true, depthWrite: false,
   vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
-  fragmentShader: `uniform float uT; uniform vec3 uPaper; uniform vec3 uInk; uniform float uSweep; uniform float uSweepOn; varying vec3 vW;
-    ${NOISE_GLSL}
+  fragmentShader: `uniform float uT; uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uWater; uniform sampler2D uBase; uniform float uSweep; uniform float uSweepOn; varying vec3 vW;
+    vec3 L(vec3 c){ return pow(c, vec3(2.2)); } ${TN_GLSL} ${DEPTH}
     void main(){ vec2 p = vW.xz;
-      float warp = vnoise(vec2(p.x*0.4, p.y*0.12 - uT*0.2))*3.0;
-      float f = sin(p.x*2.6 + warp + sin(p.y*0.3 + uT*0.35)*1.3);
-      float lines = smoothstep(0.88, 0.99, f) * smoothstep(0.35, 0.7, vnoise(vec2(p.x*0.5, p.y*0.35 - uT*0.8)));
-      vec3 col = mix(uPaper, L(vec3(0.60,0.68,0.72)), 0.5);
-      col = mix(col, uInk, lines*0.5);
-      float line = smoothstep(0.55, 0.0, abs(vW.x - uSweep));
-      col = mix(col, L(vec3(0.85,0.64,0.24)), uSweepOn*line*0.8);
-      gl_FragColor = vec4(col, 0.94);
+      float d = clamp((-0.62 - unpackH(texture2D(uBase, vec2(vW.x/180.0 + 0.5, 0.5 - vW.z/84.0)).a))/0.75, 0.0, 1.0);
+      float warp = tn(vec2(p.x*0.4, p.y*0.12 - uT*0.2)).r*3.0;
+      // long threads of current down the middle, and lines that follow the bank and drift away from it, as water is drawn in the old scrolls
+      float f = sin(p.x*2.3 + warp + sin(p.y*0.3 + uT*0.35)*1.3);
+      float cur = smoothstep(0.90, 0.99, f)*smoothstep(0.38, 0.7, tn(vec2(p.x*0.5, p.y*0.35 - uT*0.8)).g)*smoothstep(0.35, 0.7, d);
+      float br = smoothstep(0.35, 0.7, tn(vec2(p.x*0.35 + 9.0, p.y*0.22 - uT*0.16)).b);
+      float bank = smoothstep(0.82, 0.98, sin(d*17.0 - uT*0.55 + tn(p*0.5).a*1.7))*(1.0 - smoothstep(0.35, 0.75, d))*br;
+      vec3 col = mix(uPaper, uWater, 0.34 + 0.46*smoothstep(0.05, 0.9, d) + 0.08*tn(p*vec2(0.5, 0.14) + vec2(0.0, -uT*0.25)).r);
+      col = mix(col, uInk, cur*0.42 + bank*0.30);
+      float glint = smoothstep(0.93, 0.985, tn(vec2(p.x*1.6, p.y*3.4 - uT*0.9)).g)*smoothstep(0.3, 0.6, d); col = mix(col, vec3(0.93), glint*0.55);
+      float line = smoothstep(0.42, 0.0, abs(vW.x - uSweep));
+      col = mix(col, L(vec3(0.90,0.70,0.30)), uSweepOn*line*0.85);
+      float ed = 42.0 - abs(vW.z);
+      gl_FragColor = vec4(col, 0.96*smoothstep(0.0, 9.0, ed + (tn(p*0.7).b - 0.5)*5.0)*smoothstep(0.0, 0.06, d + 0.02));
       #include <colorspace_fragment>
     }`
 });
@@ -336,7 +311,7 @@ const strokeMat = (tm) => new THREE.ShaderMaterial({
 let TREES = null, SEALS = [null, null], BANNERS = [null, null], BLOT = null, MIST = null, FAR = null;
 function buildTeamTextures() {
   for (const tm of [0, 1]) { if (SEALS[tm]) SEALS[tm].dispose(); if (BANNERS[tm]) BANNERS[tm].dispose(); SEALS[tm] = sealTex(tm); BANNERS[tm] = bannerTex(tm); }
-  terrainU.uC0.value.copy(TEAMS[0].col); terrainU.uC1.value.copy(TEAMS[1].col);
+  terrainU.uC0.value.copy(TEAMS[0].col); terrainU.uC1.value.copy(TEAMS[1].col); terrainU.uG0.value.copy(glaze(TEAMS[0].col)); terrainU.uG1.value.copy(glaze(TEAMS[1].col));
 }
 
 // ===================================================================== world (per map)
@@ -385,6 +360,23 @@ const lineOK = (team, x, y) => x > 30 && y > 30 && x < W - 30 && y < H - 30 && l
 // sending soldiers onto the far bank costs more ki
 const kiMult = (team, x, y) => sideOf(x, y) === team ? 1 : 1.5;
 
+// the season of the board: each rival is met in his own (spring to winter, then 기신's mist), a lesson in spring, an online
+// board in the one its seed gives, so both sides see the same; the title wears the season outside the window
+let SEASON = Q.get('season') in SEASONS ? Q.get('season') : seasonNow();
+const seasonFor = (o) => Q.get('season') in SEASONS ? Q.get('season') : o.scenario ? o.scenario.season || 'spring' : o.net ? SEASON_KEYS[(o.seed >>> 0) % 4] : o.opp && o.opp.season ? o.opp.season : seasonNow();
+const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches; // no falling petals, no swaying of the picture
+const AIR = makeAir(), GEESE = makeGeese(), MARKS = makeMarks();
+AIR.visible = !CALM; scene.add(AIR, GEESE, MARKS);
+const inkMark = (kind, x, y, size, ang, col) => { if (!HEADLESS) MARKS.userData.add(kind, toX(x), groundY(x, y) + (kind ? 1.3 : 0.12), toZ(y), size, ang, col, MARKS.material.uniforms.uT.value); };
+// paint the board in the present season: at once for a new board, or over the old one when only the season has changed
+function dressWorld() {
+  if (HEADLESS || !world) return;
+  if (TREES.userData.season !== SEASON) { paintTrees(SEASON, TREES); farRange(SEASON, FAR); TREES.userData.season = SEASON; AIR.userData.season(SEASON, AU.lowPower); waterU.uWater.value.setRGB(...SEASONS[SEASON].water, THREE.SRGBColorSpace); }
+  terrainU.uBase.value = bakeGround(renderer, world.terrain.geometry, SEASON, { noise: NOISE_GLSL, paper: PAPER, ink: INK, light: LIGHT_DIR, small: AU.lowPower });
+  const paper = paperOf(SEASON, PAPER); terrainU.uPaper.value = waterU.uPaper.value = paper; scene.background = paper;
+  world.season = SEASON;
+}
+canvas.addEventListener('webglcontextrestored', () => { if (world) { fitCamera(); dressWorld(); } }); // a painted texture is lost with the context
 function buildWorld() {
   if (world) { scene.remove(world.group); disposeGroup(world.group); }
   const group = new THREE.Group(); scene.add(group);
@@ -447,28 +439,24 @@ function buildWorld() {
 
   // ink trees: dense in forests, scattered on mountain flanks and along the rim
   const rnd = mulberry32(MAP.seed + 99), spots = [];
-  for (const bl of MAP.forests) for (const p of bl) for (let i = 0; i < p.r * 0.45; i++) { const a = rnd() * 6.28, r = Math.sqrt(rnd()) * p.r; spots.push([p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0.9 + rnd() * 0.5]); }
-  for (const bl of MAP.mountains) for (const p of bl) for (let i = 0; i < 3; i++) { const a = rnd() * 6.28, r = p.r * (0.6 + rnd() * 0.9); spots.push([p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0.8 + rnd() * 0.5]); }
-  for (let i = 0; i < 60; i++) { const e = rnd() < 0.5; const x = e ? (rnd() < 0.5 ? 25 + rnd() * 40 : W - 25 - rnd() * 40) : 30 + rnd() * (W - 60); const y = e ? 30 + rnd() * (H - 60) : (rnd() < 0.5 ? 25 + rnd() * 40 : H - 25 - rnd() * 40); spots.push([x, y, 1 + rnd() * 0.6]); }
-  const okTree = (x, y) => { const t = gridT(x, y); if (t === T.RIVER || t === T.BRIDGE || t === T.FORD) return false; for (const k of MAP.home) if (dist(x, y, k.x, k.y) < 80) return false; return Math.abs(x - riverX(MAP, y)) > CFG.riverHalf + 18; };
+  for (const bl of MAP.forests) for (const p of bl) for (let i = 0; i < p.r * 0.42; i++) { const a = rnd() * 6.28, r = Math.sqrt(rnd()) * p.r; spots.push([p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0.9 + rnd() * 0.5, 'wood']); }
+  for (const bl of MAP.mountains) for (const p of bl) for (let i = 0; i < 4; i++) { const a = rnd() * 6.28, r = p.r * (0.6 + rnd() * 0.9); spots.push([p.x + Math.cos(a) * r, p.y + Math.sin(a) * r, 0.75 + rnd() * 0.5, 'rock']); }
+  // along the rim they stand in small groves, not one by one at even steps
+  for (let i = 0; i < 17; i++) { const e = rnd() < 0.42, gx = e ? (rnd() < 0.5 ? 34 : W - 34) : 60 + rnd() * (W - 120), gy = e ? 60 + rnd() * (H - 120) : (rnd() < 0.5 ? 30 : H - 34), n = 1 + (rnd() * 4.4 | 0); for (let k = 0; k < n; k++) spots.push([gx + (rnd() - 0.5) * (e ? 34 : 88), gy + (rnd() - 0.5) * (e ? 88 : 26), 1 + rnd() * 0.55, 'rim']); }
+  for (let i = 0; i < 9; i++) { const y = 60 + rnd() * (H - 120); spots.push([riverX(MAP, y) + (rnd() < 0.5 ? -1 : 1) * (CFG.riverHalf + 24 + rnd() * 12), y, 1 + rnd() * 0.3, 'bank']); }
+  const okTree = (x, y) => { const t = gridT(x, y); if (x < 12 || y < 12 || x > W - 12 || y > H - 12 || t === T.RIVER || t === T.BRIDGE || t === T.FORD) return false; for (const k of MAP.home) if (dist(x, y, k.x, k.y) < 80) return false; for (const by of MAP.bridges) if (Math.abs(y - by) < 46 && Math.abs(x - riverX(MAP, y)) < CFG.riverHalf + 60) return false; return Math.abs(x - riverX(MAP, y)) > CFG.riverHalf + 18; };
   const tspots = spots.filter(([x, y]) => okTree(x, y)).sort((a, b) => a[1] - b[1]);
   const tg = new THREE.PlaneGeometry(1, 1); tg.translate(0, 0.5, 0);
-  const vars = new Float32Array(tspots.length); tg.setAttribute('aVar', new THREE.InstancedBufferAttribute(vars, 1));
-  const treeMat = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms: { map: { value: TREES } },
-    vertexShader: `attribute float aVar; varying vec2 vUv; void main(){ vUv = vec2((uv.x + aVar)/4.0, uv.y);
-      vec4 c = modelViewMatrix*instanceMatrix*vec4(0.0,0.0,0.0,1.0); float sx = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
-      c.xy += position.xy*vec2(sx, sy); gl_Position = projectionMatrix*c; }`,
-    fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); if (t.a < 0.05) discard; gl_FragColor = t; \n#include <colorspace_fragment>\n }'
-  });
+  const vars = new Float32Array(tspots.length), thin = new THREE.InstancedBufferAttribute(new Float32Array(tspots.length), 1); tg.setAttribute('aVar', new THREE.InstancedBufferAttribute(vars, 1)); tg.setAttribute('aThin', thin);
+  const treeMat = treeMaterial(TREES);
   const trees = new THREE.InstancedMesh(tg, treeMat, Math.max(1, tspots.length));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p3 = new THREE.Vector3();
-  tspots.forEach(([x, y, s], i) => { m4.compose(p3.set(toX(x), groundY(x, y) - 0.2, toZ(y)), q.identity(), sc.set(4.2 * s, 4.6 * s, 1)); trees.setMatrixAt(i, m4); vars[i] = gridT(x, y) === T.FOREST && rnd() < 0.3 ? 3 : (rnd() * 3) | 0; });
-  trees.count = tspots.length; trees.frustumCulled = false; group.add(trees);
+  tspots.forEach(([x, y, s, where], i) => { m4.compose(p3.set(toX(x), groundY(x, y) - 0.2, toZ(y)), q.identity(), sc.set(5.0 * s, 5.0 * s, 1)); trees.setMatrixAt(i, m4); vars[i] = treeKind(rnd, where); });
+  trees.count = tspots.length; trees.frustumCulled = false; trees.renderOrder = 2; group.add(trees);
 
   // far ranges and drifting mist
   const far = new THREE.Mesh(new THREE.PlaneGeometry(420, 105), new THREE.MeshBasicMaterial({ map: FAR, transparent: true, depthWrite: false }));
-  far.position.set(0, 26, -H / 20 - 26); group.add(far);
+  far.scale.set(0.62, 0.38, 1); far.position.set(0, 5, -H / 20 - 14); far.renderOrder = -1; group.add(far);
   // drifting banks of mist float beyond the far edge of the board, in front of the distant ranges. None drift over the field:
   // there they washed out the soldiers and the land under them. The mist that wraps the feet of the mountains is painted on the ground.
   const mists = [];
@@ -477,7 +465,8 @@ function buildWorld() {
     s.position.set((rnd() - 0.5) * 200, 3 + rnd() * 4, -H / 20 - 6 - rnd() * 12);
     s.scale.set(30 + rnd() * 25, 9 + rnd() * 5, 1); s.userData.v = (rnd() - 0.5) * 0.6; mists.push(s); group.add(s);
   }
-  world = { group, terrain, water, mists };
+  world = { group, terrain, water, mists, trees, thin, tspots, thinT: 0 };
+  dressWorld();
 }
 
 // ===================================================================== units
@@ -636,6 +625,7 @@ function newGame(mode, keepMap, opts) {
   const sc = opts.scenario || null;
   if (!opts.replay) { SNAPS = []; TURN = null; }
   if (!opts.net && NET.role) netLeave(); // any other game ends a net game
+  SEASON = seasonFor(opts); AU.setSeason(SEASON);
   if (sc && sc.map && MAPSPEC[sc.map]) { const key = 'scenmap:' + sc.map; if (!MAP || MAP.key !== key) { MAP = buildMap(Object.assign({ id: sc.map }, MAPSPEC[sc.map])); MAP.key = key; buildWorld(); } }
   else if (sc) { if (!MAP || MAP.key !== 'scen:' + sc.seed) { MAP = genMap(sc.seed); MAP.key = 'scen:' + sc.seed; buildWorld(); } }
   // The relay's board belongs to this match only. Keep the local map
@@ -644,6 +634,7 @@ function newGame(mode, keepMap, opts) {
   // 'Same terrain' and turning-point replays belong to the finished board,
   // even when a different map was selected in the next rival's setup.
   else if (!keepMap || !MAP || (!opts.sameTerrain && !opts.replay && MAP.key !== mapKey())) { MAP = makeMap(); buildWorld(); }
+  if (world.season !== SEASON) dressWorld();
   clearGame();
   setTeams(); buildTeamTextures();
   const sides = [0, 1].map((tm) => {
@@ -704,6 +695,11 @@ function newGame(mode, keepMap, opts) {
   mindStart();
   // (opening cues wait for a board with no menu over it)
   const stillPlaying = () => !G.over && !uiOpen();
+  { const e = opts.net || sc ? null : mapForce || mapChoice; G.place = e && e.name ? mapName(e) : ''; }
+  if (opp && !AUTOPLAY && !sc && !opts.replay) { // where and with whom: the season, the place, the rival's name, written across the board and gone
+    const el = $('learnIntro'); $('liNo').textContent = [t('season.' + SEASON), G.place].filter(Boolean).join(' · '); $('liTitle').textContent = on(opp, 'name'); $('liTitle').style.color = ''; $('liGoal').textContent = on(opp, 'role'); $('liGoal').style.display = ''; $('liGoal').style.color = 'var(--ink2)';
+    el.classList.remove('go', 'long'); void el.offsetWidth; el.classList.add('go');
+  }
   if (opp && !AUTOPLAY) { loadOppVoice(opp); if (!sc && !opts.replay) G.life.later(() => { if (stillPlaying()) oppSays('hello'); }, 900); }
   if (!sc) G.life.later(() => { if (stillPlaying()) AU.say('battle-start'); }, 300); // a lesson opens with 박 훈장's own words instead
   if (!sc && !AUTOPLAY && G.senteWhy !== 'solo') G.life.later(() => { if (stillPlaying()) toast(t('sente.' + G.senteWhy, { team: TEAMS[G.sente].name, other: TEAMS[1 - G.sente].name }) + (KOMI && G.senteWhy !== 'solo' ? ' ' + t('sente.komi', { other: TEAMS[1 - G.sente].name, komi: KOMI }) : '')); }, 700);
@@ -746,6 +742,7 @@ function clearGame() {
   for (const f of G.flags) scene.remove(f.mesh);
   for (const c of G.cmds) if (c) scene.remove(c.ring);
   atariPool.forEach((r) => { r.visible = false; });
+  for (const R of capRings.splice(0)) { scene.remove(R.m); disposeGroup(R.m); } MARKS.userData.clear(); jolt = 0; $('finSeal').classList.remove('go');
   clearPickFx(); clearSel();
   tutorHide(true);
   G.life.end(); // its delayed voices, hints and scenes go with it
@@ -1588,6 +1585,15 @@ function settleColumn(tx) {
   if (n1) { AU.settle(1, y1 / n1 / TH, panOf(px), n1); const yy = (y1 / n1 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[1].col, Math.min(10, 3 + (n1 >> 1)), 1.2 + n1 * 0.08, 0.8); }
   G.passNew[0] += n0; G.passNew[1] += n1;
 }
+// what one pass of the golden line added to a side's land, shown beside its count: the pay-off of building, once a pass
+function showGain() {
+  if (HEADLESS) return;
+  for (const tm of [0, 1]) {
+    const n = G.passNew[tm]; if (n < 12) continue;
+    const el = $(tm ? 'gainR' : 'gainL'), sc = $(tm ? 'scoreR' : 'scoreL'); el.textContent = '+' + n;
+    for (const [e, c] of [[el, 'go'], [sc, 'up']]) { e.classList.remove(c); void e.offsetWidth; e.classList.add(c); }
+  }
+}
 // after each full sweep: plant a banner on each large territory, take down banners whose ground was lost
 function updateFlags() {
   const S = G.settled, seen = new Uint8Array(TN), q = new Int32Array(TN), want = [];
@@ -1751,7 +1757,7 @@ function updateGame(dt) {
   const sweepU = (G.clock / (SIXTEENTH * SWEEP)) % 1, col = Math.min(TW - 1, Math.floor(sweepU * TW));
   if (G.sweepCol < 0) G.sweepCol = col;
   let guard = 0;
-  while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sente ? TW - 1 - G.sweepCol : G.sweepCol); if (G.sweepCol === TW - 1) { updateFlags(); for (const tm of [0, 1]) if (G.passNew[tm] >= (AU.isFoe(tm) ? 90 : 60)) AU.bloom(tm, G.passNew[tm]); G.passNew = [0, 0]; } } // a bloom for a wide field taken in one pass, not for every pass
+  while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sente ? TW - 1 - G.sweepCol : G.sweepCol); if (G.sweepCol === TW - 1) { updateFlags(); showGain(); for (const tm of [0, 1]) if (G.passNew[tm] >= (AU.isFoe(tm) ? 90 : 60)) AU.bloom(tm, G.passNew[tm]); G.passNew = [0, 0]; } } // a bloom for a wide field taken in one pass, not for every pass
   G.sweepX = G.sente ? (1 - sweepU) * W : sweepU * W;
   // the golden line is shown only while it moves on steadily: at the start of a game, and whenever the beat clock jumps
   // (the game's music taking over from the menu's, or a rival's music still loading the first time he is met), it is
@@ -1861,7 +1867,7 @@ function updateGame(dt) {
       // home ground: as in Go, a framework is hard to invade. Soldiers on their own settled land stand firmer, on the rival's they fall sooner
       { const own = G.settled[tIndex(s.x, s.y)]; if (own === s.team) p *= CFG.homeDef; else if (own === 1 - s.team) p *= CFG.foeDef; }
       if (Math.random() < p) kos.push(s);
-      if (Math.random() < 0.5 * dt) { s.flash = 0.12; if (G.budget.clash-- > 0) AU.clash(s.team, panOf(s.x)); emit(toX((s.x + nearE.x) / 2), groundY(s.x, s.y) + 1, toZ((s.y + nearE.y) / 2), (Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.35, INK, 0.5); }
+      if (Math.random() < 0.5 * dt) { s.flash = 0.12; if (G.budget.clash-- > 0) AU.clash(s.team, panOf(s.x)); emit(toX((s.x + nearE.x) / 2), groundY(s.x, s.y) + 1, toZ((s.y + nearE.y) / 2), (Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.35, INK, 0.5); if (Math.random() < 0.6) inkMark(1, (s.x + nearE.x) / 2, (s.y + nearE.y) / 2, 2.6 + Math.random() * 1.4, (Math.random() - 0.5) * 2.6, INK); }
     } else {
       s.engaged = Math.max(0, s.engaged - dt);
       MV[0] = 0; MV[1] = 0; MV[2] = 1; // the steering of this step, in a scratch array (locals written from a helper would be boxed)
@@ -1941,7 +1947,7 @@ function updateGame(dt) {
     const gone = new Set(kos);
     // the first time our own soldiers fall in numbers inside the rival's land, say why
     if (G.mode === 'ai' && !G.scen) { let n = 0; for (const s of gone) if (s.team === 0 && G.settled[tIndex(s.x, s.y)] === 1) n++; if (n) { G.foeKos = (G.foeKos || 0) + n; if (G.foeKos >= 8) hintOnce('foeLand', t('hint.foeLand'), 2); } }
-    for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); AU.die(s.team, panOf(s.x)); const o = G.sides[1 - s.team]; o.ki = Math.min(CFG.kiMax, o.ki + 0.5); }
+    for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); inkMark(0, s.x, s.y, 2.2 + Math.random() * 1.5, Math.random() * 6.28, TEAMS[s.team].dark); AU.die(s.team, panOf(s.x)); const o = G.sides[1 - s.team]; o.ki = Math.min(CFG.kiMax, o.ki + 0.5); }
     G.soldiers = G.soldiers.filter((s) => !gone.has(s)); G.kos += gone.size;
   }
   G.fightRate += (fights - G.fightRate) * Math.min(1, dt * 1.2);
@@ -2310,7 +2316,7 @@ function netApply(buf) {
     for (const [key, g] of G.holds) if (g.ghost && !on.has(key)) { G.holds.delete(key); scene.remove(g.mesh); g.mesh.material.dispose(); }
   }
   for (const e of h.ev || []) {
-    if (e[0] === 'splash') splash(e[1], e[2], new THREE.Color(e[3]), e[4], e[5], e[6]);
+    if (e[0] === 'splash') { splash(e[1], e[2], new THREE.Color(e[3]), e[4], e[5], e[6]); if (e[4] === 5 && e[3] === INK.getHex()) inkMark(0, e[1], e[2], 2.2 + Math.random() * 1.5, Math.random() * 6.28, INK); } // (a fall: its drops, and the blot it leaves)
     else if (e[0] === 'toast') toast(t(e[1], e[2]));
     else if (e[0] === 'cap') captureFx(e[1], e[2], e[3], e[4], e[5], e[6]);
     else if (e[0] === 'alarm') { AU.alarm(); if (e[1]) AU.say('king-danger', 9); }
@@ -3089,10 +3095,40 @@ function drawGuide(now) {
     else if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
   }
 }
+// the crowns of the trees over soldiers grow thin, so a fight in a wood can be followed (every tenth of a second)
+function thinTrees(dt) {
+  if ((world.thinT -= dt) > 0) return; world.thinT = 0.1;
+  const A = world.thin.array, P = world.tspots; let moved = false;
+  for (let i = 0; i < P.length; i++) {
+    const x = P[i][0], y = P[i][1]; let want = 0;
+    // a crown rises up the screen from its foot, so what it hides stands a little behind it
+    if (G) for (let k = 0; k < 3 && !want; k++) { const c = cellIndex(x, y - 4 - k * 14); if (G.dens[0][c] + G.dens[1][c] > 0) want = 1; }
+    const v = A[i] + (want - A[i]) * 0.3, n = Math.abs(want - v) < 0.02 ? want : v; if (n !== A[i]) { A[i] = n; moved = true; }
+  }
+  if (moved) world.thin.needsUpdate = true;
+}
+// a ring brushed round a band that has just been taken: drawn in one turn of the hand, then let go
+const capRings = [];
+function brushRing(x, y, r, team) {
+  if (HEADLESS || capRings.length > 5) return;
+  const m = ensoMesh(TEAMS[team].col, 0.085); m.position.set(toX(x), groundY(x, y) + 0.5, toZ(y)); m.material.uniforms.prog.value = 0.02; m.scale.setScalar(r / 10 * 2.4); scene.add(m); capRings.push({ m, t: 0, s: r / 10 * 2.4 });
+}
+function drawRings(dt) {
+  for (let i = capRings.length - 1; i >= 0; i--) {
+    const R = capRings[i], u = R.m.material.uniforms; R.t += dt; u.prog.value = Math.min(0.96, 0.02 + 0.96 * smooth(0, 0.32, R.t)); u.alpha.value = 1 - smooth(0.7, 1.5, R.t); R.m.scale.setScalar(R.s * (1 + 0.10 * smooth(0.3, 1.5, R.t)));
+    if (R.t > 1.5) { scene.remove(R.m); disposeGroup(R.m); capRings.splice(i, 1); }
+  }
+}
+// the picture jolts when a big band falls or a king is struck down (never with reduced motion)
+let jolt = 0;
+const shake = (k) => { if (!CALM) jolt = Math.max(jolt, k); };
 function drawFrame(dt) {
   drawSquadMarks();
   const t = performance.now() / 1000;
   waterU.uT.value = t; terrainU.uT.value = t;
+  AIR.material.uniforms.uT.value = t; AIR.material.uniforms.uScale.value = pMat.uniforms.uScale.value; MARKS.material.uniforms.uT.value = t; if (!CALM) GEESE.userData.step(dt, t);
+  if (world && !HEADLESS) { world.trees.material.uniforms.uT.value = CALM ? 0 : t; thinTrees(dt); }
+  drawRings(dt);
   if (world && world.realm) for (const s of world.realm) { if (s.userData.end) continue; s.position.x += s.userData.v * dt; if (s.position.x > 105) s.position.x = -105; if (s.position.x < -105) s.position.x = 105; }
   if (world) for (const s of world.mists) { s.position.x += s.userData.v * dt; if (s.position.x > 110) s.position.x = -110; if (s.position.x < -110) s.position.x = 110; }
   // ink drops
@@ -3180,17 +3216,17 @@ function drawFrame(dt) {
 const FX = !Q.has('lowfx');
 let rt = null;
 const fxCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fxScene = new THREE.Scene();
-const fxU = { tCol: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: camera.near }, uFar: { value: camera.far }, uInk: { value: INK }, uPaper: { value: PAPER }, uLw: { value: 1 } };
+const fxU = { uNoise: { value: NOISE_TEX }, tCol: { value: null }, tDepth: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uNear: { value: camera.near }, uFar: { value: camera.far }, uInk: { value: INK }, uPaper: { value: PAPER }, uLw: { value: 1 } };
 const fxMat = new THREE.ShaderMaterial({
   uniforms: fxU, depthTest: false, depthWrite: false,
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D tCol; uniform sampler2D tDepth; uniform vec2 uRes; uniform float uNear; uniform float uFar; uniform vec3 uInk; uniform vec3 uPaper; uniform float uLw; varying vec2 vUv;
-    ${NOISE_GLSL}
+    ${TN_GLSL}
     float lin(float d){ float z = d*2.0 - 1.0; return 2.0*uNear*uFar/(uFar + uNear - z*(uFar - uNear)); }
     void main(){
       vec2 px = uLw/uRes;
       vec2 q = vUv*uRes/uLw;
-      vec2 uv = vUv + (vec2(vnoise(q*0.045), vnoise(q*0.045 + 17.0)) - 0.5)*px*2.4;
+      vec2 uv = vUv + (tn(q*0.045).rg - 0.5)*px*2.4;
       vec3 c = texture2D(tCol, uv).rgb;
       float r0 = texture2D(tDepth, uv).r;
       float rl = texture2D(tDepth, uv - vec2(px.x, 0.0)).r, rr = texture2D(tDepth, uv + vec2(px.x, 0.0)).r;
@@ -3201,12 +3237,12 @@ const fxMat = new THREE.ShaderMaterial({
         float lap = abs(lin(rl) + lin(rr) + lin(ru) + lin(rd) - 4.0*d0) / d0;
         edge = smoothstep(0.006, 0.02, lap);
       }
-      float press = 0.45 + 0.55*smoothstep(0.2, 0.8, vnoise(q*0.03));
+      float press = 0.45 + 0.55*smoothstep(0.2, 0.8, tn(q*0.03).b);
       // ink spreads a little into the paper around dark strokes
       vec3 mn = min(min(texture2D(tCol, uv + vec2(px.x*1.6, 0.0)).rgb, texture2D(tCol, uv - vec2(px.x*1.6, 0.0)).rgb), min(texture2D(tCol, uv + vec2(0.0, px.y*1.6)).rgb, texture2D(tCol, uv - vec2(0.0, px.y*1.6)).rgb));
       c = mix(c, min(c, mn), 0.3);
       // pigment granulates in the grain of the paper
-      float gran = vnoise(gl_FragCoord.xy*0.8)*0.6 + vnoise(gl_FragCoord.xy*0.21)*0.4;
+      float gran = tn(gl_FragCoord.xy*0.8).a*0.6 + tn(gl_FragCoord.xy*0.21).r*0.4;
       float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
       c *= 1.0 - (gran - 0.5)*0.14*(0.35 + sat*2.5);
       c = mix(c, uInk, edge*press*0.8);
@@ -3320,7 +3356,8 @@ function captureFx(cap, n, x, y, d0, d1) {
     el.className = 'capfx brush' + (n >= 10 ? ' big' : ''); el.style.left = sx + 'px'; el.style.top = sy + 'px'; el.style.color = TEAMS[cap].css;
     el.textContent = t(n >= 10 ? 'cap.big' : 'cap.n', { n }); document.body.appendChild(el); setTimeout(() => el.remove(), 1600);
   }
-  if (n >= 10) AU.bigCapture(n);
+  if (n >= 4) { brushRing(x, y, 34 + Math.sqrt(n) * 11, cap); for (let i = 0; i < Math.min(16, n); i++) { const a = i * 2.4, r = Math.sqrt(i) * 9; if (walkable(x + Math.cos(a) * r, y + Math.sin(a) * r)) inkMark(0, x + Math.cos(a) * r, y + Math.sin(a) * r, 2.6 + Math.random() * 1.8, a, TEAMS[1 - cap].dark); } }
+  if (n >= 10) { AU.bigCapture(n); shake(n >= 20 ? 1.5 : 0.8); }
   if (!two && cap !== ME) { // for the reasons after a loss (lossWhy): when, where, the ki in hand, and where the rest of ours stood
     const band = [0, 0, 0]; for (const s of G.soldiers) if (s.team === ME) band[thirdOf(s.y)]++;
     (G.lostLog || (G.lostLog = [])).push({ left: G.timeLeft, at: G.time, n, x, y, ki: Math.round(G.sides[ME].ki), band, moving: !!G.cmds[ME] });
@@ -3341,7 +3378,47 @@ function captureFx(cap, n, x, y, d0, d1) {
 // after a loss, in plain words, what cost the game: the biggest band of ours taken (when and on which side), and ki left
 // full for a long time; shown under the turning point, whose moment can be played again
 // the result comes up a moment after the end; not if the game was left in the meantime (back to the lobby, say)
-function showOverIn(ms) { G.life.later(() => { if (G.over) showScreen('over'); }, ms); }
+function showOverIn(ms) {
+  if (G.over && !G.scen) G.life.later(() => { $('finSeal').classList.add('go'); AU.finished(); }, 700); // the picture is done: its red seal goes on
+  G.life.later(() => { if (G.over) { takePicture(); showScreen('over'); } }, ms);
+}
+// 그림 간직하기: every finished game is a painting nobody else has. The last board is mounted on a scroll with its season,
+// its place, the count and the day, shown small on the result and large on a touch, to be kept or sent to someone
+let PICTURE = null;
+function takePicture() {
+  PICTURE = null; const b = $('rPic'); b.style.display = 'none';
+  if (HEADLESS || NORENDER || !G || G.scen || !G.over || ['void', 'cut', 'recorded', 'recordedVoid'].includes(G.over.how)) return;
+  try {
+    drawFrame(0); renderFrame(); // (read in the same breath as it is drawn: the board is not kept after the frame is shown)
+    const cw = canvas.width, ch = canvas.height, sy = ch * 0.13, sh = ch * 0.82, w = 1360, h = Math.round(w * sh / cw), side = 212, m = 46, [c, x] = mkCanvas(w + side + m * 3, h + m * 2);
+    const r = mulberry32(3), W2 = c.width, H2 = c.height, brush = (px) => `${px}px "Nanum Brush Script", "Gowun Batang", serif`, text = (px) => `${px}px ${getComputedStyle(document.body).fontFamily}`;
+    x.fillStyle = '#b9a888'; x.fillRect(0, 0, W2, H2); for (let i = 0; i < 2600; i++) { x.fillStyle = `rgba(${r() < 0.5 ? '255,248,230' : '70,50,30'},${0.03 + r() * 0.04})`; const v = r() < 0.5; x.fillRect(r() * W2, r() * H2, v ? 1 : 26, v ? 26 : 1); } // the silk of the mounting
+    const px0 = m, py0 = m, pw = W2 - m * 2; x.fillStyle = 'rgba(60,40,20,.22)'; x.fillRect(px0 + 3, py0 + 4, pw, h); x.fillStyle = '#efe7d6'; x.fillRect(px0, py0, pw, h);
+    x.drawImage(canvas, 0, sy, cw, sh, px0, py0, w, h);
+    // the right edge of the painting melts into the blank paper the words stand on
+    const g = x.createLinearGradient(px0 + w - 130, 0, px0 + w, 0); g.addColorStop(0, 'rgba(239,231,214,0)'); g.addColorStop(1, 'rgba(239,231,214,1)'); x.fillStyle = g; x.fillRect(px0 + w - 130, py0, 130, h); x.fillStyle = '#efe7d6'; x.fillRect(px0 + w, py0, pw - w, h);
+    const cx = px0 + w + (pw - w) / 2 - 18; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = '#201f23';
+    x.font = '104px "Nanum Brush Script", serif'; x.fillText('수', cx, py0 + 100); x.fillText('담', cx + 4, py0 + 190); // (the game's own name, in the face its logo wears in every language)
+    x.fillStyle = '#57524a'; x.font = text(19); let y = py0 + 246; const line = (tx0, f, col, gap) => { x.font = f; x.fillStyle = col; x.fillText(tx0, cx, y, pw - w + 40); y += gap; };
+    line([t('season.' + SEASON), G.place].filter(Boolean).join(' · '), text(19), '#57524a', 44);
+    for (const tm of [0, 1]) line(`${TEAMS[tm].name} ${G.score[tm]}`, brush(40), TEAMS[tm].css, 42);
+    y += 2; if (G.opp) line(on(G.opp, 'name') + (G.over.winner === 0 ? ' 勝' : G.over.winner === 1 ? ' 敗' : ' 和'), '24px "Nanum Brush Script", "Sudam Hanja", serif', '#201f23', 30);
+    line(new Date().toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' }), text(15), '#8d857a', 26);
+    const s = 50, sx = cx - s / 2, sy2 = Math.min(y + 4, py0 + h - s - 16); x.save(); x.translate(sx + s / 2, sy2 + s / 2); x.rotate(-0.05); x.fillStyle = '#b3352a'; x.fillRect(-s / 2, -s / 2, s, s); x.fillStyle = '#f7f1e4'; x.beginPath(); x.arc(-5, -4, 10.5, 0, 7); x.fill(); x.strokeStyle = '#f7f1e4'; x.lineWidth = 3.2; x.beginPath(); x.arc(7, 8, 9.5, 0, 7); x.stroke(); x.restore();
+    PICTURE = c; const th = $('rPicCv'); th.width = 300; th.height = Math.round(300 * H2 / W2); th.getContext('2d').drawImage(c, 0, 0, th.width, th.height); b.style.display = '';
+  } catch (_) { PICTURE = null; } // a phone out of memory still shows its result
+}
+const pictureFile = () => new Promise((ok) => PICTURE.toBlob((b) => ok(new File([b], 'sudam-painting.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.93));
+const canSend = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'sudam-painting.jpg', { type: 'image/jpeg' })] }); } catch (_) { return false; } };
+function openPicture() {
+  if (!PICTURE) return; const v = $('picCv'); v.width = PICTURE.width; v.height = PICTURE.height; v.getContext('2d').drawImage(PICTURE, 0, 0);
+  $('picSave').textContent = t(canSend() && !isPC() ? 'pic.send' : 'pic.save'); $('picSave').style.display = PLATFORM === 'web' || canSend() ? '' : 'none'; go('picture');
+}
+async function keepPicture() {
+  if (!PICTURE) return; const f = await pictureFile();
+  if (canSend() && !isPC()) { try { await navigator.share({ files: [f], title: 'SUDAM' }); } catch (_) { /* put away without sending */ } return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = `sudam-${new Date().toISOString().slice(0, 10)}.jpg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 const THIRDS = ['top', 'mid', 'bot'], thirdOf = (y) => y < H / 3 ? 0 : y > H * 2 / 3 ? 2 : 1;
 const bigLoss = () => (G.lostLog || []).slice().sort((a, b) => b.n - a.n)[0];
 function lossWhy() {
@@ -3455,7 +3532,7 @@ function hintOnce(key, text, times) { if ((HINTS[key] || 0) >= (times || 1)) ret
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
-const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
+const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online', 'picture'];
 const back = {};
 let cancelScene;
 // the screen on view is a scope too: what it schedules ends when another screen takes its place
@@ -3829,7 +3906,7 @@ function previewSetupMap() {
   rerollMap();
   // The result screen still needs its game and terrain if setup is cancelled.
   // Preview the next terrain on the minimap until Start commits the change.
-  if (!G?.over && (!MAP || MAP.key !== mapKey())) { clearGame(); MAP = makeMap(); buildWorld(); }
+  if (!G?.over) { SEASON = seasonFor({ opp: setupMode === 'ai' ? setupOpp : null }); if (!MAP || MAP.key !== mapKey()) { clearGame(); MAP = makeMap(); buildWorld(); } else if (world.season !== SEASON) dressWorld(); }
 }
 function showMapLine() {
   const c = mapForce || mapChoice, e = c && MAPS.find((x) => x.id === c.id);
@@ -4137,6 +4214,7 @@ function fillResult(o) {
   $('rSmall').textContent = o.small; $('rReason').textContent = o.reason;
   $('rStars').textContent = o.stars == null ? '' : '★'.repeat(o.stars) + '☆'.repeat(3 - o.stars);
   $('rStarRule').textContent = o.starRule || '';
+  $('rPic').style.display = 'none'; $('rPicT').textContent = t('pic.see');
   $('rTurn').textContent = [o.turn, o.why].filter(Boolean).join('\n');
   const tb = $('rTable');
   if (o.table) {
@@ -4191,6 +4269,7 @@ $('rNew').onclick = resultAction(() => restart());
 $('rReplay').onclick = resultAction(() => { if (TURN) playTurn(TURN); });
 $('rNext').onclick = resultAction(() => { if (nextScen) nextScen.go(); });
 $('rQuit').onclick = resultAction(quitResult);
+$('rPic').onclick = resultAction(openPicture); $('picSave').onclick = keepPicture;
 function quitResult() { AU.hush(); clearGame(); if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; } if (NET.role) { netLeave(); openOnline(); return; } showScreen('title'); }
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pickGround(e) {
@@ -4554,7 +4633,7 @@ const PERF = { u: 0, d: 0, n: 0 };
 async function boot() {
   paperGrain();
   try { await Promise.race([Promise.all([document.fonts.load('80px "Nanum Brush Script"', '수담쪽주송청자대연하'), document.fonts.load('76px "Sudam Hanja"', '氣王勝敗陣'), document.fonts.load('bold 70px "Gowun Batang"', '진')]), new Promise((r) => setTimeout(r, 2500))]); } catch (_) { /* fonts optional */ }
-  TREES = treeAtlas(); FAR = farRangeTex(); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
+  TREES = paintTrees(SEASON); TREES.userData.season = ''; FAR = farRange(SEASON); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
   buildTeamTextures();
   window.addEventListener('resize', fitCamera);
   await loadMaps();
@@ -4571,7 +4650,7 @@ async function boot() {
     const a1 = performance.now();
     drawFrame(dt);
     const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
-    const b = camera.userData.base; if (b) { const tt = now / 1000; camera.position.set(b.x + Math.sin(tt * 0.11) * 1.0, b.y + Math.sin(tt * 0.17) * 0.35, b.z); camera.lookAt(camTarget); }
+    const b = camera.userData.base; if (b) { const tt = now / 1000; camera.position.set(b.x + Math.sin(tt * 0.11) * 1.0, b.y + Math.sin(tt * 0.17) * 0.35, b.z); camera.lookAt(camTarget); if (jolt > 0.01) { camera.position.x += Math.sin(tt * 61) * jolt; camera.position.y += Math.sin(tt * 47 + 1) * jolt * 0.7; jolt *= Math.exp(-dt * 7); } }
     renderFrame(); drawGuide(now);
     requestAnimationFrame(frame);
   };

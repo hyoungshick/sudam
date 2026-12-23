@@ -1,12 +1,13 @@
 // 혼자서: four computer opponents and a hidden fifth. Each has a level (how well it reads the board), a thinking time
 // (how long it takes between moves) and a temperament layered on one of the three base styles.
+// Each is met in his own season (scenery.js), so beating them one after another is also a walk through the year.
 // Portraits are drawn as ink-wash SVG so they match the board.
 
 const INK = '#201f23';
 
 export const OPPONENTS = [
   // the first rival plays the balanced style: builds, guards and now and then walks soldiers toward the king
-  { id: 'dongi', name: '동이', role: '동자승', level: 1, think: [2.6, 4.0], style: 'balanced',
+  { id: 'dongi', season: 'spring', name: '동이', role: '동자승', level: 1, think: [2.6, 4.0], style: 'balanced',
     sty: { line: 1.3, charge: 0.3, chargeMin: 60, guard: 16, invade: 0.15 },
     lvx: { react: 0.65, keep: 6, cmd: true, invade: 0.15, charge: 0.35, guard: 0.9, batch: 0.65 },
     about: '절 마당에서 수담을 어깨너머로 배운 꼬마 스님. 집을 짓다가도 틈이 보이면 슬금슬금 왕 쪽으로 다가옵니다.',
@@ -15,7 +16,7 @@ export const OPPONENTS = [
     plan: '집은 다 지었으니, 이제 왕님 뵈러 가야겠다.', last: '아직 안 끝났어요! 다 같이 가자!',
     // creeps toward the king after a minute; looks at one part of the board at a time and sees a threat elsewhere late
     mind: { sig: 'creep', at: 60, sigDur: 25, focus: 0.75, delay: 3.5 } },
-  { id: 'dolsoe', name: '돌쇠', role: '나무꾼', level: 2, think: [2.2, 3.4], style: 'raider',
+  { id: 'dolsoe', season: 'summer', name: '돌쇠', role: '나무꾼', level: 2, think: [2.2, 3.4], style: 'raider',
     sty: { charge: 0.9, deep: 0.6, guard: 6 },
     about: '힘이 장사인 나무꾼. 손이 생각보다 먼저 나가 왕을 향해 곧장 달려옵니다. 집 단속은 허술합니다.',
     hello: '도끼질이나 수담이나 세게 내리치면 그만이오.', win: '허허, 왕부터 잡으면 되는 것을.', lose: '집 짓는 것도 배워야겠소.',
@@ -23,14 +24,14 @@ export const OPPONENTS = [
     plan: '자, 이제 한번 내리쳐 볼까!', last: '이판사판이다, 전부 왕한테로!',
     mind: { sig: 'rush', at: 30, sigDur: 40, focus: 0.6, delay: 2.5, last: true } },
   // 박 훈장 reads his walls: six candidates, each against two of the rival's best replies
-  { id: 'hunjang', name: '박 훈장', role: '서당 훈장', level: 3, think: [1.1, 1.9], reads: 6, reply: 2, style: 'builder',
+  { id: 'hunjang', season: 'autumn', name: '박 훈장', role: '서당 훈장', level: 3, think: [1.1, 1.9], reads: 6, reply: 2, style: 'builder',
     sty: { guard: 28, reserve: 22, charge: 0.25, chargeMin: 70 },
     about: '서당에서 수담을 가르치는 훈장님. 강과 가장자리에 기대 단단한 집을 짓고 서두르지 않습니다.',
     hello: '집은 가장자리부터, 싸움은 두 눈을 만든 뒤에.', win: '기본이 단단해야 하느니라.', lose: '허, 제자에게 배우는구나.',
     capture: '사활을 모르면 이리 되느니라.', kinghit: '왕 곁이 허술하구나.', danger: '허허, 내가 방심했구나.',
     plan: '먼저 울타리부터 단단히 두르겠네.', last: '이제는 물러설 곳이 없구나.',
     mind: { sig: 'wall', at: 5, sigDur: 60, focus: 0.4, delay: 1.5, last: true } },
-  { id: 'guksu', name: '국수', role: '수담의 고수', level: 5, think: [0.4, 0.8], style: 'balanced',
+  { id: 'guksu', season: 'winter', name: '국수', role: '수담의 고수', level: 5, think: [0.4, 0.8], style: 'balanced',
     sty: { guard: 18 },
     about: '팔도에 이름난 노국수. 형세를 읽어 앞서면 지키고 뒤지면 몰아칩니다.',
     hello: '수담이라, 손으로 나누는 이야기지.', win: '오늘은 내 이야기가 길었네.', lose: '좋은 이야기를 들었네.',
@@ -42,7 +43,7 @@ export const OPPONENTS = [
   // sixteen lines read ahead, each against six of the rival's best replies) and, unlike the cautious 국수, presses the king
   // from the start like 돌쇠, but with reading: the quickest hand, early and frequent deep squads on the far bank, charges from
   // several sides, and little ki parked on guard duty (the all-out attack of the strategy tests, 2026-12-15).
-  { id: 'gisin', name: '기신', role: '수담의 신', level: 5, label: 6, think: [0.28, 0.55], deep: 3.0, reads: 16, reply: 6, hidden: true, map: 'cloud-peaks', realm: 'mist', style: 'balanced',
+  { id: 'gisin', season: 'autumn', name: '기신', role: '수담의 신', level: 5, label: 6, think: [0.28, 0.55], deep: 3.0, reads: 16, reply: 6, hidden: true, map: 'cloud-peaks', realm: 'mist', style: 'balanced',
     sty: { guard: 14, line: 0.6, charge: 1.0, chargeMin: 20, dtapMin: 40, cmd: 0.9, invade: 0.45, deep: 0.85, reserve: 12, relentless: true },
     lvx: { react: 1, keep: 16, charge: 1.1, deep: 1, invade: 0.9, guard: 1 },
     about: '수담의 신. 누구보다 많은 수를 읽고, 처음부터 왕의 숨통을 조여 옵니다.',
