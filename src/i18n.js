@@ -243,6 +243,7 @@ const KO = {
   "praise.2": "잘했어요",
   "praise.3": "바로 그거예요",
   "praise.4": "멋져요",
+  'learn.read': '{title} 마침',
   "cheer.0": "훌륭해요!",
   "cheer.1": "잘했어요!",
   "cheer.2": "좋아요!",

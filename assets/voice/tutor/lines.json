@@ -293,6 +293,12 @@
   "ja": "左上がそなたの欄じゃ。大きな数がそなたの地、つまり取った土地の広さじゃ。囲碁の地と同じよ。",
   "zh": "左上是你的栏。大数字是你的地，也就是占下的地盘大小，和围棋的目一样。"
  },
+ "dr-board-3b": {
+  "ko": "아직 아무것도 두지 않았는데 양쪽 다 9집이지? 왕이 선 자리와 그 둘레는 처음부터 제 집으로 치네. 여기서부터 집을 넓혀 가는 걸세.",
+  "en": "Nothing has been played yet, and both sides already have 9? The ground a king stands on, and just around him, counts as his land from the start. You build out from there.",
+  "ja": "まだ何も打っておらぬのに、どちらも9目あるじゃろう。王の立つ所とそのまわりは、はじめから自分の地に数える。ここから地を広げていくのじゃ。",
+  "zh": "还什么都没下，双方却都已经有9目了吧？王站的地方和他身边一圈，一开始就算自己的地。地盘就从这里往外扩。"
+ },
  "dr-board-4": {
   "ko": "氣 막대는 병사를 부르는 힘일세. 병사 하나에 氣 하나가 들고, 쓰고 나면 저절로 다시 차오르네.",
   "en": "The 氣 bar is your ki, the strength that calls soldiers. Each soldier costs one ki, and it fills again by itself.",
@@ -318,7 +324,7 @@
   "zh": "中间是时钟。一局三分钟，时间到了把地和俘虏加起来，多的一方赢。练习时我先把时钟停住。"
  },
  "dr-board-8": {
-  "ko": "오른편은 동이 칸일세. 늘 두 칸을 견주어 보게. 이기는 길은 둘, 집을 더 넓히거나 왕을 꺾는 것이네. 이제 손을 써 보세.",
+  "ko": "오른편은 동이 칸일세. 두는 동안 누가 앞서는지 틈틈이 견주어 보게. 이기는 길은 둘, 집을 더 넓히거나 왕을 꺾는 것이네. 이제 손을 써 보세.",
   "en": "On the right is Dongi's panel. Always compare the two. There are two ways to win: hold more land, or bring down the king. Now let us use our hands.",
   "ja": "右はトンイの欄じゃ。いつも二つを見比べなされ。勝つ道は二つ、地を広くするか王を倒すかじゃ。さあ、手を動かしてみよう。",
   "zh": "右边是童伊的栏。要常常比一比两边。赢的路有两条：地更大，或者打倒王。现在动手试试吧。"
@@ -659,6 +665,12 @@
   "ja": "石原は歩けるが、山と同じく落款も線も置けぬ。印をつけた石原を押してみなされ。",
   "zh": "石滩可以走，但和山一样，落款和线都不能放。按一下标记的石滩试试。"
  },
+ "dr-terrain-4b": {
+  "ko": "돌밭은 걸을 수는 있지만, 산처럼 낙관도 선도 둘 수 없네.",
+  "en": "Stony ground can be walked on, but like a mountain it takes neither seal nor line.",
+  "ja": "石原は歩けるが、山と同じく落款も線も置けぬ。",
+  "zh": "石滩可以走，但和山一样，既不能盖落款，也不能画线。"
+ },
  "dr-terrain-5": {
   "ko": "이번엔 우리 무리를 산 너머로 보내 보게. 무리 곁을 두 번 톡톡 누르되, 두 번째에 손을 떼지 말고 표시한 곳까지 끌어다 놓게.",
   "en": "Now send our band over the mountain. Tap twice beside the band, keep the second tap down, and drag to the marked spot.",
@@ -701,6 +713,12 @@
   "ja": "橋は平地のように速いが幅が狭く、一列になって渡る。一列で渡ってくる敵を橋の端で囲めば、囲んだ方が有利じゃ。",
   "zh": "桥上走得和平地一样快，但很窄，只能排成一列过。在桥头把排队过来的敌人围住，围的一方占优。"
  },
+ "dr-cross-2b": {
+  "ko": "다리는 평지처럼 빠르지만, 폭이 좁아 줄지어 건너야 하네.",
+  "en": "A bridge is as quick as level ground, but it is narrow, so soldiers must cross in a file.",
+  "ja": "橋は平地と同じく速いが、幅が狭いゆえ列になって渡らねばならぬ。",
+  "zh": "桥上走得和平地一样快，但桥面窄，只能排成一列过去。"
+ },
  "dr-cross-3": {
   "ko": "여울은 넓지만 걸음이 절반 아래로 느려지고, 물속에 선 병사는 잘 쓰러지네. 여울로 건너오는 적은 강둑에서 맞게.",
   "en": "The ford is wide, but soldiers wade at less than half pace, and those standing in the water fall easily. Meet enemies crossing the ford on the bank.",
@@ -713,6 +731,12 @@
   "ja": "橋と浅瀬の上には落款も線も置けぬ。印をつけた橋の上を押してみなされ。",
   "zh": "桥上和浅滩上都不能放落款和线。按一下标记的桥试试。"
  },
+ "dr-cross-4b": {
+  "ko": "다리 위에는 아무것도 놓을 수 없으니, 다리 끝 앞에 반원으로 진을 치네. 점선을 따라 그어 보게.",
+  "en": "Nothing can be placed on a bridge, so we set a half ring in front of its end. Draw along the dotted line.",
+  "ja": "橋の上には何も置けぬゆえ、橋のたもとの前に半円の陣を張るのじゃ。点線に沿って引いてみなされ。",
+  "zh": "桥上什么都不能放，所以要在桥头前布一个半圆阵。沿着虚线画一画。"
+ },
  "dr-cross-5": {
   "ko": "그래서 다리 끝 앞에 반원으로 진을 치네. 점선을 따라 그어 보게. 적은 병사로도 길목을 막을 수 있지.",
   "en": "So we set a half ring before the end of the bridge. Draw along the dotted line: a few soldiers can shut the crossing.",
@@ -724,6 +748,12 @@
   "en": "So we set a half ring before the end of the bridge. Hold the left mouse button and drag along the dotted line: a few soldiers can shut the crossing.",
   "ja": "だから橋の端の前に半円の陣を張る。マウスの左ボタンを押したまま点線に沿って引いてみなされ。少ない兵でも渡り口をふさげる。",
   "zh": "所以要在桥头前布一个半圆阵。按住鼠标左键沿着虚线拖动。兵不多也能堵住渡口。"
+ },
+ "dr-cross-5b": {
+  "ko": "돌쇠 병사들이 줄지어 다리를 건너오네. 앞선 몇 명씩만 반원 안에서 우리 병사 여럿과 맞붙으니, 둘러싼 쪽이 유리하지. 지켜보게.",
+  "en": "Dolsoe's soldiers are coming over the bridge in a file. Only the few in front meet many of ours inside the half ring, so the side that surrounds has the advantage. Watch.",
+  "ja": "トルセの兵が列になって橋を渡ってくる。先頭の数人ずつが半円の中でこちらの大勢とぶつかるゆえ、囲んだ側が有利なのじゃ。見ていなされ。",
+  "zh": "石头的士兵正排成一列过桥。每次只有前头几个人在半圆里碰上我们一群人，所以围住的一方占便宜。看着吧。"
  },
  "dr-cross-6": {
   "ko": "이것이 다리목일세. 다음 판에서 돌쇠가 다리를 건너 몰려오니, 어느 다리로 오는지 보고 그 끝을 막게.",
