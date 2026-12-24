@@ -3411,9 +3411,9 @@ let toastT = null;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, Math.min(4200, 1400 + Math.max(0, String(msg).length - 16) * 70)); } // a longer reason stays long enough to read
 // A write failure during boot must be shown after the first visible
 // screen; the optional map requests or the ident may outlast a toast.
-let storeWarningPending = false;
+let storeWarningPending = false, storeWarningReady = false;
 onStoreFail(() => {
-  if (!window.__rtsBooted || $('ident')) storeWarningPending = true;
+  if (!storeWarningReady) storeWarningPending = true;
   else {
     // This device-wide warning must follow any feedback from the action
     // that failed, even if that action also changes the visible screen.
@@ -3422,6 +3422,9 @@ onStoreFail(() => {
   }
 });
 function revealStoreWarning() {
+  // The first screen can already accept input while the ident fades out.
+  // Its DOM element is not the lifetime of the startup warning.
+  storeWarningReady = true;
   if (storeWarningPending) { storeWarningPending = false; toast(t('store.off')); }
 }
 probeStore();

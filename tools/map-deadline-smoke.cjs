@@ -20,16 +20,18 @@ const cases = [
   { name:'explicit-body-before-deadline', query:'&map=river-bend', stalls:{index:'headers','river-bend':'near-deadline'}, want:'spec:', explicit:true },
   { name:'storage-denied-healthy', stalls:{}, denied:true, want:'spec:river-bend:' },
   { name:'storage-denied-stalled', stalls:{index:'body'}, denied:true, want:'seed:' },
-  { name:'storage-denied-after-boot', stalls:{}, lateDenied:true, want:'spec:river-bend:' }
+  { name:'storage-denied-after-boot', stalls:{}, lateDenied:true, want:'spec:river-bend:' },
+  { name:'storage-denied-before-ident', stalls:{}, denied:true, ident:true, want:'spec:river-bend:' },
+  { name:'storage-denied-during-ident-fade', stalls:{}, lateDenied:true, ident:true, want:'spec:river-bend:' }
 ];
 async function completed(promise, label) {
   let timer;
   try { return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' did not complete')),15000);})]); }
   finally { clearTimeout(timer); }
 }
-async function mapDeadline(browser, seed = 215, storageOnly = false) {
+async function mapDeadline(browser, seed = 215, storageOnly = false, identOnly = false) {
   const failures = [];
-  for (const c of cases.filter(c=>!storageOnly||c.denied||c.lateDenied)) {
+  for (const c of cases.filter(c=>(!storageOnly||c.denied||c.lateDenied)&&(!identOnly||c.ident))) {
     const page = await browser.newPage({viewport:{width:844,height:390}});
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     let trace = [];
@@ -63,7 +65,7 @@ async function mapDeadline(browser, seed = 215, storageOnly = false) {
             new Promise(resolve=>setTimeout(()=>{trace.push({id,event:'body',at:performance.now()});resolve(maps[id]);},7999)):Promise.resolve(maps[id])});
         };
       },{maps,stalls:c.stalls,denied:c.denied});
-      await page.goto(BASE+'?notitle&nosw&noscene&norender&lang=ko'+(c.query||''),{waitUntil:'domcontentloaded'});
+      await page.goto(BASE+'?nosw&noscene&norender&lang=ko'+(c.ident?'':'&notitle')+(c.query||''),{waitUntil:'domcontentloaded'});
       // Font loading is optional and already limited to 2.5 s. Advance its
       // deadline first, before observing the initial map request.
       await page.clock.fastForward(2500);
@@ -84,11 +86,25 @@ async function mapDeadline(browser, seed = 215, storageOnly = false) {
       // Boot publishes this completion event. Do not poll through RAF
       // while the browser clock is paused; that can stall a valid run.
       await completed(page.evaluate(()=>window.__mapBoot),'map boot');
+      if (c.ident) {
+        assert.equal(await page.evaluate(()=>document.querySelector('#title').classList.contains('hidden')),true,'title must wait for ident');
+        await page.evaluate(()=>{
+          // The ident's timing is independent of actual audio hardware.
+          window.__rts.AU.init = () => {};
+          document.querySelector('#ident').dispatchEvent(new PointerEvent('pointerup',{bubbles:true}));
+        });
+        await page.clock.runFor(3000);
+        assert.equal(await page.evaluate(()=>document.querySelector('#title').classList.contains('hidden')),true,'title must wait through fade start');
+        await page.clock.runFor(400);
+        assert.equal(await page.evaluate(()=>document.querySelector('#ident')?.classList.contains('out')),true,'test must reach the interaction window before the ident DOM is removed');
+        assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('#ident')).pointerEvents),'none','fading ident must not block title controls');
+      }
       assert.equal(await page.evaluate(()=>document.querySelector('#title').classList.contains('hidden')),false,'title not shown after map boot');
       if(c.lateDenied){
         await page.evaluate(()=>{
           Storage.prototype.setItem=function(){throw new DOMException('full','QuotaExceededError');};
-          const r=window.__rts; r.ui.openOpts();
+          const r=window.__rts; document.querySelector('#mOpt').click();
+          if (document.querySelector('#opts').classList.contains('hidden')) throw new Error('settings button did not open');
           document.querySelector('#oMusic').dispatchEvent(new Event('input',{bubbles:true}));
           r.onBack();
         });
@@ -137,4 +153,4 @@ async function mapDeadline(browser, seed = 215, storageOnly = false) {
   assert.deepEqual(failures,[],'map startup deadline regression');
 }
 module.exports=mapDeadline;
-if(require.main===module){const {chromium}=require('playwright-core');(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await mapDeadline(b,215,process.argv[2]==='storage');}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});}
+if(require.main===module){const {chromium}=require('playwright-core');(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await mapDeadline(b,215,process.argv[2]==='storage',process.argv[2]==='ident');}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});}
