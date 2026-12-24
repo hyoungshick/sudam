@@ -266,3 +266,41 @@ export function makeMarks(groundAt) {
   o.userData.clear = () => { for (let i = 0; i < MARKS; i++) B[i * 4 + 2] = -99; at[1].needsUpdate = true; };
   return o;
 }
+
+// ===================================================================== the brush coming down: what a big moment does to the paper
+// one instanced sheet of quads lying on the ground, drawn in one call, each instance worked out from its age alone:
+//   SOAK  a seal pressed, a banner raised: the ink runs out into the paper, darkest along its wet edge, and dries
+//   WAVE  a dry brush swung round once, pushed outwards and torn as it goes
+//   BURST ink flung from a point: tapering strokes, a bead at the end of each
+export const SOAK = 0, WAVE = 1, BURST = 2;
+const IMPACTS = 28, IMPACT_LIFE = [2.6, 0.9, 1.5];
+export function makeImpacts() {
+  const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
+  const A = new Float32Array(IMPACTS * 4), B = new Float32Array(IMPACTS * 4), C = new Float32Array(IMPACTS * 3), at = [A, B, C].map((d, i) => { const b = new THREE.InstancedBufferAttribute(d, i === 2 ? 3 : 4); b.setUsage(THREE.DynamicDrawUsage); return b; });
+  const clear = () => { for (let i = 0; i < IMPACTS; i++) B[i * 4 + 1] = -99; at[1].needsUpdate = true; }; clear();
+  g.setAttribute('aP', at[0]); g.setAttribute('aQ', at[1]); g.setAttribute('aC', at[2]); g.instanceCount = IMPACTS;
+  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: { value: 0 } }, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
+    vertexShader: `attribute vec4 aP; attribute vec4 aQ; attribute vec3 aC; uniform float uT; varying vec2 vP; varying vec3 vC; varying float vK; varying float vL; varying float vSd;
+      void main(){ vP = uv*2.0 - 1.0; vC = aC; vK = aQ.w; vSd = aP.w; vL = (uT - aQ.y)/aQ.z; if (vL < 0.0 || vL > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+        gl_Position = projectionMatrix*modelViewMatrix*vec4(aP.x + position.x*aQ.x, aP.y, aP.z - position.y*aQ.x, 1.0); }`,
+    fragmentShader: `varying vec2 vP; varying vec3 vC; varying float vK; varying float vL; varying float vSd;
+      float hs(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x*p.y); }
+      float vn(vec2 p){ vec2 i = floor(p), f = fract(p), u = f*f*(3.0 - 2.0*f); return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), u.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + 1.0), u.x), u.y); }
+      void main(){ float r = length(vP); if (r > 1.0) discard; vec2 d = vP/max(r, 0.001); float s = vSd*37.0, A;
+        if (vK < 0.5) { float go = 1.0 - exp(-vL*7.0), e = (0.30 + 0.52*go)*(0.78 + 0.34*vn(d*1.7 + s) + 0.16*vn(d*6.0 + s));
+          float wet = exp(-pow((r - e*0.93)/0.055, 2.0)); A = (1.0 - smoothstep(e - 0.05, e + 0.02, r))*(0.20 + 0.16*vn(vP*7.0 + s)) + wet*0.34; A *= (1.0 - smoothstep(0.30, 1.0, vL)); }
+        else if (vK < 1.5) { float go = 1.0 - pow(1.0 - vL, 2.6), R = 0.16 + 0.74*go, w = 0.13*(1.0 - 0.75*vL)*(0.6 + 0.7*vn(d*1.5 + s)), x = (r - R + 0.05*(vn(d*2.2 + s) - 0.5))/w;
+          float hair = smoothstep(0.18 + 0.45*vL, 0.72, vn(vec2(r*46.0, dot(d, vec2(2.0, 1.3)) + s))); A = smoothstep(1.0, 0.25, abs(x))*mix(1.0, hair, 0.45 + 0.55*vL)*(1.0 - smoothstep(0.35, 1.0, vL))*0.72; }
+        else { float n = 13.0, u = (atan(d.y, d.x)/6.28318 + 0.5)*n, id = floor(u), h = hs(vec2(id + 1.0, s)), h2 = hs(vec2(id + 7.0, s + 3.0)), c = (fract(u) - 0.5 - (h2 - 0.5)*0.5)*6.28318/n*r;
+          float go = 1.0 - exp(-vL*13.0), tip = (0.34 + 0.56*h*h)*go, tail = tip*smoothstep(0.10, 0.75, vL)*0.8, w = 0.05*(0.5 + h2)*(1.0 - smoothstep(0.0, 1.0, r/max(tip, 0.01))*0.85);
+          A = (1.0 - smoothstep(w*0.6, w, abs(c)))*step(r, tip)*smoothstep(tail - 0.05, tail + 0.05, r);
+          float bead = length(vec2(c, r - tip - 0.03)); A = max(A, 1.0 - smoothstep(0.012 + 0.018*h2, 0.022 + 0.024*h2, bead));
+          float heart = (0.24 + 0.10*vn(d*3.0 + s))*go; A = max(A, (1.0 - smoothstep(heart*0.7, heart, r))*0.5); A *= 0.8*(1.0 - smoothstep(0.40, 1.0, vL)); }
+        if (A < 0.012) discard; gl_FragColor = vec4(vC, min(A, 1.0));
+        #include <colorspace_fragment>
+      }` });
+  const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 2; let head = 0;
+  o.userData.add = (kind, X, Y, Z, size, col, t) => { const i = head; head = (head + 1) % IMPACTS; A.set([X, Y, Z, Math.random()], i * 4); B.set([size, t, IMPACT_LIFE[kind], kind], i * 4); C.set([col.r, col.g, col.b], i * 3); at.forEach((b) => { b.needsUpdate = true; }); };
+  o.userData.clear = clear;
+  return o;
+}
