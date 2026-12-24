@@ -3409,7 +3409,22 @@ function fitCamera() {
 // ===================================================================== HUD, menu, input
 let toastT = null;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, Math.min(4200, 1400 + Math.max(0, String(msg).length - 16) * 70)); } // a longer reason stays long enough to read
-onStoreFail(() => setTimeout(() => toast(t('store.off')), 600)); probeStore();
+// A write failure during boot must be shown after the first visible
+// screen; the optional map requests or the ident may outlast a toast.
+let storeWarningPending = false;
+onStoreFail(() => {
+  if (!window.__rtsBooted || $('ident')) storeWarningPending = true;
+  else {
+    // This device-wide warning must follow any feedback from the action
+    // that failed, even if that action also changes the visible screen.
+    const notice = new Scope('storage notice');
+    notice.later(() => { toast(t('store.off')); notice.end(); }, 600);
+  }
+});
+function revealStoreWarning() {
+  if (storeWarningPending) { storeWarningPending = false; toast(t('store.off')); }
+}
+probeStore();
 // PC: a small card of the five mouse controls during play (click to fold)
 const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
 let pcKeysLang = '';
@@ -4816,7 +4831,11 @@ async function boot() {
   };
   requestAnimationFrame(frame);
   window.__rtsBooted = true;
-  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); if (PENDING_ROOM && ONLINE_API) openOnline(); });
+  runIdent(() => {
+    if (AUTOPLAY) newGame('ai', true);
+    else { AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); if (PENDING_ROOM && ONLINE_API) openOnline(); }
+    revealStoreWarning();
+  });
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });

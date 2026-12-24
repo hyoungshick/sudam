@@ -17,16 +17,19 @@ const cases = [
   { name:'explicit-body-with-catalog-stall', query:'&map=river-bend', stalls:{index:'headers','river-bend':'body'}, want:'seed:' },
   { name:'all-stalled', stalls:{'*':'headers'}, want:'seed:' },
   { name:'explicit-healthy-catalog-stalled', query:'&map=river-bend', stalls:{index:'body'}, want:'spec:', explicit:true },
-  { name:'explicit-body-before-deadline', query:'&map=river-bend', stalls:{index:'headers','river-bend':'near-deadline'}, want:'spec:', explicit:true }
+  { name:'explicit-body-before-deadline', query:'&map=river-bend', stalls:{index:'headers','river-bend':'near-deadline'}, want:'spec:', explicit:true },
+  { name:'storage-denied-healthy', stalls:{}, denied:true, want:'spec:river-bend:' },
+  { name:'storage-denied-stalled', stalls:{index:'body'}, denied:true, want:'seed:' },
+  { name:'storage-denied-after-boot', stalls:{}, lateDenied:true, want:'spec:river-bend:' }
 ];
 async function completed(promise, label) {
   let timer;
   try { return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label+' did not complete')),15000);})]); }
   finally { clearTimeout(timer); }
 }
-async function mapDeadline(browser, seed = 215) {
+async function mapDeadline(browser, seed = 215, storageOnly = false) {
   const failures = [];
-  for (const c of cases) {
+  for (const c of cases.filter(c=>!storageOnly||c.denied||c.lateDenied)) {
     const page = await browser.newPage({viewport:{width:844,height:390}});
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     let trace = [];
@@ -34,9 +37,10 @@ async function mapDeadline(browser, seed = 215) {
       const epoch = new Date('2026-01-01T00:00:00Z');
       await page.clock.install({time:epoch});
       await page.clock.pauseAt(new Date(+epoch+100));
-      await page.addInitScript(({maps,stalls}) => {
+      await page.addInitScript(({maps,stalls,denied}) => {
         localStorage.setItem('sudam.map','river-bend');
         localStorage.setItem('sudam.scen','{"first-game":1}');
+        if(denied) Storage.prototype.setItem = function(){throw new DOMException('full','QuotaExceededError');};
         const realFetch = window.fetch.bind(window);
         const trace = window.__mapTrace = [];
         let start, booted;
@@ -58,7 +62,7 @@ async function mapDeadline(browser, seed = 215) {
           return Promise.resolve({ok:!!maps[id],json:() => phase==='body'?stall():phase==='near-deadline'?
             new Promise(resolve=>setTimeout(()=>{trace.push({id,event:'body',at:performance.now()});resolve(maps[id]);},7999)):Promise.resolve(maps[id])});
         };
-      },{maps,stalls:c.stalls});
+      },{maps,stalls:c.stalls,denied:c.denied});
       await page.goto(BASE+'?notitle&nosw&noscene&norender&lang=ko'+(c.query||''),{waitUntil:'domcontentloaded'});
       // Font loading is optional and already limited to 2.5 s. Advance its
       // deadline first, before observing the initial map request.
@@ -68,10 +72,12 @@ async function mapDeadline(browser, seed = 215) {
         const elapsed = await page.evaluate(()=>performance.now()-window.__mapTrace[0].at);
         const remaining = 8000 - elapsed;
         assert.ok(remaining > 1, 'fixture reached deadline before assertion');
-        await page.clock.fastForward(remaining-1);
+        if(c.denied) await page.clock.runFor(remaining-1);
+        else await page.clock.fastForward(remaining-1);
         assert.equal(await page.evaluate(()=>window.__mapTrace.some(x=>x.event==='abort')),false,'map request aborted before deadline');
         assert.equal(await page.evaluate(()=>!!window.__rtsBooted),false,'fixture should still be waiting');
-        await page.clock.fastForward(1);
+        if(c.denied) await page.clock.runFor(1);
+        else await page.clock.fastForward(1);
         const atDeadline = await page.evaluate(()=>window.__mapTrace);
         assert.ok(atDeadline.some(x=>x.event==='abort'), 'stalled boot map was not aborted at deadline');
       }
@@ -79,16 +85,37 @@ async function mapDeadline(browser, seed = 215) {
       // while the browser clock is paused; that can stall a valid run.
       await completed(page.evaluate(()=>window.__mapBoot),'map boot');
       assert.equal(await page.evaluate(()=>document.querySelector('#title').classList.contains('hidden')),false,'title not shown after map boot');
+      if(c.lateDenied){
+        await page.evaluate(()=>{
+          Storage.prototype.setItem=function(){throw new DOMException('full','QuotaExceededError');};
+          const r=window.__rts; r.ui.openOpts();
+          document.querySelector('#oMusic').dispatchEvent(new Event('input',{bubbles:true}));
+          r.onBack();
+        });
+        const notice=()=>page.evaluate(()=>({text:document.querySelector('#toast').textContent,opacity:document.querySelector('#toast').style.opacity}));
+        await page.clock.runFor(599);
+        assert.doesNotMatch((await notice()).text,/저장되지 않아요/,'runtime storage notice should follow the action');
+        await page.clock.runFor(1);
+        assert.match((await notice()).text,/저장되지 않아요/);
+        assert.equal((await notice()).opacity,'1','notice survives returning to the title');
+        await page.clock.runFor(4201);
+        assert.equal((await notice()).opacity,'0');
+        await page.evaluate(()=>{const r=window.__rts;r.ui.openOpts();document.querySelector('#oMusic').dispatchEvent(new Event('input',{bubbles:true}));});
+        await page.clock.runFor(600);
+        assert.equal((await notice()).opacity,'0','one storage warning per visit');
+      }
       const got = await page.evaluate(lesson => {
         const r = window.__rts, key = r.MAP.key;
+        const warning = {text:document.querySelector('#toast').textContent,opacity:document.querySelector('#toast').style.opacity};
         if(lesson) r.startScenario(0,true);
-        return {key,name:r.MAP.spec.name,lessonKey:r.MAP.key,trace:window.__mapTrace,
+        return {key,name:r.MAP.spec.name,lessonKey:r.MAP.key,trace:window.__mapTrace,warning,
           selection:localStorage.getItem('sudam.map'),progress:localStorage.getItem('sudam.scen'),
           home:r.MAP.home.length,problems:r.MAP.problems||[]};
       },!!c.lesson);
       trace = got.trace;
       assert.ok(got.key.startsWith(c.want),JSON.stringify({want:c.want,got:got.key}));
       if(c.explicit) assert.equal(got.name,maps['river-bend'].name);
+      if(c.denied){assert.match(got.warning.text,/저장되지 않아요/);assert.equal(got.warning.opacity,'1',JSON.stringify(got.warning));}
       if(c.lesson) assert.ok(got.lessonKey.startsWith('scenmap:'),got.lessonKey);
       assert.equal(got.selection,'river-bend'); assert.equal(got.progress,'{"first-game":1}');
       assert.equal(got.home,2); assert.deepEqual(got.problems,[]);
@@ -110,4 +137,4 @@ async function mapDeadline(browser, seed = 215) {
   assert.deepEqual(failures,[],'map startup deadline regression');
 }
 module.exports=mapDeadline;
-if(require.main===module){const {chromium}=require('playwright-core');(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await mapDeadline(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});}
+if(require.main===module){const {chromium}=require('playwright-core');(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await mapDeadline(b,215,process.argv[2]==='storage');}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});}
