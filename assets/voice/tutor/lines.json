@@ -90,10 +90,10 @@
   "zh": "童伊的地更大。靠着河或边缘再多布些阵。"
  },
  "tut-h_king": {
-  "ko": "왕이 위태롭네. 왕과 적 사이에 진한 낙관을 찍게.",
-  "en": "Your king is in danger. Set a dark seal between the king and the enemy.",
-  "ja": "王が危ないぞ。王と敵の間に濃い落款を押しなされ。",
-  "zh": "王有危险。在王和敌人之间盖一个浓落款。"
+  "ko": "왕이 위태롭네. 왕과 적 사이에 낙관을 찍게.",
+  "en": "Your king is in danger. Set a seal between the king and the enemy.",
+  "ja": "王が危ないぞ。王と敵の間に落款を押しなされ。",
+  "zh": "王有危险。在王和敌人之间盖一个落款。"
  },
  "tut-h_ki": {
   "ko": "기가 넘치네. 아끼지 말고 쓰게.",
@@ -162,10 +162,10 @@
   "zh": "石头不看地，只盯着王。他会过桥蜂拥而来。守住你的王，直到时间结束。"
  },
  "pz-ford-hint": {
-  "ko": "적이 어느 다리로 오는지 보게. 다리 끝을 선으로 막고, 왕 곁에는 진한 낙관을 찍게.",
-  "en": "Watch which bridge they use. Wall off the bridge end with a line, and set dark seals beside the king.",
-  "ja": "敵がどの橋から来るか見なされ。橋のたもとを線でふさぎ、王のそばには濃い落款を押しなされ。",
-  "zh": "看清敌人从哪座桥来。用线封住桥头，在王身边盖下浓印。"
+  "ko": "적이 어느 다리로 오는지 보게. 다리 끝을 선으로 막고, 왕 곁에는 낙관을 찍게.",
+  "en": "Watch which bridge they use. Wall off the bridge end with a line, and set seals beside the king.",
+  "ja": "敵がどの橋から来るか見なされ。橋のたもとを線でふさぎ、王のそばには落款を押しなされ。",
+  "zh": "看清敌人从哪座桥来。用线封住桥头，在王身边盖下落款。"
  },
  "pz-counter-intro": {
   "ko": "돌쇠가 군사를 다 끌고 왔네. 그러니 저쪽 왕 곁은 비었지. 한 손으로는 막고 한 손으로는 치게.",
@@ -552,10 +552,10 @@
   "zh": "你已经会调兵了。这次把一队兵送过河，到童伊的王附近。要冲锋，王附近得有我们的兵。"
  },
  "dr-board-4b": {
-  "ko": "그 아래 '기 +1.0/초'는 한 초에 차오르는 氣일세. 집이 넓을수록 빨리 차니, 집을 넓히는 것이 곧 힘을 기르는 길이네.",
-  "en": "Below it, 'Ki +1.0/s' is how much ki comes back each second. It fills faster the wider your land, so widening your land is how you grow strong.",
-  "ja": "その下の「気 +1.0/秒」は一秒に満ちる気の量じゃ。地が広いほど速く満ちるから、地を広げることが力を養う道じゃ。",
-  "zh": "下面的“气 +1.0/秒”是每秒回复的气。地越大回得越快，所以扩大地盘就是积蓄力量的办法。"
+  "ko": "그 아래 '기 +'로 적힌 숫자는 한 초에 차오르는 氣일세. 집이 넓을수록 빨리 차니, 집을 넓히는 것이 곧 힘을 기르는 길이네.",
+  "en": "Below it, the number after 'Ki +' is how much ki comes back each second. It fills faster the wider your land, so widening your land is how you grow strong.",
+  "ja": "その下の「気 +」の数字は、一秒に満ちる気の量じゃ。地が広いほど速く満ちるから、地を広げることが力を養う道じゃ。",
+  "zh": "下面“气 +”后面的数字，是每秒回复的气。地越大回得越快，所以扩大地盘就是积蓄力量的办法。"
  },
  "dr-land-1": {
   "ko": "오늘은 땅이 어떻게 집이 되는지 보세. 동그라미 친 우리 병사 둘레가 옅게 물들었지? 이것이 세력일세. 세력만으로는 아직 집이 아니네.",
@@ -606,22 +606,22 @@
   "zh": "王也像棋子一样有八个方向的气。看你的王周围的圈，敌人进入的方向，圈就会染色。"
  },
  "dr-king-2": {
-  "ko": "동이 병사가 두 방향을 막았네. 아직은 괜찮네. 네 방향 넘게 막혀야 기력이 닳기 시작하지. 강과 판 가장자리도 막힌 방향으로 치네.",
+  "ko": "동이 병사가 두 방향을 막았네. 아직은 괜찮네. 네 방향 이상 막혀야 기력이 닳기 시작하지. 강과 판 가장자리도 막힌 방향으로 치네.",
   "en": "Dongi's soldiers have blocked two directions. That is still safe: strength starts to wear only when four or more are blocked. The river and the edge of the board count as blocked too.",
   "ja": "トンイの兵が二方向をふさいだ。まだ大丈夫じゃ。四方向以上ふさがれて初めて気力が減り始める。川と盤の端もふさがった方向に数える。",
   "zh": "童伊的兵堵住了两个方向。还没关系，要堵住四个方向以上，气力才开始减少。河和棋盘边缘也算堵住的方向。"
  },
  "dr-king-3": {
-  "ko": "이번엔 다섯 방향일세. 王 막대가 닳는 게 보이나? 여섯이면 더 빨리, 여덟을 다 막으면 단수라 가장 빨리 닳네. 어서 표시한 곳에 진한 낙관을 찍어 왕을 지키게.",
-  "en": "Now five directions. See the 王 bar wearing down? With six it goes faster, and with all eight blocked, atari, fastest of all. Quick, stamp a dark seal on the marked spot to guard your king.",
-  "ja": "今度は五方向じゃ。王の棒が減っておるのが見えるか。六方向ならもっと速く、八方向すべてふさがれれば当たりで最も速く減る。急いで印の所に濃い落款を押して王を守りなされ。",
-  "zh": "这次是五个方向了。看到王条在减少吗？六个方向更快，八个方向全堵住就是叫吃，减得最快。快在标记的地方盖一个浓落款，守住你的王。"
+  "ko": "이번엔 다섯 방향일세. 王 막대가 닳는 게 보이나? 여섯이면 더 빨리, 여덟을 다 막으면 단수라 가장 빨리 닳네. 어서 표시한 곳에 낙관을 찍어 왕을 지키게.",
+  "en": "Now five directions. See the 王 bar wearing down? With six it goes faster, and with all eight blocked, atari, fastest of all. Quick, stamp a seal on the marked spot to guard your king.",
+  "ja": "今度は五方向じゃ。王の棒が減っておるのが見えるか。六方向ならもっと速く、八方向すべてふさがれれば当たりで最も速く減る。急いで印の所に落款を押して王を守りなされ。",
+  "zh": "这次是五个方向了。看到王条在减少吗？六个方向更快，八个方向全堵住就是叫吃，减得最快。快在标记的地方盖一个落款，守住你的王。"
  },
  "dr-king-3-pc": {
-  "ko": "이번엔 다섯 방향일세. 王 막대가 닳는 게 보이나? 여섯이면 더 빨리, 여덟을 다 막으면 단수라 가장 빨리 닳네. 어서 표시한 곳을 마우스 왼쪽 단추로 눌러 진한 낙관을 찍고 왕을 지키게.",
-  "en": "Now five directions. See the 王 bar wearing down? With six it goes faster, and with all eight blocked, atari, fastest of all. Quick, hold the left mouse button on the marked spot to stamp a dark seal and guard your king.",
-  "ja": "今度は五方向じゃ。王の棒が減っておるのが見えるか。六方向ならもっと速く、八方向すべてふさがれれば当たりで最も速く減る。急いで印の所をマウスの左ボタンで押して濃い落款を押し、王を守りなされ。",
-  "zh": "这次是五个方向了。看到王条在减少吗？六个方向更快，八个方向全堵住就是叫吃，减得最快。快用鼠标左键在标记的地方按住，盖一个浓落款守住你的王。"
+  "ko": "이번엔 다섯 방향일세. 王 막대가 닳는 게 보이나? 여섯이면 더 빨리, 여덟을 다 막으면 단수라 가장 빨리 닳네. 어서 표시한 곳을 마우스 왼쪽 단추로 눌러 낙관을 찍고 왕을 지키게.",
+  "en": "Now five directions. See the 王 bar wearing down? With six it goes faster, and with all eight blocked, atari, fastest of all. Quick, hold the left mouse button on the marked spot to stamp a seal and guard your king.",
+  "ja": "今度は五方向じゃ。王の棒が減っておるのが見えるか。六方向ならもっと速く、八方向すべてふさがれれば当たりで最も速く減る。急いで印の所をマウスの左ボタンで押して落款を押し、王を守りなされ。",
+  "zh": "这次是五个方向了。看到王条在减少吗？六个方向更快，八个方向全堵住就是叫吃，减得最快。快用鼠标左键在标记的地方按住，盖一个落款守住你的王。"
  },
  "dr-king-4": {
   "ko": "잘 막았네. 왕을 지키는 병사가 많을수록 적의 힘이 줄지. 그리고 왕 둘레의 자네 집은 성벽일세. 그 안에 들어온 적은 힘이 4분의 1 줄어드네.",
