@@ -3644,6 +3644,7 @@ function showScreen(id) {
   if (id === 'title') refreshTitle();
   if (id === 'roster') maybeReveal();
   AU.setMenu(!G || !!G.over); // menus and results: the calm loop; a game in progress: its own music
+  AU.muffle(!!G && !G.over && id !== null); // a menu over a game in progress (pause, settings, the rulebook from pause)
 }
 function go(id) { back[id] = curScreen; showScreen(id); }
 const uiOpen = () => curScreen !== null;

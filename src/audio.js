@@ -26,7 +26,12 @@ export const AU = {
     // the player's own volume settings sit after the game's music and effects buses, which the game moves itself
     this.musicUser = ctx.createGain(); this.musicUser.gain.value = this.musicVol; this.musicUser.connect(comp);
     this.sfxUser = ctx.createGain(); this.sfxUser.gain.value = this.sfxVol; this.sfxUser.connect(comp);
-    this.music = ctx.createGain(); this.music.gain.value = 0.55; this.music.connect(this.musicUser);
+    // the game's music breathes with the board: a big moment dips it on the beat and lets it swell back (pump), and a
+    // menu laid over a game in progress muffles music and effects alike, as if heard through the paper door (muffle)
+    this.muf = ctx.createBiquadFilter(); this.muf.type = 'lowpass'; this.muf.frequency.value = Math.min(20000, ctx.sampleRate * 0.45); this.muf.Q.value = 0.5; this.muf.connect(comp);
+    this.musicUser.disconnect(); this.musicUser.connect(this.muf); this.sfxUser.disconnect(); this.sfxUser.connect(this.muf);
+    this.pumpG = ctx.createGain(); this.pumpG.connect(this.musicUser);
+    this.music = ctx.createGain(); this.music.gain.value = 0.55; this.music.connect(this.pumpG);
     this.sfx = ctx.createGain(); this.sfx.gain.value = 0.8; this.sfx.connect(this.sfxUser);
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -34,12 +39,12 @@ export const AU = {
     // a large, soft hall
     this.verb = ctx.createConvolver(); this.verb.buffer = buildHall(ctx);
     this.drumSend = ctx.createGain(); this.drumSend.gain.value = 0.55; this.drumSend.connect(this.verb);
-    const vg = ctx.createGain(); vg.gain.value = 0.38; this.verb.connect(vg).connect(comp);
+    const vg = ctx.createGain(); vg.gain.value = 0.38; this.verb.connect(vg).connect(this.muf);
     // ping-pong delay at a dotted eighth
     const dl = ctx.createDelay(1), dr = ctx.createDelay(1), fb = ctx.createGain(), mg = ctx.createChannelMerger(2), dlv = ctx.createGain();
     dl.delayTime.value = SIXTEENTH * 3; dr.delayTime.value = SIXTEENTH * 3; fb.gain.value = 0.33; dlv.gain.value = 0.28;
     this.delay = ctx.createGain(); this.delay.connect(dl); dl.connect(dr); dr.connect(fb); fb.connect(dl);
-    dl.connect(mg, 0, 0); dr.connect(mg, 0, 1); mg.connect(dlv).connect(comp); dlv.connect(this.verb);
+    dl.connect(mg, 0, 0); dr.connect(mg, 0, 1); mg.connect(dlv).connect(this.muf); dlv.connect(this.verb);
     this.buildAll();
     this.ambience();
     this.loadLoops();
@@ -106,9 +111,20 @@ export const AU = {
     return Math.min(0.12 / rms, 0.95 / (pk || 1), 2.4); // -18 dB RMS, without clipping
   },
   // the music steps back while someone speaks
-  duck(sec) {
-    if (!this.ctx) return; const t = this.ctx.currentTime, g = this.music.gain;
-    g.cancelScheduledValues(t); g.setTargetAtTime(0.3, t, 0.08); g.setTargetAtTime(0.55, t + sec + 0.1, 0.35);
+  duck(sec, at) {
+    if (!this.ctx) return; const now = this.ctx.currentTime, t = Math.max(now, at || now), g = this.music.gain;
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(0.3, t, 0.08); g.setTargetAtTime(0.55, t + sec + 0.1, 0.35);
+  },
+  // a big moment on the board: the music dips on the beat and swells back over half a bar (sidechain pumping)
+  pump(t, depth) {
+    if (!this.pumpG) return; const g = this.pumpG.gain, d = clamp(depth || 0.4, 0, 0.8);
+    g.cancelScheduledValues(t); g.setValueAtTime(1, t); g.linearRampToValueAtTime(1 - d, t + 0.012); g.setTargetAtTime(1, t + 0.03, SIXTEENTH * 1.6);
+  },
+  // a menu over a game in progress: everything as if behind the paper door, opening again when play goes on
+  muffled: false,
+  muffle(on) {
+    if (!this.muf || this.muffled === !!on) return; this.muffled = !!on;
+    this.muf.frequency.setTargetAtTime(on ? 900 : Math.min(20000, this.ctx.sampleRate * 0.45), this.ctx.currentTime, on ? 0.08 : 0.15);
   },
   // one voice at a time: a line that comes while another is being spoken waits for it (a short pause between), a
   // call-out (drop: true) is left out instead of talking over someone, and a wait past maxWait seconds drops the line.
@@ -123,7 +139,7 @@ export const AU = {
     s.buffer = buf; g.gain.value = gain * (buf.lv || (buf.lv = this.voiceGain(buf)));
     s.connect(g); g.connect(this.sfx); if (wet) { const v = this.ctx.createGain(); v.gain.value = wet; g.connect(v).connect(this.verb); }
     s.start(t); s.vg = g; this.vEnd = t + buf.duration; this.vSrcs.push(s); s.onended = () => { this.vSrcs = this.vSrcs.filter((x) => x !== s); };
-    setTimeout(() => this.duck(buf.duration), (t - now) * 1000);
+    this.duck(buf.duration, t);
     return t - now;
   },
   // leaving a game: nothing still waiting to be said carries over to the menus. fade: seconds to let a voice fall away
@@ -204,6 +220,13 @@ export const AU = {
     return this.tension > 0.5 ? this.DARK : this.SECTIONS[this.secIndex(step === undefined ? this.step : step).i]; },
   get CHORDS() { return this.section().chords; },
   get PENTA() { return this.section().scale; },
+  // the effects never name a fixed note: deg() finds the step of the playing scale nearest a note, scn() counts steps from
+  // there (past the top or bottom into the next octave), so a cue written in 평조 stays in key under 계면 and 선계 too
+  deg(n) { const sc = this.PENTA; let b = 0, bd = 1e9; sc.forEach((m, i) => { const d = Math.abs(m - n); if (d < bd) { bd = d; b = i; } }); return b; },
+  scn(i) { const sc = this.PENTA, L = sc.length, o = Math.floor(i / L); return sc[i - o * L] + 12 * o; },
+  // a run of the same deed in quick succession (seals, captures) climbs, as a chain does in Lumines: how far up it is now
+  runs: {},
+  chain(k, t, max) { const R = this.runs[k], n = R && t - R.t < SIXTEENTH * 32 ? Math.min(max, R.n + 1) : 0; this.runs[k] = { n, t }; return n; },
   schedule() { while (this.nextTime < this.ctx.currentTime + 0.12) { this.playStep(this.step, this.nextTime); this.step++; this.nextTime += SIXTEENTH; } },
   playStep(s, t) {
     if (this.menu && (this.loops.calm || !this.calmFailed)) return; // the menus belong to the calm loop (the game's own music only if it could not be loaded)
@@ -341,13 +364,13 @@ export const AU = {
   battleOpen() { if (!this.ok()) return; const t = this.qTime(2); [0, 1, 2, 3].forEach((i) => this.buk(t + i * SIXTEENTH, 0.12 + i * 0.05)); this.kkwaeng(t + SIXTEENTH * 4, 0.08); this.gong(t + SIXTEENTH * 4, 0.06, 98); },
   atari(mine, pan) {
     if (!this.ok()) return; const t = this.qTime(1);
-    if (mine) { this.haegeum(81, t, SIXTEENTH * 2, 0.06); this.haegeum(76, t + SIXTEENTH * 2, SIXTEENTH * 3, 0.06); this.woodblock(t, 0.15); this.woodblock(t + SIXTEENTH, 0.15); }
+    if (mine) { const d = this.deg(81); this.haegeum(this.scn(d), t, SIXTEENTH * 2, 0.06); this.haegeum(this.scn(d - 2), t + SIXTEENTH * 2, SIXTEENTH * 3, 0.06); this.woodblock(t, 0.15); this.woodblock(t + SIXTEENTH, 0.15); }
     else if (this.fxRoom(8, 0.9)) { const ch = this.chordNow(); [0, 1, 2, 3].forEach((i) => this.glass(ch[i % ch.length] + 36, t + i * SIXTEENTH / 2, 0.03, pan, 0.6, 1.4)); }
   },
   kingHitAt: 0,
   kingHit(mine, pan) {
-    if (!this.ok()) return; const t = this.now(); if (t - this.kingHitAt < 0.55) return; this.kingHitAt = t;
-    if (mine) { this.kung(t, 0.2); this.kung(t + 0.16, 0.14); } else { this.kkwaeng(t, 0.03); this.glass(this.chordNow()[0] + 36, t, 0.03, pan, 0.4, 1.5); }
+    if (!this.ok()) return; const now = this.now(); if (now - this.kingHitAt < 0.55) return; this.kingHitAt = now; const t = this.qTime(1);
+    if (mine) { this.kung(t, 0.2); this.kung(t + SIXTEENTH, 0.14); this.pump(t, 0.3); } else { this.kkwaeng(t, 0.03); this.glass(this.chordNow()[0] + 36, t, 0.03, pan, 0.4, 1.5); }
   },
   leadChange(toMe) {
     if (!this.ok()) return; const t = this.qTime(2), ch = this.chordNow(), seq = toMe ? [0, 1, 2, 3] : [3, 2, 1, 0];
@@ -362,17 +385,18 @@ export const AU = {
     this.woodblock(t, 0.2); this.kung(t, 0.16);
     ch.slice(0, 3).forEach((n, i) => this.glass(n + 24, t + i * SIXTEENTH / 2, 0.032, (i - 1) * 0.3, 1.2, 0.9));
     this.glass(hi + 12, t + SIXTEENTH * 1.5, 0.042, 0, 1.6, 1.1); this.pluck(hi, t + SIXTEENTH * 1.5, 0.12, 0, this.sfx);
-    if (big) { this.gong(t, 0.06, 98); this.glass(hi + 24, t + SIXTEENTH * 3, 0.026, 0, 2.0, 1.3); }
+    if (big) { this.gong(t, 0.06, 98); this.glass(hi + 24, t + SIXTEENTH * 3, 0.026, 0, 2.0, 1.3); this.pump(t, 0.35); }
   },
   kiFull() { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.glass(ch[0] + 36, t, 0.03, 0, 1.4, 0.8); this.glass(ch[2] + 36, t + SIXTEENTH, 0.025, 0, 1.4, 0.8); },
   // the last ten seconds: one drum stroke per second, louder and higher as it runs out, doubled for the last three
   count(n) {
-    if (!this.ok()) return; const t = this.now(), k = (10 - n) / 9;
-    this.buk(t, 0.24 + k * 0.22); this.deong(t + 0.02, 0.12 + k * 0.14);
-    this.bell(69 + Math.round(k * 12), t, 0.035 + k * 0.03, 0.5, 0, this.sfx);
-    if (n <= 3) { this.kkwaeng(t, 0.05 + (3 - n) * 0.02); this.buk(t + 0.28, 0.3); this.deok(t + 0.28, 0.08); }
+    // (on the sixteenth nearest the clock's second, and the bell climbs the playing scale, a step a second)
+    if (!this.ok()) return; const t = this.qTime(1), k = (10 - n) / 9;
+    this.buk(t, 0.24 + k * 0.22); this.deong(t, 0.12 + k * 0.14);
+    this.bell(this.scn(this.deg(69) + Math.round(k * 5)), t, 0.035 + k * 0.03, 0.5, 0, this.sfx);
+    if (n <= 3) { this.kkwaeng(t, 0.05 + (3 - n) * 0.02); this.buk(t + SIXTEENTH * 2, 0.3); this.deok(t + SIXTEENTH * 2, 0.08); }
   },
-  countEnd() { if (!this.ok()) return; const t = this.now(); this.gong(t, 0.16, 73); this.gong(t + 0.02, 0.1, 110); this.buk(t, 0.55); this.kkwaeng(t, 0.09); },
+  countEnd() { if (!this.ok()) return; const t = this.qTime(1); this.gong(t, 0.16, 73); this.gong(t, 0.1, 110); this.buk(t, 0.55); this.kkwaeng(t, 0.09); this.pump(t, 0.5); },
   timeMark(final) { if (!this.ok()) return; const t = this.qTime(4); this.gong(t, final ? 0.12 : 0.08, final ? 82 : 98); if (final) { this.kkwaeng(t, 0.07); this.buk(t, 0.3); } },
   // ------------------------------------------------------------------ Lumines-style effects
   // Every effect waits for the next sixteenth and takes its pitch from the chord that is playing,
@@ -508,8 +532,8 @@ export const AU = {
     // the rival's seals and any seal on a crowded board get the short version: the woodblock on the beat and one bell.
     // Every seal ringing four or five long bells at once was the bulk of the grinding on a busy board.
     if ((this.playerTeam >= 0 && this.isFoe(team)) || !this.fxRoom(big ? 16 : 13, 1.6)) {
-      if (!this.fxRoom(4, 0.6)) return; const t = this.qTime(2), ch = this.chordNow();
-      this.woodblock(t, this.isFoe(team) ? 0.12 : 0.2); this.glass(ch[0] + 24, t, 0.03, pan, 0.6, 0.8); return;
+      if (!this.fxRoom(4, 0.6)) return; const t = this.qTime(2), ch = this.chordNow(), run = this.isFoe(team) ? 0 : this.chain('seal', t, 6);
+      this.woodblock(t, this.isFoe(team) ? 0.12 : 0.2); this.glass(this.scn(this.deg(ch[0] + 24) + run), t, 0.03, pan, 0.6, 0.8); return;
     }
     if (far) { const t0 = this.qTime(2); this.haegeum(this.chordNow()[0] + 24, t0 - SIXTEENTH, SIXTEENTH * 3, 0.05); this.buk(t0, 0.3); }
     const ctx = this.ctx, now = this.now(), t = this.qTime(2), ch = this.chordNow();
@@ -520,7 +544,9 @@ export const AU = {
     n.connect(bp).connect(ng).connect(this.sfx); n.start(now, Math.random()); n.stop(t + 0.15);
     this.woodblock(t, 0.22); this.kung(t, 0.32);
     ch.slice(0, big ? 5 : 4).forEach((m, i) => { this.glass(m + 24, t + i * 0.028, 0.045, pan, 1.6, 1); if (i < 2) this.pluck(m + 12, t + i * 0.028, 0.1, pan, this.sfx); });
-    if (big) this.glass(ch[0] + 48, t + 0.15, 0.03, pan, 2.0, 1.5);
+    if (big) this.glass(ch[0] + 48, t + SIXTEENTH, 0.03, pan, 2.0, 1.5);
+    // seals set one after another climb: each answers the last a step higher, up to six (Lumines' chain)
+    const run = this.chain('seal', t, 6); if (run) this.glass(this.scn(this.deg(ch[0] + 24) + 2 + run), t + SIXTEENTH, 0.034, pan, 1.4, 1.1);
   },
   spawn(team, pan) { if (this.ok()) this.fxQ.push({ k: 'spawn', team, pan }); },
   die(team, pan) { if (this.ok()) this.fxQ.push({ k: 'die', team, pan }); },
@@ -532,12 +558,12 @@ export const AU = {
     const p = ctx.createStereoPanner ? ctx.createStereoPanner() : null; if (p) p.pan.value = pan || 0;
     n.connect(f).connect(g); (p ? (g.connect(p), p) : g).connect(this.sfx); n.start(t, Math.random()); n.stop(t + 0.18);
   },
-  pop(team, pan) { if (!this.ok() || !this.fxRoom(2, 1)) return; const ch = this.chordNow(); this.voiceAt(team, ch[(Math.random() * ch.length) | 0] + 24, this.now(), 0.03, pan); },
+  pop(team, pan) { if (!this.ok() || !this.fxRoom(2, 1)) return; const ch = this.chordNow(); this.voiceAt(team, ch[(Math.random() * ch.length) | 0] + 24, this.qTime(1), 0.03, pan); },
   clash(team, pan) { if (!this.ok() || !this.fxRoom(2, 0.08)) return; const t = this.now(); this.drum(t, 520 + Math.random() * 200, 420, 0.05, 0.05, 0.03, 1800); },
-  fade(team, pan) { if (!this.ok() || !this.fxRoom(2, 1)) return; const t = this.now(), n = this.PENTA[(Math.random() * 4) | 0] - (team ? 0 : 12); this.voiceAt(team, n, t, 0.04, pan); },
+  fade(team, pan) { if (!this.ok() || !this.fxRoom(2, 1)) return; const t = this.qTime(1), n = this.PENTA[(Math.random() * 4) | 0] - (team ? 0 : 12); this.voiceAt(team, n, t, 0.04, pan); },
   // a captured group: go stones dropped into the bowl
   // a big capture is marked by the drum (ten or more) and the gong (twenty or more), on top of the stones' clatter
-  bigCapture(count) { if (!this.ok()) return; const t = this.now(); this.buk(t, 0.8); this.buk(t + 0.18, 0.55); if (count >= 20) this.gong(t + 0.3, 0.32, 98); },
+  bigCapture(count) { if (!this.ok()) return; const t = this.qTime(1); this.buk(t, 0.8); this.buk(t + SIXTEENTH, 0.55); if (count >= 20) this.gong(t + SIXTEENTH * 2, 0.32, 98); this.pump(t, count >= 20 ? 0.55 : 0.4); },
   capture(count, pan, captorIsFoe) {
     if (!this.ok()) return;
     const ctx = this.ctx, t0 = this.now(), k = Math.min(7, 2 + Math.floor(count / 3));
@@ -549,20 +575,22 @@ export const AU = {
       n.connect(f).connect(g); (p ? (g.connect(p), p) : g).connect(this.sfx); g.connect(this.verb); n.start(t, Math.random()); n.stop(t + 0.03);
       const o = ctx.createOscillator(), og = ctx.createGain(); o.frequency.value = 2100 + Math.random() * 400; og.gain.setValueAtTime(0.05, t); og.gain.exponentialRampToValueAtTime(0.0005, t + 0.03); o.connect(og).connect(this.sfx); o.start(t); o.stop(t + 0.04);
     }
-    this.gong(t0 + 0.05, 0.05, 147);
+    // (the stones' clatter above is the hand, at once; what follows is music, on the grid)
     const t = this.qTime(1), ch = this.chordNow(), run = []; for (const o of [24, 36, 48]) for (const n of ch) run.push(n + o); run.sort((a, b) => a - b);
-    const m = Math.min(run.length, 6 + Math.floor(count / 4));
-    // the side that captured hears the run climb; the side that lost the group hears it fall
-    const up = !captorIsFoe;
-    for (let i = 0; i < m; i++) this.glass(up ? run[i] : run[m - 1 - i], t + i * SIXTEENTH / 2, 0.045, (pan || 0) + Math.sin(i) * 0.4, 1.2, up ? 1.3 : 0.7);
+    this.gong(t, 0.05, 147);
+    // the side that captured hears the run climb, starting higher with each capture that follows close on the last;
+    // the side that lost the group hears it fall
+    const up = !captorIsFoe, lift = up ? Math.min(4, this.chain('cap', t, 4)) : 0, m = Math.min(run.length - lift, 6 + Math.floor(count / 4));
+    for (let i = 0; i < m; i++) this.glass(up ? run[i + lift] : run[m - 1 - i], t + i * SIXTEENTH / 2, 0.045, (pan || 0) + Math.sin(i) * 0.4, 1.2, up ? 1.3 : 0.7);
   },
-  alarm() { if (!this.ok()) return; const t = this.now(); this.gong(t, 0.09, 110); this.bell(81, t + SIXTEENTH, 0.04, 1.2, 0, this.sfx); this.bell(76, t + SIXTEENTH * 3, 0.035, 1.2, 0, this.sfx); },
+  alarm() { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(81); this.gong(t, 0.09, 110); this.bell(this.scn(d), t + SIXTEENTH, 0.04, 1.2, 0, this.sfx); this.bell(this.scn(d - 2), t + SIXTEENTH * 3, 0.035, 1.2, 0, this.sfx); },
   // the seal goes on the finished painting: wood on stone, and the hall answers
-  finished() { if (!this.ok()) return; const t = this.now(), ch = this.SECTIONS[0].chords[0]; this.woodblock(t, 0.4); this.kung(t, 0.5); ch.slice(1).forEach((n, i) => this.glass(n + 24, t + 0.12 + i * 0.07, 0.03, (i - 1.5) * 0.3, 2.4, 0.8)); },
-  flagUp(team, pan) { if (!this.ok()) return; const t = this.now(); this.gong(t, 0.07, team ? 131 : 98); this.voiceAt(team, 74, t + 0.1, 0.06, pan); this.voiceAt(team, 81, t + 0.2, 0.05, pan); },
-  flagDown(team, pan) { if (!this.ok()) return; const t = this.now(); this.voiceAt(team, 69, t, 0.05, pan); this.voiceAt(team, 62, t + 0.12, 0.05, pan); },
-  charge(team, pan) { if (!this.ok()) return; const t = this.now(); this.buk(t, 0.35); this.deong(t + SIXTEENTH, 0.3); this.deong(t + SIXTEENTH * 2, 0.3); [62, 66, 69, 74].forEach((n, i) => this.voiceAt(team, n + 12, t + i * 0.05, 0.05, pan)); },
-  cmd(team, pan) { if (!this.ok()) return; const t = this.now(); [74, 78, 81].forEach((n, i) => this.voiceAt(team, n, t + i * 0.06, 0.035, pan)); },
+  finished() { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.woodblock(t, 0.4); this.kung(t, 0.5); ch.slice(1).forEach((n, i) => this.glass(n + 24, t + 0.12 + i * 0.07, 0.03, (i - 1.5) * 0.3, 2.4, 0.8)); },
+  flagUp(team, pan) { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(74); this.gong(t, 0.07, team ? 131 : 98); this.voiceAt(team, this.scn(d), t + SIXTEENTH / 2, 0.06, pan); this.voiceAt(team, this.scn(d + 2), t + SIXTEENTH, 0.05, pan); },
+  flagDown(team, pan) { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(69); this.voiceAt(team, this.scn(d), t, 0.05, pan); this.voiceAt(team, this.scn(d - 3), t + SIXTEENTH, 0.05, pan); },
+  // the charge: drums on the beat and the chord struck upward; an order: three steps of the scale, a flam apart
+  charge(team, pan) { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.buk(t, 0.35); this.deong(t + SIXTEENTH, 0.3); this.deong(t + SIXTEENTH * 2, 0.3); ch.slice(0, 4).forEach((n, i) => this.voiceAt(team, n + 24, t + i * SIXTEENTH / 3, 0.05, pan)); },
+  cmd(team, pan) { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(74); [0, 1, 2].forEach((k) => this.voiceAt(team, this.scn(d + k), t + k * SIXTEENTH / 2.5, 0.035, pan)); },
   // territory settled by the golden line: the columns it settles within one sixteenth are gathered and played as one
   // note on the grid, louder and fuller the more land there is, and a sweep through a wide field climbs the scale
   // step by step (as clearing a long run does in Lumines); the rival's land answers on bells, a little softer
@@ -589,8 +617,9 @@ export const AU = {
   },
   sting(win) {
     if (!this.ok()) return;
-    const t = this.now() + 0.05, ns = win ? [62, 64, 66, 69, 71, 74, 76, 78, 81, 86] : [81, 78, 74, 71, 69, 66, 62];
-    ns.forEach((n, i) => this.pluck(n, t + i * 0.07, 0.12, (i % 2 ? 0.3 : -0.3), this.sfx));
-    this.gong(t + ns.length * 0.07, 0.12, win ? 98 : 82);
+    // up the playing scale for a win, down it for a loss, a note every half sixteenth from the next beat, the gong on the last
+    const t = this.qTime(2), d = win ? this.deg(62) : this.deg(81), ns = win ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 10] : [0, -1, -3, -4, -5, -6, -8];
+    ns.forEach((k, i) => this.pluck(this.scn(d + k), t + i * SIXTEENTH / 2, 0.12, (i % 2 ? 0.3 : -0.3), this.sfx));
+    this.gong(t + ns.length * SIXTEENTH / 2, 0.12, win ? 98 : 82); if (win) this.pump(t + ns.length * SIXTEENTH / 2, 0.4);
   }
 };

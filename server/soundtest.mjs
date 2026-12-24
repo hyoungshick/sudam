@@ -1,0 +1,138 @@
+// The sound is one piece of music (Lumines style): every effect the board makes lands on the beat clock and takes its
+// notes from the scale and chord that are playing, in every section of the music, under 계면 (danger) and in 선계
+// (기신's board). Played here on a stand-in for the Web Audio graph that records each note: its pitch, when it starts,
+// and whether it reaches a bus anyone hears (a modulator or a vibrato only bends another note).
+import assert from 'node:assert/strict';
+import { loadGame } from './host.mjs';
+
+const R = await loadGame('?notitle&nosw&norender&noscene&seed=11');
+const AU = R.AU;
+const SIXTEENTH = 60 / R.CFG.bpm / 4;
+
+let made = [], perc = false;
+class P {
+  constructor(v) { this.v = v; this.last = v; }
+  get value() { return this.v; }
+  set value(v) { this.v = v; this.last = v; }
+  setValueAtTime(v) { this.last = v; return this; }
+  linearRampToValueAtTime(v) { this.last = v; return this; }
+  exponentialRampToValueAtTime(v) { if (!(v > 0)) throw new Error('exponential ramp to ' + v); this.last = v; return this; }
+  setTargetAtTime(v) { this.last = v; return this; }
+  cancelScheduledValues() { return this; }
+}
+class N {
+  constructor(kind) { this.kind = kind; this.out = []; }
+  connect(d) { this.out.push(d); return d; }
+  disconnect() { this.out = []; }
+}
+class Osc extends N {
+  constructor() { super('osc'); this.frequency = new P(440); this.detune = new P(0); this.perc = perc; }
+  start(t) { this.t0 = t; made.push(this); }
+  stop(t) { this.t1 = t; }
+}
+class Src extends N {
+  constructor() { super('src'); this.playbackRate = new P(1); this.buffer = null; }
+  start(t) { this.t0 = t; made.push(this); }
+  stop(t) { this.t1 = t; }
+}
+const gain = () => Object.assign(new N('gain'), { gain: new P(1) });
+const ctx = {
+  currentTime: 0, sampleRate: 44100, state: 'running',
+  createGain: gain, createOscillator: () => new Osc(), createBufferSource: () => new Src(),
+  createBiquadFilter: () => Object.assign(new N('biquad'), { frequency: new P(350), Q: new P(1), gain: new P(0), type: 'lowpass' }),
+  createStereoPanner: () => Object.assign(new N('pan'), { pan: new P(0) }),
+  createDelay: () => Object.assign(new N('delay'), { delayTime: new P(0) }),
+  createChannelMerger: () => new N('merge'), createConvolver: () => new N('conv'),
+  createBuffer: (c, l, sr) => ({ duration: l / sr, numberOfChannels: c, sampleRate: sr, getChannelData: () => new Float32Array(l) })
+};
+const bus = () => Object.assign(gain(), { bus: true });
+Object.assign(AU, { ctx, on: true, timer: 1, t0: 0.1, menu: false, mystic: false, tension: 0, climax: false, loopNow: null, playerTeam: 0, lowPower: false });
+for (const k of ['music', 'sfx', 'verb', 'delay', 'drumSend']) AU[k] = bus();
+AU.pumpG = gain(); AU.muf = ctx.createBiquadFilter(); AU.noise = { noise: true };
+AU.ks = {}; for (let n = 38; n <= 93; n++) if ([2, 4, 6, 9, 11].includes(n % 12)) AU.ks[n] = { buf: { note: n }, rate: 1 };
+AU.drums = {}; for (const k of ['buk', 'kung', 'deok', 'deong', 'wood', 'kkwaeng', 'jing']) AU.drums[k] = [{ drum: k }, { drum: k }];
+// the drum() sweeps (the knock of 'deny', the click of a clash) are percussion, not notes
+const drum = AU.drum; AU.drum = function (...a) { perc = true; try { return drum.apply(this, a); } finally { perc = false; } };
+
+const heard = (node, seen = new Set()) => { if (!node || seen.has(node)) return false; seen.add(node); if (node.bus) return true; return (node.out || []).some((d) => heard(d, seen)); };
+const midi = (f) => 69 + 12 * Math.log2(f / 440);
+// what one call put out: [{ t, m (a MIDI note, or null for a drum or a gong) }]
+function play(fn) {
+  made = []; AU.fxLive = []; fn();
+  const out = [];
+  for (const o of made) {
+    if (!heard(o)) continue;
+    if (o.kind === 'osc') { if (o.perc || (o.t1 !== undefined && o.t1 - o.t0 < 0.06)) continue; out.push({ t: o.t0, m: midi(o.frequency.last) }); } // (a click shorter than 60 ms has no tune to keep)
+    else if (o.buffer && o.buffer.note !== undefined) out.push({ t: o.t0, m: o.buffer.note + 12 * Math.log2(o.playbackRate.last) });
+    else if (o.buffer && o.buffer.drum) out.push({ t: o.t0, m: null });
+  }
+  return out;
+}
+const onGrid = (t) => { const k = (t - AU.t0) / SIXTEENTH; return Math.abs(k - Math.round(k)) < 1e-6; };
+const pcs = (list) => new Set(list.map((n) => ((Math.round(n) % 12) + 12) % 12));
+
+const CUES = {
+  atariMine: () => AU.atari(true, 0), atariFoe: () => AU.atari(false, 0),
+  kingHitMine: () => { AU.kingHitAt = -9; AU.kingHit(true, 0); }, kingHitFoe: () => { AU.kingHitAt = -9; AU.kingHit(false, 0); },
+  leadToMe: () => AU.leadChange(true), leadAway: () => AU.leadChange(false), kiFull: () => AU.kiFull(),
+  count10: () => AU.count(10), count5: () => AU.count(5), count2: () => AU.count(2), countEnd: () => AU.countEnd(),
+  timeMark: () => AU.timeMark(false), timeFinal: () => AU.timeMark(true),
+  seal: () => { AU.runs = {}; AU.stamp(0, false, 0, false); }, sealBigFar: () => { AU.runs = {}; AU.stamp(0, true, 0, true); }, sealFoe: () => AU.stamp(1, false, 0, false),
+  hold: () => { AU.holdAt = -9; AU.holdNote(9, 0, 0); }, popMine: () => AU.pop(0, 0), popFoe: () => AU.pop(1, 0), fadeMine: () => AU.fade(0, 0), fadeFoe: () => AU.fade(1, 0),
+  captureMine: () => AU.capture(12, 0, false), captureFoe: () => AU.capture(12, 0, true), bigCapture: () => AU.bigCapture(25),
+  alarm: () => AU.alarm(), finished: () => AU.finished(),
+  flagUpMine: () => AU.flagUp(0, 0), flagUpFoe: () => AU.flagUp(1, 0), flagDownMine: () => AU.flagDown(0, 0), flagDownFoe: () => AU.flagDown(1, 0),
+  chargeMine: () => AU.charge(0, 0), chargeFoe: () => AU.charge(1, 0), cmdMine: () => AU.cmd(0, 0), cmdFoe: () => AU.cmd(1, 0),
+  bloomMine: () => AU.bloom(0, 100), bloomFoe: () => AU.bloom(1, 40), win: () => AU.sting(true), lose: () => AU.sting(false),
+  stepFirst: () => AU.stepClear(0), stepLast: () => AU.stepClear(1, true),
+  fx: () => { AU.fxQ = [{ k: 'die', team: 1, pan: 0 }, { k: 'die', team: 0, pan: 0 }, { k: 'spawn', team: 0, pan: 0 }]; const t = AU.t0 + SIXTEENTH * (AU.step + 1); AU.playFx(t, AU.chordNow()); },
+  settle: () => { AU.acc = [null, null]; AU.run = [null, null]; AU.settle(0, 0.4, 0, 16); AU.settle(1, 0.6, 0, 8); AU.playSettle(AU.t0 + SIXTEENTH * (AU.step + 1), 0.085); }
+};
+
+const places = [];
+for (let i = 0; i < 6; i++) places.push({ name: AU.SECTIONS[AU.order[i]].name, step: i * 128 + 21 });
+places.push({ name: AU.DARK.name, step: 37, tension: 1 }, { name: AU.MYSTIC.name, step: 53, mystic: true });
+const wrong = [];
+for (const pl of places) {
+  AU.tension = pl.tension || 0; AU.mystic = !!pl.mystic; AU.step = pl.step;
+  // the moment of the call falls between two sixteenths, as a tap does
+  ctx.currentTime = AU.t0 + SIXTEENTH * pl.step + SIXTEENTH * 0.37;
+  const sec = AU.section(), allowed = pcs([...sec.scale, ...sec.chords.flat()]);
+  assert.equal(sec.name, pl.name);
+  for (const [cue, fn] of Object.entries(CUES)) {
+    const out = play(fn);
+    if (!out.length) { wrong.push(`${pl.name} ${cue}: silent`); continue; }
+    const first = Math.min(...out.map((e) => e.t));
+    if (!onGrid(first)) wrong.push(`${pl.name} ${cue}: starts off the beat (${((first - AU.t0) / SIXTEENTH).toFixed(3)} sixteenths)`);
+    for (const e of out) if (e.m !== null && (Math.abs(e.m - Math.round(e.m)) > 0.3 || !allowed.has(((Math.round(e.m) % 12) + 12) % 12))) { wrong.push(`${pl.name} ${cue}: note ${e.m.toFixed(2)} is not in the key`); break; }
+  }
+}
+assert.deepEqual(wrong, [], 'effects off the beat or out of key:\n' + wrong.join('\n'));
+console.log(`${Object.keys(CUES).length} cues in ${places.length} sections: on the beat and in the key`);
+
+// seals set one after another climb (a chain), and start again from the bottom after a pause
+AU.tension = 0; AU.mystic = false; AU.step = 21; ctx.currentTime = AU.t0 + SIXTEENTH * 21.37; AU.runs = {};
+const top = (out) => Math.max(...out.filter((e) => e.m !== null).map((e) => e.m));
+const tops = [];
+// (the chain's own note is the one a sixteenth after the seal lands; the first seal of a chain has none)
+const answer = (out) => { const t0 = Math.min(...out.map((e) => e.t)), late = out.filter((e) => e.m !== null && Math.abs(e.t - t0 - SIXTEENTH) < 1e-6); return late.length ? top(late) : 0; };
+for (let i = 0; i < 5; i++) { tops.push(answer(play(() => AU.stamp(0, false, 0, false)))); ctx.currentTime += SIXTEENTH * 4; }
+assert.equal(tops[0], 0, 'the first seal of a chain already answers one before it');
+for (let i = 2; i < 5; i++) assert.ok(tops[i] > tops[i - 1], 'a chain of seals does not climb: ' + tops.join(' '));
+ctx.currentTime += SIXTEENTH * 40;
+assert.equal(answer(play(() => AU.stamp(0, false, 0, false))), 0, 'a seal after a long pause still carries on the chain');
+tops.shift();
+// a lesson's steps climb as the day goes on
+assert.ok(top(play(() => AU.stepClear(1))) > top(play(() => AU.stepClear(0))), 'the last step of a day does not sound higher than the first');
+console.log('chains climb: seals ' + tops.map((m) => m.toFixed(0)).join(' > '));
+
+// a voice ducks the music on the audio clock, not by a timer; a big capture pumps the music; a menu muffles everything
+const st = globalThis.setTimeout; let timers = 0; globalThis.setTimeout = (...a) => { timers++; return st(...a); };
+try { AU.vEnd = 0; AU.speak({ duration: 1.2, lv: 1, getChannelData: () => new Float32Array(8) }, 1, 0); } finally { globalThis.setTimeout = st; }
+assert.equal(timers, 0, 'a voice line set a timer to duck the music');
+let pumped = 0; const pg = AU.pumpG.gain.linearRampToValueAtTime; AU.pumpG.gain.linearRampToValueAtTime = function (v, t) { if (v < 1) pumped++; return pg.call(this, v, t); };
+play(() => AU.bigCapture(25)); assert.ok(pumped > 0, 'a big capture does not move the music');
+AU.muffled = false; AU.muffle(true); assert.ok(AU.muf.frequency.last < 2000, 'a menu over the game does not muffle it');
+AU.muffle(false); assert.ok(AU.muf.frequency.last > 15000, 'the muffle stays after the menu closes');
+console.log('voice duck on the audio clock, pump and muffle ok');
+process.exit(0);
