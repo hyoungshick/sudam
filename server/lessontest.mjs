@@ -66,6 +66,61 @@ try {
   }
   assert.deepEqual(wrong, [], 'a move mark points back or lies on the band');
   console.log('move marks lead on from the band: 50 places ok');
+
+  // Every step the player makes (or watches to its end) is answered once, the same way; a step read with 다음 is not.
+  {
+    const seal = R.SCENARIOS.find(s => s.id === 'd-seal');
+    R.newGame('ai', true, { scenario: seal });
+    const C = R.scenarioAPI(), S = C.state, got = [];
+    C.cleared = (at, o) => got.push(o);
+    seal.tick(C); now += 1501; seal.tick(C);
+    C.stats.dark++; now += 600; seal.tick(C);
+    assert.equal(S.i, 1); assert.equal(got.length, 1, 'a made step was not answered'); assert.equal(got[0].gesture, true);
+    assert.ok(got[0].k > 0 && got[0].k <= 1, 'the chime climbs with the steps of the day');
+    S.big = 20; now += 600; seal.tick(C); assert.equal(S.i, 2); assert.equal(got.length, 2);
+    now += 600; R.G.tutorNextAt = now; seal.tick(C);
+    assert.equal(S.i, 3); assert.equal(got.length, 2, 'a step read with 다음 was answered as if made');
+    // the refused press: answered, but not praised
+    R.G.deniedAt = now + 1; now += 600; seal.tick(C);
+    assert.equal(S.i, 4); assert.equal(got.length, 3); assert.equal(got[2].gesture, false, 'a refused press was praised');
+  }
+  // 집과 금빛 선: a band of 동이's with its back to the river is taken with a half ring before 강가의 무리 asks for it,
+  // and 박 훈장 then counts its prisoners; a step only watched offers 다음 after 20 seconds
+  {
+    const land = R.SCENARIOS.find(s => s.id === 'd-land');
+    R.newGame('ai', true, { scenario: land });
+    const C = R.scenarioAPI(), S = C.state, got = [];
+    C.cleared = (at, o) => got.push(o);
+    land.tick(C); now += 1501; land.tick(C);
+    S.i = 2; S.at = now; S.offered = false; S.mid = { x: -1e4, y: 0 };
+    now += 19000; land.tick(C); assert.equal(S.offered, false);
+    now += 1500; land.tick(C); assert.equal(S.offered, true, 'a watched step held the player for more than 20 seconds');
+    S.i = 4; S.at = now; R.G.soldiers = R.G.soldiers.filter(s => s.tag !== 'foe');
+    now += 600; land.tick(C);
+    assert.equal(S.i, 5); assert.equal(got.at(-1).gesture, false, 'a watched step was praised as a gesture');
+    assert.equal(C.tagged('inv'), 8, 'no band came over for the half ring');
+    const inv = C.center('inv'), river = C.riverX(inv.y);
+    assert.ok(Math.abs(river - inv.x) < C.riverHalf + 60, 'the band does not stand with its back to the river');
+    R.G.sides[0].ki = 150; S.told = S.i;
+    const g = land.guide(C); assert.equal(g?.kind, 'path', 'no half ring was shown for the band');
+    R.G.soldiers = R.G.soldiers.filter(s => s.tag !== 'inv'); now += 600; land.tick(C);
+    assert.equal(S.i, 6); assert.equal(got.at(-1).gesture, true);
+    await sleep(400); assert.equal(R.G.tutor?.key, 'tut.capture_ok');
+  }
+  // 다리와 여울: the half ring has to be at the bridge end, or the ten who come over next stand at the bank for ever
+  {
+    const cross = R.SCENARIOS.find(s => s.id === 'd-cross');
+    R.newGame('ai', true, { scenario: cross });
+    const C = R.scenarioAPI(), S = C.state; C.cleared = () => {};
+    cross.tick(C); now += 1501; cross.tick(C);
+    for (let k = 0; k < 3; k++) { now += 600; R.G.tutorNextAt = now; cross.tick(C); }
+    assert.equal(S.i, 3);
+    const b = C.crossings()[0], bx = C.riverX(b), K = R.G.sides[0].king;
+    const line = (x, y) => { R.G.barracks.push({ team: 0, anchors: [[x, y], [x, y + 40]], x, y, total: 5 }); C.stats.line++; now += 600; cross.tick(C); };
+    line(K.x, K.y + 120); assert.equal(S.i, 3, 'a line away from the bridge closed the step');
+    line(bx + (K.x < bx ? -1 : 1) * (C.riverHalf + 30), b); assert.equal(S.i, 4);
+  }
+  console.log('every step is answered the same way; capture taught before 강가의 무리; bridge ring placed ok');
   console.log('delayed tutorial Next and stale narration ok');
 } finally {
   if (originalNow) Object.defineProperty(performance, 'now', originalNow);

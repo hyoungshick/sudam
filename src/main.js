@@ -708,7 +708,7 @@ function newGame(mode, keepMap, opts) {
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
   // noAI: a mission whose rival has sent everything out and has nobody thinking at home
-  G.aiOn = mode === 'ai' && !opts.net && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission || sc.drill))); hudMark([]);
+  G.aiOn = mode === 'ai' && !opts.net && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd', 'nudge'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission || sc.drill))); hudMark([]);
   G.frozen = !!(sc && (sc.puzzle || sc.mission)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory();
@@ -808,7 +808,8 @@ function rebuildThreat() {
 
 // ===================================================================== placement: seals, lines, finger command
 let whySaid = { w: '', t: 0 };
-function sayWhy(w) { const now = performance.now(); if (w === whySaid.w && now - whySaid.t < 5000) return; whySaid = { w, t: now }; toast(w); }
+// (in a lesson 박 훈장 may have just said why himself: then the toast would only repeat him over his words)
+function sayWhy(w) { const now = performance.now(); if (G && now - (G.whySpoke || -1e9) < 300) return; if (w === whySaid.w && now - whySaid.t < 5000) return; whySaid = { w, t: now }; toast(w); }
 function beginHold(id, team, x, y) {
   // If a new down replaces a lost up, close its old wire ID before reuse.
   if (NET.role === 'guest' && G.holds.get(id)?.team === team) cancelHold(id);
@@ -1796,6 +1797,8 @@ function updateGame(dt) {
     sd.cool = Math.max(0, sd.cool - dt / (G.slow || 1)); // the hand's pause after a seal runs on real time, also in a lesson's slow motion
     if (!(G.scen && G.scen.noRegen)) sd.ki = Math.min(CFG.kiMax, sd.ki + kiRate(sd) * dt * (G.scen && G.scen.kiMul ? G.scen.kiMul[sd.team] : 1));
   }
+  // a mission's 훈수 button stirs once the player has sat a while over the board without finding the move
+  if (G.scen && G.scen.mission && !HEADLESS) document.body.classList.toggle('nudge', !G.hinted && !G.scState.ms && G.time > 15 && G.time - lastActAt > 10);
   if (G.scen) { const A = scenarioAPI(); if (G.scen.tick) G.scen.tick(A); const r = G.scen.check(A); if (r && !G.over) { if (G.scen.mission) { if (!G.scState.ms) missionEnds(r); } else { endScenario(r); return; } } }
   for (const tm of [0, 1]) if (G.ai[tm].lv && G.ai[tm].lv.reads && (tm === 1 ? G.mode === 'ai' && G.aiOn : AUTOPLAY)) readMoves(tm);
   // when the computer plays both sides, neither may always move first within a frame
@@ -2791,7 +2794,7 @@ function endGame(winner, how) {
 function endScenario(result, how) {
   if (G.over) return;
   hudMark([]);
-  G.over = { winner: result === 'win' ? 0 : 1, how: how || 'scenario', result }; document.body.classList.remove('fastfwd');
+  G.over = { winner: result === 'win' ? 0 : 1, how: how || 'scenario', result }; document.body.classList.remove('fastfwd', 'nudge');
   finishBoardInput();
   AU.countdown = false; AU.climax = false;
   const win = result === 'win', sc = G.scen, stars = win ? 1 : 0; // a day of 익히기 is done or not; no stars
@@ -2858,7 +2861,8 @@ function endScenario(result, how) {
 function missionEnds(r) {
   const sc = G.scen, A = scenarioAPI(); G.scState.ms = r; G.hinted = false;
   if (r === 'win') { tutorHide(true); G.life.later(() => { if (!G.over) tutorSay('ms.ok', { again: true }); }, 300); }
-  if (r === 'win') { AU.stone(true); const K = G.sides[0].king; for (let i = 0; i < 10; i++) G.life.later(() => splash(K.x + (Math.random() - 0.5) * 300, K.y + (Math.random() - 0.5) * 200, GOLD, 3, 3, 1), i * 40); }
+  // the day's move made: answered as a step of a drill is, where it was made (or the mark that showed it), with gold over it
+  if (r === 'win') { const a = G.actAt && performance.now() - G.actAt.at < 4000 ? G.actAt : G.lastMark || G.sides[0].king; stepCleared(a, { gesture: true, big: true, k: 1 }); for (let i = 0; i < 10; i++) G.life.later(() => splash(a.x + (Math.random() - 0.5) * 160, a.y + (Math.random() - 0.5) * 110, GOLD, 3, 3, 1), i * 40); }
   if (sc.after) sc.after(A, r); else { A.calm(false); if (sc.opp) G.aiOn = true; }
 }
 
@@ -2880,7 +2884,7 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; }, params: PZP,
     spot: (fx, fy) => snap(fx * W, fy * H),
-    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
+    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), cleared: (at, o) => stepCleared(at, o), speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
     pause: () => { G.audioAt = null; G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
@@ -3030,7 +3034,7 @@ function lessonWhy(kind) {
   if (HEADLESS || !G || !G.scen || !(G.scen.drill || G.scen.coach) || G.over || !tutorText('why.' + kind)) return;
   if (kind === 'place' && G.scen.refused && G.scen.refused(G.scState)) return; // the step asked for this very press and explains it itself
   const now = performance.now(); G.whyAt = G.whyAt || {}; if (now - (G.whyAt[kind] || -1e9) < 25000) return; G.whyAt[kind] = now;
-  tutorSay('why.' + kind, { again: true });
+  G.whySpoke = now; tutorSay('why.' + kind, { again: true });
 }
 // the closed ground shows as a faint wash that fades away; overlapping spots are merged first so the wash stays even
 const denyCv = document.createElement('canvas'), dx2 = denyCv.getContext('2d');
@@ -3110,6 +3114,7 @@ function drawGuide(now) {
   gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, innerWidth, innerHeight);
   drawDeny(now); drawZones(now); drawLinePreview(); drawCues(now);
   const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() && (!(sc.puzzle || sc.mission) || G.hinted) ? sc.guide(scenarioAPI()) : null;
+  if (g) G.lastMark = g.at || (g.pts && g.pts.length ? { x: g.pts[g.pts.length - 1][0], y: g.pts[g.pts.length - 1][1] } : G.lastMark);
   const txt = g && g.text ? sn(sc, g.text) : '';
   if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
   // 박 훈장's bubble moves up out of the way when the mark is low on the screen
@@ -3131,7 +3136,7 @@ function drawGuide(now) {
   }
   if (!g.at) return;
   const [x, y] = scr(g.at.x, g.at.y);
-  if (g.kind === 'look') { const ph = (t * 0.7) % 1; ring(x, y, 34 + ph * 26, 0.6 * (1 - ph), 2.5); ring(x, y, 34, 0.85, 3); return; } // 박 훈장 points at something to see, nothing to do
+  if (g.kind === 'look') { const ph = (t * 0.7) % 1; ring(x, y, 34 + ph * 26, 0.6 * (1 - ph), 2.5); ring(x, y, 34, 0.85, 3); if (g.watch) guideWord(x, y - 52 < 112 ? y + 56 : y - 52, 'gd.watch'); return; } // 박 훈장 points at something to see, nothing to do
   if (g.kind === 'tap') { const ph = (t * 1.2) % 1; ring(x, y, 12 + ph * 26, 0.75 * (1 - ph), 3); ring(x, y, 14, 0.9, 3); gx.beginPath(); gx.arc(x, y, 6, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill(); if (!(LEARN.tap >= LEARNED)) guideWord(x, y - 30 < 112 ? y + 34 : y - 30, isPC() ? 'gd.tap.pc' : 'gd.tap'); return; }
   if (g.kind === 'press' || g.kind === 'flick') {
     if (g.area) { const [ax] = scr(g.at.x + g.area, g.at.y), R = Math.abs(ax - x); gx.setLineDash([5, 6]); gx.lineDashOffset = -t * 12; ring(x, y, R, 0.55, 2); gx.setLineDash([]); gx.beginPath(); gx.arc(x, y, R, 0, Math.PI * 2); gx.fillStyle = red + '0.07)'; gx.fill(); }
@@ -3153,7 +3158,7 @@ function drawGuide(now) {
     // a move to somewhere else: where to drag the second tap
     if (g.kind === 'move' && g.to) { const [tx, ty] = scr(g.to.x, g.to.y), d = Math.hypot(tx - x, ty - y) || 1, ux = (tx - x) / d, uy = (ty - y) / d; gx.save(); gx.setLineDash([6, 7]); gx.lineDashOffset = -now / 40; gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3; gx.beginPath(); gx.moveTo(x + ux * 22, y + uy * 22); gx.lineTo(tx, ty); gx.stroke(); gx.setLineDash([]); gx.fillStyle = red + '0.9)'; gx.beginPath(); gx.moveTo(tx + ux * 12, ty + uy * 12); gx.lineTo(tx - uy * 8, ty + ux * 8); gx.lineTo(tx + uy * 8, ty - ux * 8); gx.closePath(); gx.fill(); gx.restore(); }
     if (g.kind === 'move') { if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.move >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.move.pc' : 'gd.move'); }
-    else if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText(isPC() ? '×2 click' : '×2', x + 22, y - 14); }
+    else if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText('×2', x + 22, y - 14); }
   }
 }
 // the crowns of the trees over soldiers grow thin, so a fight in a wood can be followed (every tenth of a second)
@@ -3599,7 +3604,8 @@ const LEARN = loadCounts('sudam.learn'), LEARNED = 3;
 function learn(k, n) { if (G.mode === '2p') return; LEARN[k] = n === 0 ? 0 : Math.min(9, (LEARN[k] || 0) + 1); saveJSON('sudam.learn', LEARN); }
 function saveFails() { saveJSON('sudam.fails', FAILS); saveJSON('sudam.skip', SKIP); }
 function saveOpp() { saveJSON('sudam.opp', OPP); }
-function hintOnce(key, text, times) { if ((HINTS[key] || 0) >= (times || 1)) return; HINTS[key] = (HINTS[key] || 0) + 1; saveJSON('sudam.hints', HINTS); toast(text); }
+// (not in a drill, where 박 훈장 is teaching that very gesture: the count is kept for a later game)
+function hintOnce(key, text, times) { if (G && G.scen && G.scen.drill) return; if ((HINTS[key] || 0) >= (times || 1)) return; HINTS[key] = (HINTS[key] || 0) + 1; saveJSON('sudam.hints', HINTS); toast(text); }
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
@@ -4204,20 +4210,31 @@ function tutorHide(now) {
 }
 // a lesson slows the board while a new gesture is shown, and lets it run again once the player has made it
 function setSlow(on) { if (!G) return; G.slowTo = on ? 0.12 : 1; if (on || HEADLESS) G.slow = G.slowTo; document.body.classList.toggle('slowmo', !!on); } // back to full speed over a second or so (see the frame loop), not in one jump
-// a word of praise where the player just did what the lesson teaches
-let praiseT = 0;
-function praiseAt(kind, x, y) {
-  const sc = G && G.scen; if (!sc || G.over || !sc.teach) return;
-  const want = [].concat(sc.teach); if (!want.includes(kind) || performance.now() - praiseT < 700) return;
-  praiseT = performance.now();
+// where the player's last gesture was made (a seal, a line's end, an order, a charge), so a lesson answers it there
+function praiseAt(kind, x, y) { if (G) G.actAt = { x, y, at: performance.now() }; }
+// a word of praise brushed on the board over a spot; it takes itself away when its animation is over
+function praiseWord(x, y) {
+  if (HEADLESS) return;
   const [sx, sy] = scr(x, y), el = document.createElement('div');
-  el.className = 'praise brush'; el.textContent = t('praise.' + ((Math.random() * 5) | 0)); el.style.left = sx + 'px'; el.style.top = sy + 'px';
-  document.body.appendChild(el); setTimeout(() => el.remove(), 1300); AU.stone(false);
+  el.className = 'praise brush'; el.textContent = t('praise.' + ((Math.random() * 5) | 0)); el.style.left = sx + 'px'; el.style.top = Math.max(210, sy) + 'px'; // (below the score panels and the toasts)
+  const rm = () => el.remove(); el.addEventListener('animationend', rm); G.life.later(rm, 1500); G.life.onEnd(rm); document.body.appendChild(el); // (no animation with reduced motion)
+}
+// 익히기: every step the player makes is answered the same way. 박 훈장 stops mid-sentence (the player is ahead of him),
+// a word of praise and a ring are brushed where the gesture was made, and a chime lands on the beat, climbing with the
+// steps of the day (k, 0 to 1). A step that was only watched gets the chime alone; at: the step's mark, if there was one
+function stepCleared(at, o) {
+  if (!G || G.over) return; o = o || {};
+  const a = G.actAt && performance.now() - G.actAt.at < 4000 ? G.actAt : null, p = o.gesture && a ? a : at || a;
+  if (G.life.tutor) { AU.hush(0.12); const st = tutorState(); st.voiceEnd = 0; G.life.cancel(st.talk); $('tutor').classList.remove('talking'); }
+  AU.stepClear(o.k || 0, !!o.big);
+  if (!p) return;
+  if (o.gesture) praiseWord(p.x, p.y);
+  brushRing(p.x, p.y, o.big ? 60 : 42, 0);
 }
 // clearing a step: a word and a red seal stamped on the board, then the next step begins by itself (a tap goes on at once)
 function cheerNext(next, practised) { // practised: the drill just read or practised to its end
   const el = $('learnCheer'); $('lcWord').textContent = practised ? t('learn.read', { title: sn(practised, 'title') }) : t('cheer.' + ((Math.random() * 4) | 0));
-  $('lcStars').innerHTML = `<span class="stamp hz on">${practised ? '習' : '勝'}</span>`; setTimeout(() => AU.stone(true), 380);
+  $('lcStars').innerHTML = `<span class="stamp hz on">${practised ? '習' : '勝'}</span>`; G.life.later(() => AU.stone(true), 380);
   el.classList.remove('hidden', 'go'); void el.offsetWidth; el.classList.add('go');
   let done = false; const g0 = G; const go = () => { if (done) return; done = true; el.classList.add('hidden'); el.onclick = null; if (G === g0 && curScreen === null) startScenario(next); };
   el.onclick = go; G.life.later(go, 2800);
@@ -4259,7 +4276,7 @@ window.addEventListener('keydown', (e) => {
 
 // in game
 // a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move
-$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; G.hintRequested = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true, requestedHint: true }); };
+$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; G.hintRequested = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true, show: true, requestedHint: true }); document.body.classList.remove('nudge'); };
 $('btnPause').onclick = () => { if (G && !G.over) go('pause'); };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
 // A queued tap from a dismissed pause menu must not affect the result

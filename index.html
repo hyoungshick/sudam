@@ -328,6 +328,8 @@
   body.freeplay #timer { visibility: hidden; }
   #btnHint { display: none; width: auto; padding: 0 12px; font-size: 18px; }
   body.puzzle #btnHint { display: inline-flex; align-items: center; }
+  /* a mission's 훈수 stirs when the player has sat a while without finding the move */
+  body.puzzle.nudge #btnHint { animation: hintNudge 1.6s ease-in-out infinite; } @keyframes hintNudge { 0%, 100% { box-shadow: 0 0 0 0 rgba(179,53,42,0); transform: none; } 30% { box-shadow: 0 0 0 7px rgba(179,53,42,0.28); transform: scale(1.07); } 60% { box-shadow: 0 0 0 12px rgba(179,53,42,0); transform: none; } }
   body.studying #timer { opacity: 0.35; }
   body.fastfwd #timer::after { content: '▸▸'; font-size: 15px; margin-left: 4px; vertical-align: middle; opacity: 0.55; }
   /* 박 훈장's bubble (the first game) */
