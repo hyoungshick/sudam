@@ -288,7 +288,7 @@
   "zh": "圈起来的就是你的王。河这边是你的阵营，河对岸是童伊的阵营。"
  },
  "dr-board-3": {
-  "ko": "위 왼편이 자네 칸일세. 큰 숫자가 자네 집, 곧 차지한 땅의 넓이네. 바둑의 집과 같지.",
+  "ko": "위 왼편이 자네 점수판일세. 큰 숫자가 자네 집, 곧 차지한 땅의 넓이네. 바둑의 집과 같지.",
   "en": "The panel at the top left is yours. The big number is your land, the ground you hold, just as in Go.",
   "ja": "左上がそなたの欄じゃ。大きな数がそなたの地、つまり取った土地の広さじゃ。囲碁の地と同じよ。",
   "zh": "左上是你的栏。大数字是你的地，也就是占下的地盘大小，和围棋的目一样。"
@@ -324,7 +324,7 @@
   "zh": "中间是时钟。一局三分钟，时间到了把地和俘虏加起来，多的一方赢。练习时我先把时钟停住。"
  },
  "dr-board-8": {
-  "ko": "오른편은 동이 칸일세. 두는 동안 누가 앞서는지 틈틈이 견주어 보게. 이기는 길은 둘, 집을 더 넓히거나 왕을 꺾는 것이네. 이제 손을 써 보세.",
+  "ko": "오른편은 동이 점수판일세. 두는 동안 누가 앞서는지 틈틈이 견주어 보게. 이기는 길은 둘, 집을 더 넓히거나 왕을 꺾는 것이네. 이제 손을 써 보세.",
   "en": "On the right is Dongi's panel. Always compare the two. There are two ways to win: hold more land, or bring down the king. Now let us use our hands.",
   "ja": "右はトンイの欄じゃ。いつも二つを見比べなされ。勝つ道は二つ、地を広くするか王を倒すかじゃ。さあ、手を動かしてみよう。",
   "zh": "右边是童伊的栏。要常常比一比两边。赢的路有两条：地更大，或者打倒王。现在动手试试吧。"
@@ -360,10 +360,10 @@
   "zh": "不是哪里都能盖。山、石滩、童伊的地、童伊士兵的紧旁边、童伊的王附近都不行。按一下标记的童伊王旁边试试。"
  },
  "dr-seal-5": {
-  "ko": "보게, 붉은 점선 안은 막힌 땅일세. 강 건너편은 찍을 수는 있어도 氣가 한 배 반 드네.",
-  "en": "See, inside the red dotted ring the ground is closed. Across the river you may stamp, but it costs half as much ki again.",
-  "ja": "見なされ、赤い点線の内は閉ざされた地じゃ。川向こうは押せても、気が一倍半かかる。",
-  "zh": "看，红色虚线里面是不能下的地。河对岸可以盖，但要花一倍半的气。"
+  "ko": "방금처럼 둘 수 없는 곳을 누르면, 거기는 안 된다고 붉게 물들여 알려 주네. 붉은 점선 안, 동이 왕 둘레에는 낙관을 찍을 수 없지. 강 건너 동이 진영에는 찍을 수는 있어도 氣가 한 배 반 드네.",
+  "en": "Just like that: press where nothing can be placed, and the ground there turns red to tell you so. Inside the red dotted ring round Dongi's king no seal can go. On Dongi's side of the river you may stamp, but it costs half as much ki again.",
+  "ja": "今のように、置けぬ所を押すと、そこは駄目じゃと赤く染まって知らせてくれる。赤い点線の内、トンイの王のまわりには落款を押せぬ。川向こうのトンイの陣には押せても、気が一倍半かかる。",
+  "zh": "就像刚才那样，按到不能下的地方，那里会染成红色告诉你不行。红色虚线里面、童伊的王周围不能盖落款。河对岸童伊的阵营可以盖，但要花一倍半的气。"
  },
  "dr-seal-6": {
   "ko": "이제 표시한 빈 땅에 하나 더 찍어 집을 넓혀 보게.",
@@ -372,7 +372,7 @@
   "zh": "现在在标记的空地上再盖一个，把地扩大。"
  },
  "dr-seal-7": {
-  "ko": "금빛 선이 판을 가로지르면 낙관 둘레가 자네 집으로 굳네. 자네 칸의 집 숫자가 느는 것을 보게.",
+  "ko": "금빛 선이 판을 가로지르면 낙관 둘레가 자네 집으로 굳네. 자네 점수판의 집 숫자가 느는 것을 보게.",
   "en": "When the golden line sweeps across the board, the ground round your seals sets as your land. Watch the number in your panel grow.",
   "ja": "金の線が盤を横切ると、落款のまわりがそなたの地として固まる。欄の地の数が増えるのを見なされ。",
   "zh": "金线扫过棋盘时，落款周围就定成你的地。看你栏里的地数变多。"
@@ -510,7 +510,7 @@
   "zh": "染红的地方现在不能下：童伊的地里、童伊士兵紧旁边、童伊的王周围都不行，山、石滩、水面和桥上也不行。换个地方按。"
  },
  "why-line": {
-  "ko": "선이 막힌 땅에 닿아 거기서 끊겼네. 붉게 물든 곳과 강, 다리, 산을 피해서 긋게.",
+  "ko": "선이 둘 수 없는 곳에 닿아 거기서 끊겼네. 붉게 물든 곳과 강, 다리, 산을 피해서 긋게.",
   "en": "Your line touched closed ground and was cut there. Draw round the red wash, the river, the bridges and the mountains.",
   "ja": "線がふさがった地に触れて、そこで切れた。赤く染まった所と川、橋、山を避けて引きなされ。",
   "zh": "线碰到不能下的地，在那里断了。画的时候避开染红的地方、河、桥和山。"
@@ -792,7 +792,7 @@
   "zh": "把那队兵救回来。双击选中，再单击我们地里标记的地方，把它带回来。"
  },
  "dr-end-5": {
-  "ko": "점수는 집과 포로를 더한 것일세. 위 두 칸의 집 숫자에, 끝날 때 잡힌 포로가 더해지지. 이제 시계를 돌리겠네.",
+  "ko": "점수는 집과 포로를 더한 것일세. 위 두 점수판의 집 숫자에, 끝날 때 잡힌 포로가 더해지지. 이제 시계를 돌리겠네.",
   "en": "The score is land plus prisoners: the land in the two panels above, plus the prisoners taken at the end. Now I will start the clock.",
   "ja": "点は地と捕虜を足したものじゃ。上の二つの欄の地の数に、終わったときに取った捕虜が足される。では時計を動かそう。",
   "zh": "分数是地加上俘虏：上面两栏的地数，再加上结束时抓到的俘虏。现在我让时钟走起来。"

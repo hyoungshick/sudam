@@ -4,7 +4,7 @@
 
 | 파일 | 대사 |
 |---|---|
-| `dr-board-8-ko.mp3` | 오른편은 동이 칸일세. 두는 동안 누가 앞서는지 틈틈이 견주어 보게. 이기는 길은 둘, 집을 더 넓히거나 왕을 꺾는 것이네. 이제 손을 써 보세. |
+| `dr-board-8-ko.mp3` | 오른편은 동이 점수판일세. 두는 동안 누가 앞서는지 틈틈이 견주어 보게. 이기는 길은 둘, 집을 더 넓히거나 왕을 꺾는 것이네. 이제 손을 써 보세. |
 | `dr-board-3b-ko.mp3` | 아직 아무것도 두지 않았는데 양쪽 다 9집이지? 왕이 선 자리와 그 둘레는 처음부터 제 집으로 치네. 여기서부터 집을 넓혀 가는 걸세. |
 | `dr-board-3b-en.mp3` | Nothing has been played yet, and both sides already have 9? The ground a king stands on, and just around him, counts as his land from the start. You build out from there. |
 | `dr-board-3b-ja.mp3` | まだ何も打っておらぬのに、どちらも9目あるじゃろう。王の立つ所とそのまわりは、はじめから自分の地に数える。ここから地を広げていくのじゃ。 |

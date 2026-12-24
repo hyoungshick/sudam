@@ -2800,7 +2800,8 @@ function endScenario(result, how) {
   const win = result === 'win', sc = G.scen, stars = win ? 1 : 0; // a day of 익히기 is done or not; no stars
   // a drill read or practised to its end is no victory: nobody was beaten (unless 동이's king fell, or the day ended on the count)
   const practised = win && !!sc.drill && !sc.count && how !== 'king';
-  if (practised) AU.stone(true); else { AU.sting(win); G.life.later(() => AU.say(win ? 'victory' : 'defeat'), 700); }
+  // (a drill done is no victory, but it ends on the same rising phrase; only the call of 승리 is left out)
+  AU.sting(win); if (!practised) G.life.later(() => AU.say(win ? 'victory' : 'defeat'), 700);
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
   const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
   if (win) { if (FAILS[sc.id]) { delete FAILS[sc.id]; saveFails(); } } else { FAILS[sc.id] = (FAILS[sc.id] || 0) + 1; saveFails(); }
@@ -3086,8 +3087,8 @@ function drawDeny(now) {
 }
 function scr(x, y) { gv.set(toX(x), groundY(x, y), toZ(y)).project(camera); return [(gv.x + 1) / 2 * innerWidth, (1 - gv.y) / 2 * innerHeight]; }
 // a short word over a guide mark in the lessons (press here, draw along), in a paper tag
-function guideWord(x, y, key) {
-  const w = t(key);
+function guideWord(x, y, key, v) {
+  const w = t(key, v);
   gx.font = '600 15px "Noto Serif KR", serif'; const tw = gx.measureText(w).width; gx.textAlign = 'center'; gx.textBaseline = 'middle';
   x = Math.max(tw / 2 + 14, Math.min(innerWidth - tw / 2 - 14, x)); y = Math.max(112, y); // kept whole on the screen, below the score panels
   gx.fillStyle = 'rgba(247,241,228,0.94)'; gx.strokeStyle = 'rgba(179,53,42,0.8)'; gx.lineWidth = 1.5; gx.beginPath(); gx.roundRect(x - tw / 2 - 9, y - 13, tw + 18, 26, 6); gx.fill(); gx.stroke();
@@ -3107,6 +3108,19 @@ function drawZones(now) {
   for (let i = 0; i <= 64; i++) { const an = i / 64 * Math.PI * 2, [x, y] = scr(k.x + Math.cos(an) * CFG.kingNoSeal, k.y + Math.sin(an) * CFG.kingNoSeal); i ? gx.lineTo(x, y) : gx.moveTo(x, y); }
   gx.stroke(); gx.restore();
 }
+// 박 훈장 speaks of the two sides of the board (진영): each half is washed in its colour up to the river, the river is
+// traced as the border between them, and each half is named where it lies, by its own king
+function drawSides(now, sc) {
+  const K = G.sides[0].king, E = G.sides[1].king, mineLeft = K.x < riverX(MAP, K.y), a = 0.75 + 0.25 * Math.sin(now / 420);
+  const ys = []; for (let y = 0; y <= H; y += 20) ys.push(Math.min(y, H));
+  const half = (left) => { gx.beginPath(); ys.forEach((y, i) => { const [x1, y1] = scr(riverX(MAP, y), y); i ? gx.lineTo(x1, y1) : gx.moveTo(x1, y1); }); for (const y of [H, 0]) { const [x1, y1] = scr(left ? 0 : W, y); gx.lineTo(x1, y1); } gx.closePath(); };
+  const col = (tm, al) => { const c = TEAMS[tm].col; return `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${al.toFixed(3)})`; };
+  gx.save(); half(mineLeft); gx.fillStyle = col(0, 0.16 * a); gx.fill(); half(!mineLeft); gx.fillStyle = col(1, 0.17 * a); gx.fill();
+  gx.setLineDash([10, 8]); gx.lineDashOffset = -now / 60; gx.lineWidth = 3; gx.strokeStyle = 'rgba(32,31,35,0.55)'; gx.beginPath();
+  ys.forEach((y, i) => { const [x1, y1] = scr(riverX(MAP, y), y); i ? gx.lineTo(x1, y1) : gx.moveTo(x1, y1); }); gx.stroke(); gx.restore();
+  const name = tx('op.' + (sc.opp || 'dongi') + '.name', (OPPONENTS.find((o) => o.id === sc.opp) || OPPONENTS[0]).name);
+  for (const [k, key] of [[K, 'gd.sideMe'], [E, 'gd.sideFoe']]) { const [x1, y1] = scr((k.x + riverX(MAP, k.y)) / 2, k.y - 150); guideWord(x1, y1, key, { name }); } // (above the kings: 박 훈장's words sit at the foot of the screen)
+}
 let tutorUp = false;
 function drawGuide(now) {
   const dpr = Math.min(2, devicePixelRatio || 1);
@@ -3119,6 +3133,7 @@ function drawGuide(now) {
   if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
   // 박 훈장's bubble moves up out of the way when the mark is low on the screen
   { let low = false; if (g && g.at) low = scr(g.at.x, g.at.y)[1] > innerHeight - 150; else if (g && g.pts) low = g.pts.some(([x, y]) => scr(x, y)[1] > innerHeight - 150); if (low !== tutorUp) { tutorUp = low; $('tutor').classList.toggle('up', low); } }
+  if (g && g.sides) drawSides(now, sc);
   if (!g || g.kind === 'note') return;
   const t = now / 1000, red = 'rgba(179,53,42,', ink = 'rgba(32,31,35,';
   const ring = (x, y, r, a, w) => { gx.beginPath(); gx.arc(x, y, r, 0, Math.PI * 2); gx.strokeStyle = red + a + ')'; gx.lineWidth = w; gx.stroke(); };
@@ -4235,7 +4250,7 @@ function stepCleared(at, o) {
 // clearing a step: a word and a red seal stamped on the board, then the next step begins by itself (a tap goes on at once)
 function cheerNext(next, practised) { // practised: the drill just read or practised to its end
   const el = $('learnCheer'); $('lcWord').textContent = practised ? t('learn.read', { title: sn(practised, 'title') }) : t('cheer.' + ((Math.random() * 4) | 0));
-  $('lcStars').innerHTML = `<span class="stamp hz on">${practised ? '習' : '勝'}</span>`; G.life.later(() => AU.stone(true), 380);
+  $('lcStars').innerHTML = `<span class="stamp hz on">${practised ? '習' : '勝'}</span>`; G.life.later(() => { AU.stone(true); AU.ding(); }, 380); // the seal lands with a bell
   el.classList.remove('hidden', 'go'); void el.offsetWidth; el.classList.add('go');
   let done = false; const g0 = G; const go = () => { if (done) return; done = true; el.classList.add('hidden'); el.onclick = null; if (G === g0 && curScreen === null) startScenario(next); };
   el.onclick = go; G.life.later(go, 2800);

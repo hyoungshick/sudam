@@ -84,7 +84,7 @@ const CUES = {
   flagUpMine: () => AU.flagUp(0, 0), flagUpFoe: () => AU.flagUp(1, 0), flagDownMine: () => AU.flagDown(0, 0), flagDownFoe: () => AU.flagDown(1, 0),
   chargeMine: () => AU.charge(0, 0), chargeFoe: () => AU.charge(1, 0), cmdMine: () => AU.cmd(0, 0), cmdFoe: () => AU.cmd(1, 0),
   bloomMine: () => AU.bloom(0, 100), bloomFoe: () => AU.bloom(1, 40), win: () => AU.sting(true), lose: () => AU.sting(false),
-  stepFirst: () => AU.stepClear(0), stepLast: () => AU.stepClear(1, true),
+  stepFirst: () => AU.stepClear(0), stepLast: () => AU.stepClear(1, true), ding: () => AU.ding(),
   fx: () => { AU.fxQ = [{ k: 'die', team: 1, pan: 0 }, { k: 'die', team: 0, pan: 0 }, { k: 'spawn', team: 0, pan: 0 }]; const t = AU.t0 + SIXTEENTH * (AU.step + 1); AU.playFx(t, AU.chordNow()); },
   settle: () => { AU.acc = [null, null]; AU.run = [null, null]; AU.settle(0, 0.4, 0, 16); AU.settle(1, 0.6, 0, 8); AU.playSettle(AU.t0 + SIXTEENTH * (AU.step + 1), 0.085); }
 };
