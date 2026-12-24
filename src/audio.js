@@ -122,12 +122,17 @@ export const AU = {
     const t = now + 0.03 + (this.vEnd > now ? wait : 0), s = this.ctx.createBufferSource(), g = this.ctx.createGain();
     s.buffer = buf; g.gain.value = gain * (buf.lv || (buf.lv = this.voiceGain(buf)));
     s.connect(g); g.connect(this.sfx); if (wet) { const v = this.ctx.createGain(); v.gain.value = wet; g.connect(v).connect(this.verb); }
-    s.start(t); this.vEnd = t + buf.duration; this.vSrcs.push(s); s.onended = () => { this.vSrcs = this.vSrcs.filter((x) => x !== s); };
+    s.start(t); s.vg = g; this.vEnd = t + buf.duration; this.vSrcs.push(s); s.onended = () => { this.vSrcs = this.vSrcs.filter((x) => x !== s); };
     setTimeout(() => this.duck(buf.duration), (t - now) * 1000);
     return t - now;
   },
-  // leaving a game: nothing still waiting to be said carries over to the menus
-  hush() { for (const s of this.vSrcs) { try { s.stop(); } catch (_) { /* already over */ } } this.vSrcs = []; this.vEnd = 0; },
+  // leaving a game: nothing still waiting to be said carries over to the menus. fade: seconds to let a voice fall away
+  // instead of cutting it (a lesson's teacher stopping because the player is ahead of him)
+  hush(fade) {
+    const now = this.ctx ? this.ctx.currentTime : 0;
+    for (const s of this.vSrcs) { try { if (fade && s.vg) { s.vg.gain.cancelScheduledValues(now); s.vg.gain.setTargetAtTime(0, now, fade / 4); s.stop(now + fade); } else s.stop(); } catch (_) { /* already over */ } }
+    this.vSrcs = []; this.vEnd = 0;
+  },
   sayAt: {},
   say(k, gap) {
     if (!this.ctx || this.voice === false) return;
@@ -348,6 +353,16 @@ export const AU = {
     if (!this.ok()) return; const t = this.qTime(2), ch = this.chordNow(), seq = toMe ? [0, 1, 2, 3] : [3, 2, 1, 0];
     if (this.fxRoom(8, 1.4)) seq.forEach((k, i) => this.glass(ch[k] + 24, t + i * SIXTEENTH, 0.04, 0, 1.0, toMe ? 1.2 : 0.6));
     if (!toMe) this.haegeum(ch[0] + 12, t, SIXTEENTH * 4, 0.04);
+  },
+  // 익히기: a step made. On the beat, in the chord that is playing: a knock of wood, three chord tones rising, and a top
+  // note that climbs the scale as the day's steps go by (k from 0 to 1), so a lesson is heard going somewhere.
+  // big: the key move of a mission, with the gong under it
+  stepClear(k, big) {
+    if (!this.ok() || !this.on) return; const t = this.qTime(2), ch = this.chordNow(), sc = this.PENTA, top = sc.length - 1, hi = sc[Math.min(top, 3 + Math.round(clamp(k, 0, 1) * (top - 3)))];
+    this.woodblock(t, 0.2); this.kung(t, 0.16);
+    ch.slice(0, 3).forEach((n, i) => this.glass(n + 24, t + i * SIXTEENTH / 2, 0.032, (i - 1) * 0.3, 1.2, 0.9));
+    this.glass(hi + 12, t + SIXTEENTH * 1.5, 0.042, 0, 1.6, 1.1); this.pluck(hi, t + SIXTEENTH * 1.5, 0.12, 0, this.sfx);
+    if (big) { this.gong(t, 0.06, 98); this.glass(hi + 24, t + SIXTEENTH * 3, 0.026, 0, 2.0, 1.3); }
   },
   kiFull() { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.glass(ch[0] + 36, t, 0.03, 0, 1.4, 0.8); this.glass(ch[2] + 36, t + SIXTEENTH, 0.025, 0, 1.4, 0.8); },
   // the last ten seconds: one drum stroke per second, louder and higher as it runs out, doubled for the last three
