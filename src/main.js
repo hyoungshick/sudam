@@ -711,15 +711,17 @@ function newGame(mode, keepMap, opts) {
   G.aiOn = mode === 'ai' && !opts.net && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd', 'nudge'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission || sc.drill))); hudMark([]);
   G.frozen = !!(sc && (sc.puzzle || sc.mission || sc.study)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
   G.scen = sc; G.scState = {};
-  if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); settleKings();
-    // a day that opens in the middle of a game shows its land and count from the start (the clock waits for the first touch)
-    G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow();
+  if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory();
     // (the board waits, so his opening words stay in view until the first touch)
     if (sc.puzzle || sc.mission || sc.study) {
       G.life.later(() => { if (!G.over) tutorSay(sc.intro || 'pz.' + sc.pz + '.intro', { sticky: true, intro: true, show: true }); }, 900);
     }
     if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
     $('studyNote').textContent = t(sc.study || (sc.puzzle || sc.mission ? 'study.pz' : 'study.ls')); }
+  if (!opts.replay) { // both counts open at the nine the kings stand on, in every game (a replay opens on its own board)
+    if (!sc) computeTerritory();
+    settleKings(); G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow();
+  }
   mindStart();
   // (opening cues wait for a board with no menu over it)
   const stillPlaying = () => !G.over && !uiOpen();
@@ -759,8 +761,11 @@ function setRealm(on) {
     world.realm.push(s); world.group.add(s);
   }
 }
+// the red edges of the last ten seconds belong to a running game: whichever way it ends or is left, on either device, they
+// go with it (an online guest is told of the end and never counts it, and kept the red board into the next game)
+function countdownOff() { if (G) G.cdLast = 0; $('vign').classList.remove('beat'); $('timer').classList.remove('cdn'); }
 function clearGame() {
-  resetPointers();
+  resetPointers(); countdownOff();
   document.body.classList.remove('studying'); // no paused-board note outside a game
   if (terrainU.uMyst.value) setRealm(false);
   objMeshes.forEach((o) => { scene.remove(o); disposeGroup(o); }); objMeshes.length = 0;
@@ -1531,8 +1536,8 @@ function tick16(step) {
 
 // ===================================================================== territory: influence, enclosure, sweep
 function addInfl(I, x, y, w) { const tx = (x / TC) | 0, ty = (y / TC) | 0; for (let i = 0; i < KN; i++) { const X = tx + KDX[i], Y = ty + KDY[i]; if (X < 0 || Y < 0 || X >= TW || Y >= TH) continue; I[Y * TW + X] += KW[i] * w; } }
-// 익히기: the ground a king stands on counts from the first moment, as 박 훈장 says it does (dr-board-3b), and not only
-// once the golden line has first passed
+// the ground a king stands on counts from the first moment, as 박 훈장 says it does (dr-board-3b), and not only once the
+// golden line has first passed: the same for both sides, in 익히기 and in every game
 function settleKings() {
   for (const { king: k, team } of G.sides) for (let c = 0; c < TN; c++) if (G.settled[c] < 0 && G.live[c] === team && dist((c % TW) * TC + TC / 2, ((c / TW) | 0) * TC + TC / 2, k.x, k.y) < CFG.kingR) { G.settled[c] = team; G.str[c] = 4; }
 }
@@ -2139,7 +2144,7 @@ function netJoin(code, seat, ticket, how) {
         return;
       }
       if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; if (m.code) NET.code = m.code; toast(t('net.wait')); onlineShow(); }
-      else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; netStart(m.role, m.seed); if (m.peer) G.life.later(() => { if (!G.over) toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')); }, 1600); }
+      else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; NET.peerName = m.peer || ''; netStart(m.role, m.seed); if (m.peer) G.life.later(() => { if (!G.over) toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')); }, 1600); }
       else if (m.s === 'moved') NET.code = m.code;
       else if (m.s === 'rating') netRating(m);
       else if (m.s === 'rejoined' || m.s === 'away' || m.s === 'back') netPeer(m);
@@ -3438,7 +3443,7 @@ function updateHud() {
     const v = $('vign'); v.style.setProperty('--v', ((11 - s) / 10).toFixed(2)); v.classList.remove('beat'); void v.offsetWidth; v.classList.add('beat');
   }
   $('timer').classList.toggle('cdn', !G.over && s <= 10);
-  if ((G.over || s > 10) && G.cdLast) { G.cdLast = 0; $('vign').classList.remove('beat'); }
+  if (s > 10 && G.cdLast) countdownOff();
   const gl = $('goal');
   // 익히기 shows no goal: every day is won as a game is, and the land each side holds is at the top
   if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
@@ -3451,7 +3456,7 @@ function endByCount(how) {
   if (!G.scen || G.scen.dead) for (const s of G.soldiers) if (G.settled[tIndex(s.x, s.y)] === 1 - s.team) { G.dead[1 - s.team]++; G.prisoners[1 - s.team]++; splash(s.x, s.y, INK, 3, 2, 0.8); }
   if (!G.scen || G.scen.dead) G.soldiers = G.soldiers.filter((s) => G.settled[tIndex(s.x, s.y)] !== 1 - s.team);
   G.score = scoreNow();
-  AU.countEnd(); $('vign').classList.remove('beat');
+  AU.countEnd();
   if (G.scen) { const A = scenarioAPI(); if (G.scen.mission && !G.scState.ms && G.scen.kept && G.scen.kept(A)) G.scState.ms = 'win'; endScenario(G.scen.timeout(A)); }
   else endGame(G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, how);
 }
@@ -3464,7 +3469,7 @@ function captureFx(cap, n, x, y, d0, d1) {
   if (NET.role === 'host') NET.ev.push(['cap', cap, n, Math.round(x), Math.round(y), d0, d1]);
   if (!G) return;
   const two = G.mode === '2p' && !NET.role, mine = two || cap === ME;
-  if (n < 20) toast(t('captured', { team: TEAMS[cap].name, n }));
+  if (n < 20) toast(t(n < 4 ? 'capturedFew' : 'captured', { team: TEAMS[cap].name, n }));
   if (n >= 4) for (let i = 0; i < Math.min(14, n); i++) splash(x + (Math.random() - 0.5) * 60, y + (Math.random() - 0.5) * 60, INK, 3, 3, 1.2);
   if (n >= 4 && n < 20) { // (twenty and more: the banner says it)
     const [sx, sy] = scr(x, y), el = document.createElement('div');
@@ -3673,6 +3678,7 @@ function showScreen(id) {
       const el = $('pause').querySelector('[data-t="' + key + '"]');
       el.dataset.live = NET.role ? '1' : '0';
       applyText(el);
+      if (key === 'k156' && NET.role && NET.peerName) el.textContent += ' · ' + t('n.peer', { nick: NET.peerName });
     }
     cancelLocalInput();
   }
@@ -4336,8 +4342,16 @@ $('pResume').onclick = pauseAction(() => showScreen(null));
 $('pOpt').onclick = pauseAction(openOpts);
 $('pRules').onclick = pauseAction(() => openRules(0));
 $('pRestart').onclick = pauseAction(() => restart());
+// giving up an online game asks twice, as erasing a record does: one stray tap in the menu cost a rated game
+let resignArmed = null;
+function askResign() {
+  const now = performance.now();
+  if (resignArmed && resignArmed.game === G && resignArmed.screen === SCREEN && now - resignArmed.at <= 5000) { resignArmed = null; netResign(); return; }
+  const mine = resignArmed = { game: G, screen: SCREEN, at: now }; $('pQuit').textContent = t('net.resignAsk');
+  SCREEN.later(() => { if (resignArmed === mine) { resignArmed = null; applyText($('pQuit')); } }, 5000);
+}
 $('pQuit').onclick = pauseAction(() => {
-  if (NET.role) { netResign(); return; }
+  if (NET.role) { askResign(); return; }
   AU.hush(); clearGame();
   if (NET.practice) { NET.practice = false; seekShow(); openOnline(); return; }
   showScreen('title');
@@ -4347,7 +4361,7 @@ function restart(same) { if (NET.role || !lastStart) return; if (!lastStart.opts
 // result
 function fillResult(o) {
   { const word = o.big === '和' ? 'res.drawBig' : o.big === '無' ? 'res.voidBig' : o.big === '斷' ? 'res.cutBig' : ''; $('rBig').className = word ? 'brush' : 'hz'; $('rBig').textContent = word ? t(word) : o.big; }
-  $('rSmall').textContent = o.small; $('rReason').textContent = o.reason;
+  $('rSmall').textContent = o.small; $('rReason').textContent = [o.reason, NET.role && NET.peerName ? t('n.peer', { nick: NET.peerName }) : ''].filter(Boolean).join(' · '); // (against whom: the toast that named them is long gone)
   $('rStars').textContent = o.stars == null ? '' : '★'.repeat(o.stars) + '☆'.repeat(3 - o.stars);
   $('rStarRule').textContent = o.starRule || '';
   $('rPic').style.display = 'none'; $('rPicT').textContent = t('pic.see');
@@ -4709,7 +4723,7 @@ function finishBoardInput() {
   for (const h of G.holds.values()) { scene.remove(h.mesh); if (h.stroke) scene.remove(h.stroke); }
   G.holds.clear();
   for (const tm of [0, 1]) endCmd(tm);
-  resetPointers();
+  resetPointers(); countdownOff();
   clearSel(); clearPickFx();
 }
 function resetPointers() {

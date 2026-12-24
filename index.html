@@ -274,7 +274,8 @@
   #sideR .score { text-align: left; }
   .tname { font-size: 22px; line-height: 1; }
   .side.mine { border: 2px solid var(--mc); box-shadow: 0 0 0 3px rgba(247,241,228,0.6), 0 2px 10px rgba(32,31,35,0.18); background: rgba(247,241,228,0.6); }
-  .tname .me { display: inline-block; margin-left: 6px; padding: 3px 8px 4px; border-radius: 10px; background: var(--mc); color: #fff; font-size: 14px; font-weight: 700; line-height: 1; vertical-align: middle; text-shadow: none; font-family: system-ui, sans-serif; }
+  /* (on the panel's lower edge under the name: beside it, the panel grew under the sound button on the right-hand side) */
+  .tname .me { position: absolute; bottom: -11px; padding: 3px 8px 4px; border-radius: 10px; background: var(--mc); color: #fff; font-size: 14px; font-weight: 700; line-height: 1; text-shadow: none; font-family: system-ui, sans-serif; z-index: 1; } #sideL .me { left: 10px; } #sideR .me { right: 10px; }
   .score { position: relative; font-size: 32px; line-height: 1; min-width: 78px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   /* land the golden line has just settled: the count leaps, and what was added drifts down beside the clock */
   .score.up { animation: scUp 0.5s cubic-bezier(.2,1.5,.4,1); } @keyframes scUp { 0% { transform: scale(1); } 35% { transform: scale(1.22); } 100% { transform: scale(1); } }
@@ -327,7 +328,9 @@
   #guideText { position: absolute; left: 50%; bottom: max(52px, calc(env(safe-area-inset-bottom) + 50px)); transform: translateX(-50%); max-width: min(560px, calc(86 * var(--vw))); background: rgba(247,241,228,0.94); border-left: 3px solid var(--seal); padding: 7px 12px; font-size: 13px; line-height: 1.45; box-shadow: var(--sh); border-radius: 3px; display: none; word-break: keep-all; }
   body.freeplay #timer { visibility: hidden; }
   #btnHint { display: none; width: auto; padding: 0 12px; font-size: 18px; }
-  body.puzzle #btnHint { display: inline-flex; align-items: center; }
+  /* (under the other two: a third button in the row covered the name on the right-hand panel) */
+  body.puzzle #btnHint { display: inline-flex; align-items: center; position: absolute; top: calc(100% + max(8px, calc(var(--hit) - 36px))); right: 0; }
+  body.puzzle :is(#btnSound, #btnPause) { z-index: 1; } /* the Japanese face stands taller than the button: its letters must not take the press meant for the one above */
   /* a mission's 훈수 stirs when the player has sat a while without finding the move */
   body.puzzle.nudge #btnHint { animation: hintNudge 1.6s ease-in-out infinite; } @keyframes hintNudge { 0%, 100% { box-shadow: 0 0 0 0 rgba(179,53,42,0); transform: none; } 30% { box-shadow: 0 0 0 7px rgba(179,53,42,0.28); transform: scale(1.07); } 60% { box-shadow: 0 0 0 12px rgba(179,53,42,0); transform: none; } }
   body.studying #timer { opacity: 0.35; }
