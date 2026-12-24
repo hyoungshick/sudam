@@ -11,7 +11,7 @@ import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSIO
 import { makeFair } from './fair.js';
 import { Scope, ENDED, isStale } from './life.js';
 import { put, putJSON, onStoreFail, probeStore } from './store.js';
-import { SEASONS, SEASON_KEYS, seasonNow, DEPTH, bakeGround, paperOf, paintTrees, treeKind, treeMaterial, farRange, makeAir, makeGeese, makeMarks } from './scenery.js';
+import { SEASONS, SEASON_KEYS, seasonNow, DEPTH, bakeGround, paperOf, paintTrees, treeKind, treeMaterial, farRange, makeAir, makeGeese, makeMarks, makeImpacts, SOAK, WAVE, BURST } from './scenery.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
 const on = (o, f) => tx(`op.${o.id}.${f}`, o[f]); // opponent text
@@ -365,8 +365,10 @@ const kiMult = (team, x, y) => sideOf(x, y) === team ? 1 : 1.5;
 let SEASON = Q.get('season') in SEASONS ? Q.get('season') : seasonNow();
 const seasonFor = (o) => Q.get('season') in SEASONS ? Q.get('season') : o.scenario ? o.scenario.season || 'spring' : o.net ? SEASON_KEYS[(o.seed >>> 0) % 4] : o.opp && o.opp.season ? o.opp.season : seasonNow();
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches; // no falling petals, no swaying of the picture
-const AIR = makeAir(), GEESE = makeGeese(), MARKS = makeMarks();
-AIR.visible = !CALM; scene.add(AIR, GEESE, MARKS);
+const AIR = makeAir(), GEESE = makeGeese(), MARKS = makeMarks(), IMPACTS = makeImpacts();
+AIR.visible = !CALM; scene.add(AIR, GEESE, MARKS, IMPACTS);
+// a big moment on the paper (SOAK, WAVE, BURST); with reduced motion only the ink that soaks in
+const impact = (kind, x, y, size, col) => { if (!HEADLESS && !(CALM && kind !== SOAK)) IMPACTS.userData.add(kind, toX(x), groundY(x, y) + 0.3, toZ(y), size, col, IMPACTS.material.uniforms.uT.value); };
 const inkMark = (kind, x, y, size, ang, col) => { if (!HEADLESS) MARKS.userData.add(kind, toX(x), groundY(x, y) + (kind ? 1.3 : 0.12), toZ(y), size, ang, col, MARKS.material.uniforms.uT.value); };
 // paint the board in the present season: at once for a new board, or over the old one when only the season has changed
 function dressWorld() {
@@ -548,19 +550,20 @@ function makeKing(tm) {
 }
 
 // ink drops: knock-outs, stamping, settling
-const PMAX = 1400, pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 3), pA = new Float32Array(PMAX), pS = new Float32Array(PMAX), parts = [];
+const PMAX = 1400, pPos = new Float32Array(PMAX * 3), pCol = new Float32Array(PMAX * 3), pA = new Float32Array(PMAX), pS = new Float32Array(PMAX), pV = new Float32Array(PMAX * 3), parts = [];
 for (let i = 0; i < PMAX; i++) parts.push({ life: 0 });
 let pHead = 0;
 const pGeo = new THREE.BufferGeometry();
-pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('aColor', new THREE.BufferAttribute(pCol, 3)); pGeo.setAttribute('aAlpha', new THREE.BufferAttribute(pA, 1)); pGeo.setAttribute('aSize', new THREE.BufferAttribute(pS, 1));
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('aColor', new THREE.BufferAttribute(pCol, 3)); pGeo.setAttribute('aAlpha', new THREE.BufferAttribute(pA, 1)); pGeo.setAttribute('aSize', new THREE.BufferAttribute(pS, 1)); pGeo.setAttribute('aVel', new THREE.BufferAttribute(pV, 3));
 const pMat = new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, uniforms: { map: { value: null }, uScale: { value: 400 } },
-  vertexShader: 'attribute vec3 aColor; attribute float aAlpha; attribute float aSize; uniform float uScale; varying vec3 vC; varying float vA; void main(){ vC = aColor; vA = aAlpha; vec4 mv = modelViewMatrix*vec4(position,1.0); gl_PointSize = aSize*uScale/-mv.z; gl_Position = projectionMatrix*mv; }',
-  fragmentShader: 'uniform sampler2D map; varying vec3 vC; varying float vA; void main(){ float a = texture2D(map, gl_PointCoord).a*vA; if (a < 0.02) discard; gl_FragColor = vec4(vC, a); \n#include <colorspace_fragment>\n }'
+  // a drop in flight is drawn out along the way it flies, a slow one is round
+  vertexShader: 'attribute vec3 aColor; attribute vec3 aVel; attribute float aAlpha; attribute float aSize; uniform float uScale; varying vec3 vC; varying float vA; varying vec3 vF; void main(){ vC = aColor; vA = aAlpha; vec4 mv = modelViewMatrix*vec4(position,1.0); vec2 v = (modelViewMatrix*vec4(aVel, 0.0)).xy; float l = length(v), k = 1.0 + min(l*0.22, 1.6); vF = vec3(l > 0.01 ? v/l : vec2(1.0, 0.0), k); gl_PointSize = aSize*k*uScale/-mv.z; gl_Position = projectionMatrix*mv; }',
+  fragmentShader: 'uniform sampler2D map; varying vec3 vC; varying float vA; varying vec3 vF; void main(){ vec2 q = gl_PointCoord - 0.5; q.y = -q.y; q = vec2(dot(q, vF.xy), dot(q, vec2(-vF.y, vF.x))*vF.z*sqrt(vF.z)); if (abs(q.y) > 0.5) discard; float a = texture2D(map, q + 0.5).a*vA; if (a < 0.02) discard; gl_FragColor = vec4(vC, a); \n#include <colorspace_fragment>\n }'
 });
 const pPts = new THREE.Points(pGeo, pMat); pPts.frustumCulled = false; pPts.renderOrder = 5; scene.add(pPts);
 function emit(x, y, z, vx, vy, vz, life, color, size, grav) { const p = parts[pHead]; pHead = (pHead + 1) % PMAX; Object.assign(p, { x, y, z, vx, vy, vz, life, max: life, c: color, s: size || 1, g: grav === undefined ? 6 : grav }); }
-function splash(x, y, color, n, spread, size) { if (NET.rec && NET.ev.length < 80) NET.ev.push(['splash', Math.round(x), Math.round(y), color && color.getHex ? color.getHex() : 0, Math.round(n), spread || 0, size || 0]); const gy = groundY(x, y); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = (0.5 + Math.random()) * (spread || 3); emit(toX(x), gy + 0.5, toZ(y), Math.cos(a) * s, 2 + Math.random() * 3, Math.sin(a) * s, 0.5 + Math.random() * 0.6, color, (size || 1) * (0.6 + Math.random() * 0.8)); } }
+function splash(x, y, color, n, spread, size) { if (NET.rec && NET.ev.length < 80) NET.ev.push(['splash', Math.round(x), Math.round(y), color && color.getHex ? color.getHex() : 0, Math.round(n), spread || 0, size || 0]); if (n >= 10 && size >= 1) impact(SOAK, x, y, 7 + Math.min(20, n) * 0.35, color); /* a seal, a banner, a charge: here, so that the other device sees it too */ const gy = groundY(x, y); for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = (0.5 + Math.random()) * (spread || 3); emit(toX(x), gy + 0.5, toZ(y), Math.cos(a) * s, 2 + Math.random() * 3, Math.sin(a) * s, 0.5 + Math.random() * 0.6, color, (size || 1) * (0.6 + Math.random() * 0.8)); } }
 
 // ===================================================================== game state
 let G = null;
@@ -775,7 +778,7 @@ function clearGame() {
   for (const f of G.flags) scene.remove(f.mesh);
   for (const c of G.cmds) if (c) scene.remove(c.ring);
   atariPool.forEach((r) => { r.visible = false; });
-  for (const R of capRings.splice(0)) { scene.remove(R.m); disposeGroup(R.m); } MARKS.userData.clear(); jolt = 0; $('finSeal').classList.remove('go');
+  for (const R of capRings.splice(0)) { scene.remove(R.m); disposeGroup(R.m); } MARKS.userData.clear(); IMPACTS.userData.clear(); jolt = 0; $('finSeal').classList.remove('go');
   clearPickFx(); clearSel();
   tutorHide(true);
   G.life.end(); // its delayed voices, hints and scenes go with it
@@ -2775,7 +2778,7 @@ function endGame(winner, how) {
     G.life.later(() => AU.say(won ? 'victory' : 'defeat'), 700);
     if (G.opp) G.life.later(() => playOppVoice(winner === 1 ? 'win' : 'lose'), 1900);
   }
-  if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); }
+  if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); impact(BURST, k.x, k.y, 34, INK); impact(WAVE, k.x, k.y, 46, TEAMS[winner].dark); G.life.later(() => impact(WAVE, k.x, k.y, 74, INK), 200); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
   const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === ME;
   let note = '', next = null;
@@ -3236,7 +3239,7 @@ function drawFrame(dt) {
   drawSquadMarks();
   const t = performance.now() / 1000;
   waterU.uT.value = t; terrainU.uT.value = t;
-  AIR.material.uniforms.uT.value = t; AIR.material.uniforms.uScale.value = pMat.uniforms.uScale.value; MARKS.material.uniforms.uT.value = t; if (!CALM) GEESE.userData.step(dt, t);
+  AIR.material.uniforms.uT.value = t; AIR.material.uniforms.uScale.value = pMat.uniforms.uScale.value; MARKS.material.uniforms.uT.value = IMPACTS.material.uniforms.uT.value = t; if (!CALM) GEESE.userData.step(dt, t);
   if (world && !HEADLESS) { world.trees.material.uniforms.uT.value = CALM ? 0 : t; thinTrees(dt); }
   drawRings(dt);
   if (world && world.realm) for (const s of world.realm) { if (s.userData.end) continue; s.position.x += s.userData.v * dt; if (s.position.x > 105) s.position.x = -105; if (s.position.x < -105) s.position.x = 105; }
@@ -3244,10 +3247,10 @@ function drawFrame(dt) {
   // ink drops
   for (let i = 0; i < PMAX; i++) {
     const p = parts[i];
-    if (p.life > 0) { p.life -= dt; p.vy -= p.g * dt; p.vx *= 0.97; p.vz *= 0.97; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < -0.5) { p.y = -0.5; p.vy = 0; p.vx *= 0.5; p.vz *= 0.5; } pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z; pCol[i * 3] = p.c.r; pCol[i * 3 + 1] = p.c.g; pCol[i * 3 + 2] = p.c.b; pA[i] = Math.min(1, p.life / p.max * 1.6) * 0.85; pS[i] = p.s; }
+    if (p.life > 0) { p.life -= dt; p.vy -= p.g * dt; p.vx *= 0.97; p.vz *= 0.97; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.y < -0.5) { p.y = -0.5; p.vy = 0; p.vx *= 0.5; p.vz *= 0.5; } pPos[i * 3] = p.x; pPos[i * 3 + 1] = p.y; pPos[i * 3 + 2] = p.z; pCol[i * 3] = p.c.r; pCol[i * 3 + 1] = p.c.g; pCol[i * 3 + 2] = p.c.b; const fly = p.y > -0.5 ? 1 : 0; pV[i * 3] = p.vx * fly; pV[i * 3 + 1] = p.vy * fly; pV[i * 3 + 2] = p.vz * fly; pA[i] = Math.min(1, p.life / p.max * 1.6) * 0.85; pS[i] = p.s; }
     else { pA[i] = 0; pPos[i * 3 + 1] = -50; }
   }
-  for (const k of ['position', 'aColor', 'aAlpha', 'aSize']) pGeo.attributes[k].needsUpdate = true;
+  for (const k of ['position', 'aColor', 'aAlpha', 'aSize', 'aVel']) pGeo.attributes[k].needsUpdate = true;
   terrainU.uSweepOn.value = G && !G.over && !(G.sweepHold > 0) ? 1 : 0;
   if (!G) { [bodies, outlines, hats, eyes, feet, shadows, spears, tips, links].forEach((m) => { m.count = 0; }); uploadTerritory(); return; }
   terrainU.uSweep.value = toX(G.sweepX || 0); terrainU.uSweepDir.value = G && G.sente ? -1 : 1;
@@ -3476,6 +3479,7 @@ function captureFx(cap, n, x, y, d0, d1) {
     el.className = 'capfx brush' + (n >= 10 ? ' big' : ''); el.style.left = sx + 'px'; el.style.top = sy + 'px'; el.style.color = TEAMS[cap].css;
     el.textContent = t(n >= 10 ? 'cap.big' : 'cap.n', { n }); document.body.appendChild(el); setTimeout(() => el.remove(), 1600);
   }
+  if (n >= 4) { const big = Math.sqrt(Math.min(n, 60)); impact(BURST, x, y, 9 + big * 3.2, TEAMS[1 - cap].dark); impact(WAVE, x, y, 14 + big * 4.5, TEAMS[cap].dark); if (n >= 20) G.life.later(() => impact(WAVE, x, y, 26 + big * 6, INK), 170); }
   if (n >= 4) { brushRing(x, y, 34 + Math.sqrt(n) * 11, cap); for (let i = 0; i < Math.min(16, n); i++) { const a = i * 2.4, r = Math.sqrt(i) * 9; if (walkable(x + Math.cos(a) * r, y + Math.sin(a) * r)) inkMark(0, x + Math.cos(a) * r, y + Math.sin(a) * r, 2.6 + Math.random() * 1.8, a, TEAMS[1 - cap].dark); } }
   if (n >= 10) { AU.bigCapture(n); shake(n >= 20 ? 1.5 : 0.8); }
   if (!two && cap !== ME) { // for the reasons after a loss (lossWhy): when, where, the ki in hand, and where the rest of ours stood
@@ -4813,4 +4817,4 @@ async function boot() {
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { NET, ui: { go, showScreen, renderRoster, renderScen, openBrief, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { NET, captureFx, ui: { go, showScreen, renderRoster, renderScen, openBrief, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
