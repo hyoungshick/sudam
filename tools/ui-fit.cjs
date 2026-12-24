@@ -28,6 +28,9 @@ const STATES = [
   ['pause', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); u.showScreen('pause'); }],
   ['over', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); r.endGame(1, 'score'); u.showScreen('over'); }],
   ['picture', (u) => { u.go('picture'); }],
+  // a mission of 익히기 (a third button), then the right-hand seat of an online game (its panel, beside the buttons, is marked)
+  ['mission', (u, r) => { r.startScenario(r.SCENARIOS.findIndex((s) => s.mission), true); /* newGame */ }],
+  ['seat-right', (u, r) => { r.netStart('guest', 77); if (r.ME !== 1 || r.G.over || r.G.scen) throw Error('not the right-hand seat'); }],
 ];
 
 function measure() {
@@ -65,6 +68,11 @@ function measure() {
     const inView = ([x, y]) => x >= 0 && y >= 0 && x < W && y < H && (!box || (x >= box.left && x < box.right && y >= box.top && y < box.bottom));
     const miss = probes.find((p) => inView(p) && !mine(...p));
     if (miss && !el.matches('input[type=text], input[type=email], input:not([type]), select')) { const h = document.elementFromPoint(...miss); out.push(['target', name(el), Math.round(r.width) + 'x' + Math.round(r.height) + (h ? ' (' + Math.round(miss[0] - cx) + ',' + Math.round(miss[1] - cy) + ' is ' + name(h).slice(0, 40) + ')' : '')]); }
+  }
+  // the score panels are read, not pressed, but a button over one hides a name or a count
+  for (const id of ['sideL', 'sideR', 'timer']) {
+    const s = document.getElementById(id); if (!s || !visible(s)) continue; const p = s.getBoundingClientRect();
+    for (const el of controls) { if (el.closest('.screen')) continue; const q = el.getBoundingClientRect(), w = Math.min(p.right, q.right) - Math.max(p.left, q.left), h = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top); if (w > 1 && h > 1) out.push(['overlap', '#' + id + ' / ' + name(el), Math.round(w) + 'x' + Math.round(h)]); }
   }
   const boxes = (el) => (getComputedStyle(el).display === 'inline' ? [...el.getClientRects()] : [el.getBoundingClientRect()]);
   for (let i = 0; i < controls.length; i++) for (let j = i + 1; j < controls.length; j++) {
