@@ -28,10 +28,9 @@ const STATES = [
   ['pause', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); u.showScreen('pause'); }],
   ['over', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); r.endGame(1, 'score'); u.showScreen('over'); }],
   ['picture', (u) => { u.go('picture'); }],
-  // the board as each seat of an online game sees it (my panel is marked), and a mission of 익히기 (a third button)
-  ['seat-left', (u, r) => { r.netStart('host', 77); /* newGame */ }],
-  ['seat-right', (u, r) => { r.netStart('guest', 77); /* newGame */ }],
+  // a mission of 익히기 (a third button), then the right-hand seat of an online game (its panel, beside the buttons, is marked)
   ['mission', (u, r) => { r.startScenario(r.SCENARIOS.findIndex((s) => s.mission), true); /* newGame */ }],
+  ['seat-right', (u, r) => { r.netStart('guest', 77); if (r.ME !== 1 || r.G.over || r.G.scen) throw Error('not the right-hand seat'); }],
 ];
 
 function measure() {
