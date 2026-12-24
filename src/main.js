@@ -4226,7 +4226,7 @@ function tutorSay(key, opt) {
   const txt = tutorText(key); if (!txt || !G) return;
   if (G.tutor && G.tutor.key === key && !opt.again) return;
   const life = G.life, state = tutorState();
-  const wait = tutorHeard(key) && !opt.quiet ? AU.voiceWait() : 0; // (a line only shown again has nothing to wait for)
+  const wait = tutorHeard(key) ? AU.voiceWait() : 0;
   if (wait > 0.3 && !opt.waited) {
     if (state.pending.has(key)) return; state.pending.add(key);
     life.later(() => { state.pending.delete(key); if (!G.over) tutorSay(key, Object.assign({}, opt, { waited: (opt.waited || 0) + 1 })); }, wait * 1000 + 150);
@@ -4239,8 +4239,9 @@ function tutorSay(key, opt) {
   const heard = tutorHeard(key) && !opt.next && !opt.show; el.classList.toggle('voiced', heard); el.classList.remove('open'); // a line read at one's own pace keeps its words in view
   $('tutorNext').classList.toggle('hidden', !opt.next); if (opt.next) $('tutorNext').textContent = t('tut.next');
   if (!opt.quiet) tutorVoice(key, opt.requestedHint); // (quiet: a line shown again after a word on something else)
-  life.cancel(state.hide); if (!opt.sticky) { // up as long as he speaks, whether the words are in view or not, and long enough to be read
-    const read = 2600 + txt.length * 70, aloud = tutorHeard(key) && !opt.quiet; state.hide = life.later(() => tutorHide(), heard ? 1200 + tutorLen(key) : aloud ? Math.max(read, 1200 + tutorLen(key)) : read);
+  life.cancel(state.hide); if (!opt.sticky) { // long enough to be read, and up as long as he speaks: gone sooner, the step's own line would wait for his voice to end over an empty board
+    const over = () => { const w = AU.voiceWait(); if (w > 0.1) state.hide = life.later(over, w * 1000 + 200); else tutorHide(); };
+    state.hide = life.later(over, heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
   }
 }
 function tutorHide(now) {
