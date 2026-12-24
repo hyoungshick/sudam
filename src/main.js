@@ -4833,6 +4833,9 @@ async function boot() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  // The startup watchdog may have shown its retry cover while a slow load
+  // was still in progress. Successful boot retires that cover and its button.
+  $('fail')?.remove();
   window.__rtsBooted = true;
   runIdent(() => {
     if (AUTOPLAY) newGame('ai', true);
