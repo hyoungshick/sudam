@@ -387,6 +387,11 @@ export const AU = {
     this.glass(hi + 12, t + SIXTEENTH * 1.5, 0.042, 0, 1.6, 1.1); this.pluck(hi, t + SIXTEENTH * 1.5, 0.12, 0, this.sfx);
     if (big) { this.gong(t, 0.06, 98); this.glass(hi + 24, t + SIXTEENTH * 3, 0.026, 0, 2.0, 1.3); this.pump(t, 0.35); }
   },
+  // the seal of a finished day lands: one bright bell on the tonic, an octave over it, and the hall answers
+  ding() {
+    if (!this.ok() || !this.on) return; const t = this.qTime(1), n = this.scn(this.deg(74));
+    this.glass(n + 12, t, 0.06, 0, 2.4, 1.2); this.bell(n + 24, t + SIXTEENTH / 2, 0.035, 2.0, 0, this.sfx); this.pluck(n, t, 0.14, 0, this.sfx);
+  },
   kiFull() { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.glass(ch[0] + 36, t, 0.03, 0, 1.4, 0.8); this.glass(ch[2] + 36, t + SIXTEENTH, 0.025, 0, 1.4, 0.8); },
   // the last ten seconds: one drum stroke per second, louder and higher as it runs out, doubled for the last three
   count(n) {

@@ -77,7 +77,8 @@ function drill(id, steps) {
       const l = A.G.tutor; if (l && l.key === key(S.i) && l.at >= S.at) S.told = S.i;
       if (S.told !== S.i && performance.now() - S.at < 12000) return null;
       // a step that waits on the board, not on 다음, says so on its mark
-      const g = s.guide ? s.guide(A, S) : s.look ? (p => p ? { kind: 'look', at: p, watch: !s.next } : null)(s.look(A, S)) : null;
+      let g = s.guide ? s.guide(A, S) : s.look ? (p => p ? { kind: 'look', at: p, watch: !s.next } : null)(s.look(A, S)) : null;
+      if (s.sides) g = Object.assign(g || { kind: 'note' }, { sides: true }); // the two sides of the board, washed and named
       if (g) S.markAt = g.at || (g.pts && g.pts.length ? { x: g.pts[g.pts.length - 1][0], y: g.pts[g.pts.length - 1][1] } : S.markAt);
       return g;
     },
@@ -94,7 +95,7 @@ const KING_ANSWER = { see: 300, most: 5, every: 12, times: 2 };
 const DRILLS = [
   Object.assign(drill('board', [
     { next: true },
-    { next: true, look: (A) => KING(A, 0) },
+    { next: true, look: (A) => KING(A, 0), sides: true }, // 자네 진영 and 동이 진영 shown as he names them
     { next: true, hud: ['nameL', 'scoreL'] },
     { next: true, hud: ['scoreL', 'scoreR'], look: (A) => KING(A, 0), key: 'dr.board.3b' }, // why both sides have land before a move is made
     { next: true, hud: ['kiL'], key: 'dr.board.4' },
@@ -117,7 +118,7 @@ const DRILLS = [
     // a press by 동이's king: refused, and the closed ground shows (refused: the step itself explains it)
     { refused: true, start: (A, S) => { const E = KING(A, 1), dir = A.riverX(E.y) < E.x ? -1 : 1; S.q = { x: E.x + dir * 150, y: E.y + 40 }; },
       guide: (A, S) => ({ kind: 'press', at: S.q }), done: (A, S) => A.denied(S.at) || A.stats.dark > S.base.dark },
-    { next: true, start: (A) => A.zone(true), key: 'dr.seal.5' },
+    { next: true, start: (A) => A.zone(true), key: 'dr.seal.5', sides: true }, // (the far side, where a seal costs more)
     // the golden line is watched, not just named: the step waits until it has crossed the last seal
     { start: (A, S) => { A.zone(false); const b = [...A.G.barracks].reverse().find((o) => o.team === 0 && !o.anchors); S.seal = b ? { x: b.x, y: b.y } : S.p2; S.sx = A.sweepX(); S.crossed = false; },
       tick: (A, S) => { const x = A.sweepX(); if (S.sx >= 0 && x >= 0 && ((S.sx < S.seal.x && x >= S.seal.x) || (S.sx > x && x >= S.seal.x))) S.crossed = true; S.sx = x; },

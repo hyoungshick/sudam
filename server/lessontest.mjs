@@ -120,7 +120,17 @@ try {
     line(K.x, K.y + 120); assert.equal(S.i, 3, 'a line away from the bridge closed the step');
     line(bx + (K.x < bx ? -1 : 1) * (C.riverHalf + 30), b); assert.equal(S.i, 4);
   }
-  console.log('every step is answered the same way; capture taught before 강가의 무리; bridge ring placed ok');
+  // when 박 훈장 names the two sides of the board (진영), they are shown: dr-board-2, and dr-seal-5 (the far side costs more)
+  for (const [id, i, key] of [['d-board', 1, 'dr.board.2'], ['d-seal', 4, 'dr.seal.5']]) {
+    const sc = R.SCENARIOS.find(s => s.id === id);
+    R.newGame('ai', true, { scenario: sc });
+    const C = R.scenarioAPI(), S = C.state; C.cleared = () => {};
+    sc.tick(C); now += 1501; sc.tick(C); S.i = i; S.told = i; S.at = now;
+    assert.equal(sc.guide(C)?.sides, true, `${key} names the sides of the board without showing them`);
+  }
+  const lines = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../assets/voice/tutor/lines.json', import.meta.url), 'utf8'));
+  for (const k of Object.keys(lines)) if (k.startsWith('dr-') || k.startsWith('tut-')) assert.ok(!/ 칸일세| 칸의 | 두 칸의|막힌 땅/.test(lines[k].ko || ''), `${k} still calls a score panel 칸 or the red wash 막힌 땅`);
+  console.log('every step is answered the same way; capture taught before 강가의 무리; bridge ring placed ok; sides shown when named');
   console.log('delayed tutorial Next and stale narration ok');
 } finally {
   if (originalNow) Object.defineProperty(performance, 'now', originalNow);
