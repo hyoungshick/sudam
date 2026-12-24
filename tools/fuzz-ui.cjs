@@ -297,6 +297,8 @@ async function main() {
     catch (e) { failures.push(e.message); console.error('Google retry FAIL', e); }
     try { await require('./map-load-smoke.cjs')(browser); await require('./map-editor-load-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('map load FAIL', e); }
+    try { await require('./map-deadline-smoke.cjs')(browser); }
+    catch (e) { failures.push(e.message); console.error('map startup deadline FAIL', e); }
     try { await require('./map-metadata-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('map metadata FAIL', e); }
     // The branch checkout is tested against the actual latest main release when supplied.
