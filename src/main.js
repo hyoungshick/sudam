@@ -709,16 +709,17 @@ function newGame(mode, keepMap, opts) {
   setRealm(!!(opp && opp.realm && !sc));
   // noAI: a mission whose rival has sent everything out and has nobody thinking at home
   G.aiOn = mode === 'ai' && !opts.net && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd', 'nudge'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission || sc.drill))); hudMark([]);
-  G.frozen = !!(sc && (sc.puzzle || sc.mission)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
+  G.frozen = !!(sc && (sc.puzzle || sc.mission || sc.study)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
   G.scen = sc; G.scState = {};
-  if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory();
+  if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory(); settleKings();
     // a day that opens in the middle of a game shows its land and count from the start (the clock waits for the first touch)
     G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow();
-    if (sc.puzzle || sc.mission) {
-      G.life.later(() => { if (!G.over) tutorSay('pz.' + sc.pz + '.intro', { sticky: true, intro: true }); }, 900);
+    // (the board waits, so his opening words stay in view until the first touch)
+    if (sc.puzzle || sc.mission || sc.study) {
+      G.life.later(() => { if (!G.over) tutorSay(sc.intro || 'pz.' + sc.pz + '.intro', { sticky: true, intro: true, show: true }); }, 900);
     }
     if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
-    $('studyNote').textContent = t(sc.puzzle || sc.mission ? 'study.pz' : 'study.ls'); }
+    $('studyNote').textContent = t(sc.study || (sc.puzzle || sc.mission ? 'study.pz' : 'study.ls')); }
   mindStart();
   // (opening cues wait for a board with no menu over it)
   const stillPlaying = () => !G.over && !uiOpen();
@@ -809,7 +810,8 @@ function rebuildThreat() {
 // ===================================================================== placement: seals, lines, finger command
 let whySaid = { w: '', t: 0 };
 // (in a lesson 박 훈장 may have just said why himself: then the toast would only repeat him over his words)
-function sayWhy(w) { const now = performance.now(); if (G && now - (G.whySpoke || -1e9) < 300) return; if (w === whySaid.w && now - whySaid.t < 5000) return; whySaid = { w, t: now }; toast(w); }
+// (nor when the step asked for this very gesture to show that it is refused: his next words explain it)
+function sayWhy(w) { const now = performance.now(); if (G && (now - (G.whySpoke || -1e9) < 300 || now - (G.askedDeny || -1e9) < 6000 || (G.scen && G.scen.refused && G.scen.refused(G.scState)))) return; if (w === whySaid.w && now - whySaid.t < 5000) return; whySaid = { w, t: now }; toast(w); }
 function beginHold(id, team, x, y) {
   // If a new down replaces a lost up, close its old wire ID before reuse.
   if (NET.role === 'guest' && G.holds.get(id)?.team === team) cancelHold(id);
@@ -825,7 +827,7 @@ function beginHold(id, team, x, y) {
   // screen pixels per world unit here: gestures are judged by how far the finger moved on the glass, whatever the zoom
   const s0 = scr(x, y);
   G.holds.set(id, { team, x, y, count: 0, mesh, path: [[x, y]], line: false, len: 0, stroke: null, t: 0, mult, sealStart: G.time + sd.cool, at0: performance.now(), sx: s0[0], sy: s0[1] });
-  if (mult > 1 && mine) toast(t('far'));
+  if (mult > 1 && mine) G.holds.get(id).farNote = true; // said once the press is a seal in the making, not the first tap of two
   if (NET.role === 'guest' && team === ME) {
     // Pointer IDs can be reused before the previous press's snapshots arrive.
     // Keep the local pointer key, but identify each press separately on the wire.
@@ -956,7 +958,8 @@ function endHold(id, light, quiet, duration) {
     if (guest) netSend(quiet ? { t: 'hc', id: h.wire } : { t: 'he', id: h.wire, ms: heldMs });
     scene.remove(h.mesh); h.mesh.material.dispose(); if (h.stroke) scene.remove(h.stroke);
     // a quick tap that gathered nobody: say once or twice that a seal needs the finger to stay down
-    if (h.team === ME && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line && !quiet) { const seq = tapSeq; G.life.later(() => { if (tapSeq === seq) { hintOnce('tap', t(isPC() ? 'hint.tap.pc' : 'hint.tap'), 2); learn('press', 0); } }, 420); }
+    if (h.team === ME && G.mode !== '2p' && performance.now() - h.at0 < 350 && !h.line && !quiet) { const seq = tapSeq; G.life.later(() => { if (tapSeq === seq) { const w = t(isPC() ? 'hint.tap.pc' : 'hint.tap'); if (G.scen && G.scen.drill) sayWhy(w); else hintOnce('tap', w, 2); learn('press', 0); } // (in a drill every time: nothing else tells a newcomer why his tap did nothing)
+    }, 420); }
     return;
   }
   // what the hand did, read on the glass: how far the finger went from where it pressed, and how quickly
@@ -1528,6 +1531,11 @@ function tick16(step) {
 
 // ===================================================================== territory: influence, enclosure, sweep
 function addInfl(I, x, y, w) { const tx = (x / TC) | 0, ty = (y / TC) | 0; for (let i = 0; i < KN; i++) { const X = tx + KDX[i], Y = ty + KDY[i]; if (X < 0 || Y < 0 || X >= TW || Y >= TH) continue; I[Y * TW + X] += KW[i] * w; } }
+// 익히기: the ground a king stands on counts from the first moment, as 박 훈장 says it does (dr-board-3b), and not only
+// once the golden line has first passed
+function settleKings() {
+  for (const { king: k, team } of G.sides) for (let c = 0; c < TN; c++) if (G.settled[c] < 0 && G.live[c] === team && dist((c % TW) * TC + TC / 2, ((c / TW) | 0) * TC + TC / 2, k.x, k.y) < CFG.kingR) { G.settled[c] = team; G.str[c] = 4; }
+}
 function computeTerritory() {
   const I0 = G.infl[0], I1 = G.infl[1]; I0.fill(0); I1.fill(0);
   for (const s of G.soldiers) addInfl(s.team ? I1 : I0, s.x, s.y, s.mode === 'charge' ? 0.7 : s.infl || 1);
@@ -1712,7 +1720,7 @@ function checkGroups() {
         if (mine && G.mode === 'ai') toast(t('atari', { n: gp.length }));
       }
       G.ataris.push({ team: tm, x: cx, y: cy, r: r + 22, prog: a / 1.5 });
-      if (a >= 1.5) caught.push(gp);
+      if (a >= 1.5 && !G.truce) caught.push(gp); // (a lesson's truce: nobody falls (true), or they fight but nobody is taken whole ('fight'))
     } else for (const s of gp) s.atari = 0;
   }
   for (const gp of caught) {
@@ -1783,14 +1791,14 @@ function updateGame(dt) {
   if (G.lastStep < 0 || step < G.lastStep || step - G.lastStep > 64) G.lastStep = step;
   if (step > G.lastStep) { const n = Math.min(step - G.lastStep, 4); for (let i = 0; i < n; i++) tick16(G.lastStep + i + 1); G.lastStep = step; }
   const sweepU = (G.clock / (SIXTEENTH * SWEEP)) % 1, col = Math.min(TW - 1, Math.floor(sweepU * TW));
-  if (G.sweepCol < 0) G.sweepCol = col;
+  if (G.sweepCol < 0 || G.noSweep) G.sweepCol = col;
   let guard = 0;
   while (G.sweepCol !== col && guard++ < TW) { G.sweepCol = (G.sweepCol + 1) % TW; settleColumn(G.sente ? TW - 1 - G.sweepCol : G.sweepCol); if (G.sweepCol === TW - 1) { updateFlags(); showGain(); for (const tm of [0, 1]) if (G.passNew[tm] >= (AU.isFoe(tm) ? 90 : 60)) AU.bloom(tm, G.passNew[tm]); G.passNew = [0, 0]; } } // a bloom for a wide field taken in one pass, not for every pass
   G.sweepX = G.sente ? (1 - sweepU) * W : sweepU * W;
   // the golden line is shown only while it moves on steadily: at the start of a game, and whenever the beat clock jumps
   // (the game's music taking over from the menu's, or a rival's music still loading the first time he is met), it is
   // hidden for a moment instead of flashing at one spot and leaping to another
-  { const u0 = G.sweepU; G.sweepU = sweepU; let du = u0 === undefined ? 1 : sweepU - u0; if (du < -0.5) du += 1; if (du < 0 || du > 0.06) G.sweepHold = 0.6; G.sweepHold = Math.max(0, (G.sweepHold === undefined ? 0.8 : G.sweepHold) - dt); }
+  { const u0 = G.sweepU; G.sweepU = sweepU; let du = u0 === undefined ? 1 : sweepU - u0; if (du < -0.5) du += 1; if (du < 0 || du > 0.06) G.sweepHold = 0.6; G.sweepHold = G.noSweep ? 0.3 : Math.max(0, (G.sweepHold === undefined ? 0.8 : G.sweepHold) - dt); }
   for (let c = 0; c < TN; c++) if (G.fresh[c] > 0) G.fresh[c] = Math.max(0, G.fresh[c] - dt * 0.5); // ink dries over two seconds behind the line
 
   for (const sd of G.sides) {
@@ -1823,6 +1831,7 @@ function updateGame(dt) {
   // kings: move to the safest nearby spot, never through enemy soldiers
   for (const sd of G.sides) {
     const k = sd.king; k.ph += dt; k.plan -= dt; k.hitT = Math.max(0, k.hitT - dt);
+    if (G.kingHeld && sd.team === 0) { k.tx = k.x; k.ty = k.y; k.plan = 0.2; }
     const enemyD = G.threat[1 - sd.team], friendD = G.threat[sd.team], nearE = enemyD[cellIndex(k.x, k.y)] * CELL;
     if (k.plan <= 0) {
       k.plan = nearE < 220 ? 0.35 : 1.4; let best = -1e9;
@@ -1896,7 +1905,7 @@ function updateGame(dt) {
       if (s.mode === 'charge' && f >= 8) p *= 0.7; // a charging column keeps its momentum
       // home ground: as in Go, a framework is hard to invade. Soldiers on their own settled land stand firmer, on the rival's they fall sooner
       { const own = G.settled[tIndex(s.x, s.y)]; if (own === s.team) p *= CFG.homeDef; else if (own === 1 - s.team) p *= CFG.foeDef; }
-      if (!G.truce && Math.random() < p) kos.push(s);
+      if (G.truce !== true && Math.random() < p) kos.push(s);
       if (Math.random() < 0.5 * dt) { s.flash = 0.12; if (G.budget.clash-- > 0) AU.clash(s.team, panOf(s.x)); emit(toX((s.x + nearE.x) / 2), groundY(s.x, s.y) + 1, toZ((s.y + nearE.y) / 2), (Math.random() - 0.5) * 3, 2 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.35, INK, 0.5); if (Math.random() < 0.6) inkMark(1, (s.x + nearE.x) / 2, (s.y + nearE.y) / 2, 2.6 + Math.random() * 1.4, (Math.random() - 0.5) * 2.6, INK); }
     } else {
       s.engaged = Math.max(0, s.engaged - dt);
@@ -2797,14 +2806,17 @@ function endScenario(result, how) {
   G.over = { winner: result === 'win' ? 0 : 1, how: how || 'scenario', result }; document.body.classList.remove('fastfwd', 'nudge');
   finishBoardInput();
   AU.countdown = false; AU.climax = false;
-  const win = result === 'win', sc = G.scen, stars = win ? 1 : 0; // a day of 익히기 is done or not; no stars
+  const win = result === 'win', sc = G.scen;
+  // a mission whose key move was made has taught what it set out to, even when the count at the end is lost: it ends with
+  // the 習 seal like a drill and the way on is open, instead of praise for the move and then a defeat to be played again
+  const learnt = !win && !!sc.mission && G.scState.ms === 'win' && how !== 'king', stars = win || learnt ? 1 : 0; // a day of 익히기 is done or not; no stars
   // a drill read or practised to its end is no victory: nobody was beaten (unless 동이's king fell, or the day ended on the count)
   const practised = win && !!sc.drill && !sc.count && how !== 'king';
   // (a drill done is no victory, but it ends on the same rising phrase; only the call of 승리 is left out)
-  AU.sting(win); if (!practised) G.life.later(() => AU.say(win ? 'victory' : 'defeat'), 700);
+  AU.sting(win || learnt); if (learnt) G.life.later(() => AU.ding(), 1200); else if (!practised) G.life.later(() => AU.say(win ? 'victory' : 'defeat'), 700);
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
   const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
-  if (win) { if (FAILS[sc.id]) { delete FAILS[sc.id]; saveFails(); } } else { FAILS[sc.id] = (FAILS[sc.id] || 0) + 1; saveFails(); }
+  if (win || learnt) { if (FAILS[sc.id]) { delete FAILS[sc.id]; saveFails(); } } else { FAILS[sc.id] = (FAILS[sc.id] || 0) + 1; saveFails(); }
   if (sc.puzzle && !win) {
     // a missed puzzle: a word from 박 훈장 and straight back to the board (다시 두기 restarts it). After two misses the
     // next try opens with the hint shown; after three the step can be skipped, so nobody is stuck behind one puzzle
@@ -2816,6 +2828,13 @@ function endScenario(result, how) {
     return;
   }
   if (sc.puzzle && win) { tutorHide(true); G.life.later(() => tutorVoice('pz.ok'), 300); }
+  if (learnt) {
+    tutorHide(true);
+    fillResult({ big: '習', small: t('learn.read', { title: sn(sc, 'title') }), reason: t('ms.learnt'), stars: null, note: tutorText('ms.ok'), table: true,
+      next: idx < SCENARIOS.length - 1 ? { label: t('sc.next'), go: () => startScenario(idx + 1) } : null });
+    showOverIn(1400);
+    return;
+  }
   if (sc.mission && !win) {
     // a lost day ends like a real game: the score table, why (the king, or the count), and 박 훈장's hint; trying again
     // comes first, and after three losses the day can be skipped
@@ -2885,7 +2904,9 @@ function scenarioAPI() {
   return {
     get G() { return G; }, get state() { return G.scState; }, get t() { return G.time; }, get used() { return G.time; }, params: PZP,
     spot: (fx, fy) => snap(fx * W, fy * H),
-    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), cleared: (at, o) => stepCleared(at, o), speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
+    say: (key, opt) => tutorSay(key, opt), hush: () => tutorHide(), cleared: (at, o) => stepCleared(at, o), cut: () => tutorCut(), read: () => tutorRead(),
+    // the golden line kept away until a lesson comes to it (it is not seen and settles nothing)
+    sweep: (on) => { G.noSweep = !on; }, speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
     pause: () => { G.audioAt = null; G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
@@ -2984,7 +3005,7 @@ function scenarioAPI() {
     // a tagged band walks to a place in a tighter shape, fighting what it meets
     march(tag, x, y) { const c = this.bound(tag); if (c) for (const s of G.soldiers) if (s.tag === tag) { s.ax = x + (s.ax - c.x) * 0.6; s.ay = y + (s.ay - c.y) * 0.6; s.march = true; s.atk = true; } },
     // while a drill explains a fight under way, soldiers clash but nobody falls
-    truce: (on) => { G.truce = on; },
+    truce: (on) => { G.truce = on; }, holdKing: (on) => { G.kingHeld = on; }, // our king stands where he is while he is spoken of
     // a puzzle's prey band claims no ground of its own, so the net around it can be drawn whenever the player is ready
     soften: (tag, w) => { for (const s of G.soldiers) if (s.tag === tag) s.infl = w; },
     tagged: (tag) => { let n = 0; for (const s of G.soldiers) if (s.tag === tag) n++; return n; },
@@ -2993,7 +3014,7 @@ function scenarioAPI() {
     // 연습 판 (drills): the 다음 button pressed since a moment, a press refused since a moment, score panels to point at
     next: (since) => (G.tutorNextAt || 0) > since, denied: (since) => (G.deniedAt || 0) > since, hud: (ids) => hudMark(ids), kingHP: CFG.kingHP, kingNoSeal: CFG.kingNoSeal,
     center: (tag) => { let x = 0, y = 0, n = 0; for (const s of G.soldiers) if (s.tag === tag) { x += s.x; y += s.y; n++; } return n ? { x: x / n, y: y / n, n } : null; },
-    walkable: (x, y) => walkable(x, y), pc: () => isPC(), ground: (x, y) => { const t = gridT(x, y); return t === T.MOUNT ? 'mount' : t === T.STONE ? 'stone' : t === T.FOREST ? 'forest' : t === T.BRIDGE ? 'bridge' : t === T.FORD ? 'ford' : t === T.RIVER ? 'river' : 'grass'; }, unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }, clock: (secs) => { G.timeLeft = secs; G.clockOn = true; document.body.classList.remove('freeplay'); }, sweepX: () => G.sweepCol < 0 ? -1 : (G.sente ? TW - 1 - G.sweepCol : G.sweepCol) * TC + TC / 2
+    walkable: (x, y) => walkable(x, y), pc: () => isPC(), ground: (x, y) => { const t = gridT(x, y); return t === T.MOUNT ? 'mount' : t === T.STONE ? 'stone' : t === T.FOREST ? 'forest' : t === T.BRIDGE ? 'bridge' : t === T.FORD ? 'ford' : t === T.RIVER ? 'river' : 'grass'; }, unpick: () => clearSel(), zone: (on) => { G.zoneOn = !!on; }, clock: (secs) => { G.timeLeft = secs; G.markDone = secs; if (secs <= 30) G.warned30 = G.warned30b = true; G.clockOn = true; document.body.classList.remove('freeplay'); }, sweepX: () => G.sweepCol < 0 ? -1 : (G.sente ? TW - 1 - G.sweepCol : G.sweepCol) * TC + TC / 2
   };
 }
 
@@ -3018,7 +3039,7 @@ const gcv = $('guideCv'), gx = gcv.getContext('2d'), gv = new THREE.Vector3();
 let guideShown = '';
 // why a seal cannot go here, shown on the board: hatching over the nearby ground that is closed, the enemy king's circle,
 // the enemy soldiers too close, a filling ring for the cooldown, a flashing bar for ki or soldiers
-function showDeny(team, x, y, kind) {
+function showDeny(team, x, y, kind, wait) { // wait: it may be the first of two taps, so 박 훈장 holds his word until that is known
   const fx = { x, y, kind, t0: performance.now(), pts: [], near: [] };
   if (kind === 'place') {
     // only ground closed by the play is washed red (the enemy's land, his soldiers near): water, bridges, fords, mountains
@@ -3027,15 +3048,17 @@ function showDeny(team, x, y, kind) {
   }
   if (kind === 'ki' || kind === 'cap') { const sx = team ? 'R' : 'L', el = kind === 'ki' ? $('ki' + sx).parentElement : $('meta' + sx); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
   G.denyFx = fx; G.deniedAt = performance.now();
-  if (team === ME) lessonWhy(kind === 'place' ? (G.holds.size ? 'line' : 'place') : kind);
+  if (team === ME && !wait) lessonWhy(kind === 'place' ? (G.holds.size ? 'line' : 'place') : kind);
 }
 // 익히기: when a gesture fails or falls short, 박 훈장 says why (once in a while for each reason), and the lesson's own
 // line comes back when he is done: the red wash, a line cut short, ki run out, the army full
 function lessonWhy(kind) {
   if (HEADLESS || !G || !G.scen || !(G.scen.drill || G.scen.coach) || G.over || !tutorText('why.' + kind)) return;
-  if (kind === 'place' && G.scen.refused && G.scen.refused(G.scState)) return; // the step asked for this very press and explains it itself
+  // the step asked for this very press and explains it itself (the finger may lift only after the step has gone on)
+  if (kind === 'place' && ((G.scen.refused && G.scen.refused(G.scState)) || performance.now() - (G.askedDeny || -1e9) < 6000)) return;
   const now = performance.now(); G.whyAt = G.whyAt || {}; if (now - (G.whyAt[kind] || -1e9) < 25000) return; G.whyAt[kind] = now;
-  G.whySpoke = now; tutorSay('why.' + kind, { again: true });
+  // (said now or not at all: a reason heard after the player has gone on would belong to nothing on the board)
+  const i = G.scState && G.scState.i; G.whySpoke = now; if (G.scen.drill) tutorCut(); tutorSay('why.' + kind, { again: true, show: true, current: () => G.scState && G.scState.i === i && performance.now() - now < 3000 });
 }
 // the closed ground shows as a faint wash that fades away; overlapping spots are merged first so the wash stays even
 const denyCv = document.createElement('canvas'), dx2 = denyCv.getContext('2d');
@@ -3043,6 +3066,7 @@ const denyCv = document.createElement('canvas'), dx2 = denyCv.getContext('2d');
 function drawLinePreview() {
   if (!G || G.over) return;
   for (const h of G.holds.values()) {
+    if (h.farNote && performance.now() - h.at0 > TAP_MS) { h.farNote = false; toast(t('far')); }
     if (!h.line || h.path.length < 2 || h.count <= 0 || (h.team !== 0 && G.mode !== '2p')) continue;
     const { anchors } = lineAnchors(h.path, h.count), col = TEAMS[h.team].css, [ex] = scr(h.path[0][0] + 5, h.path[0][1]), r = Math.max(2.5, Math.abs(ex - scr(h.path[0][0], h.path[0][1])[0]) * 0.9);
     gx.save(); gx.fillStyle = col; gx.strokeStyle = 'rgba(32,31,35,0.55)'; gx.lineWidth = 1;
@@ -4215,7 +4239,10 @@ function tutorSay(key, opt) {
   const heard = tutorHeard(key) && !opt.next && !opt.show; el.classList.toggle('voiced', heard); el.classList.remove('open'); // a line read at one's own pace keeps its words in view
   $('tutorNext').classList.toggle('hidden', !opt.next); if (opt.next) $('tutorNext').textContent = t('tut.next');
   if (!opt.quiet) tutorVoice(key, opt.requestedHint); // (quiet: a line shown again after a word on something else)
-  life.cancel(state.hide); if (!opt.sticky) state.hide = life.later(() => tutorHide(), heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
+  life.cancel(state.hide); if (!opt.sticky) { // long enough to be read, and up as long as he speaks: gone sooner, the step's own line would wait for his voice to end over an empty board
+    const over = () => { const w = AU.voiceWait(); if (w > 0.1) state.hide = life.later(over, w * 1000 + 200); else tutorHide(); };
+    state.hide = life.later(over, heard ? 1200 + tutorLen(key) : 2600 + txt.length * 70);
+  }
 }
 function tutorHide(now) {
   const life = G?.life, state = life && tutorState();
@@ -4235,13 +4262,18 @@ function praiseWord(x, y) {
   el.className = 'praise brush'; el.textContent = t('praise.' + ((Math.random() * 5) | 0)); el.style.left = sx + 'px'; el.style.top = Math.max(210, sy) + 'px'; // (below the score panels and the toasts)
   const rm = () => el.remove(); el.addEventListener('animationend', rm); G.life.later(rm, 1500); G.life.onEnd(rm); document.body.appendChild(el); // (no animation with reduced motion)
 }
+// 박 훈장 stops speaking, falling away rather than cut off, because the player has gone on
+function tutorCut() { if (!G || !G.life.tutor) return; AU.hush(0.12); const st = tutorState(); st.voiceEnd = 0; G.life.cancel(st.talk); $('tutor').classList.remove('talking'); }
+// his line has been heard out, or been up long enough to read
+const tutorRead = () => !G.tutor || (!tutorBusy() && performance.now() - G.tutor.at > Math.min(8000, 1200 + tutorText(G.tutor.key).length * 55));
 // 익히기: every step the player makes is answered the same way. 박 훈장 stops mid-sentence (the player is ahead of him),
 // a word of praise and a ring are brushed where the gesture was made, and a chime lands on the beat, climbing with the
 // steps of the day (k, 0 to 1). A step that was only watched gets the chime alone; at: the step's mark, if there was one
 function stepCleared(at, o) {
   if (!G || G.over) return; o = o || {};
   const a = G.actAt && performance.now() - G.actAt.at < 4000 ? G.actAt : null, p = o.gesture && a ? a : at || a;
-  if (G.life.tutor) { AU.hush(0.12); const st = tutorState(); st.voiceEnd = 0; G.life.cancel(st.talk); $('tutor').classList.remove('talking'); }
+  if (!o.watch) tutorCut(); // (what is only watched is no reason to interrupt him)
+  if (o.refused) G.askedDeny = performance.now();
   AU.stepClear(o.k || 0, !!o.big);
   if (!p) return;
   if (o.gesture) praiseWord(p.x, p.y);
@@ -4424,6 +4456,8 @@ function isFlick(e) {
 // to them: on a slow device the handlers run late, and a quick tap used to read as a press held too long)
 const evAt = (e) => { const t = e && e.timeStamp, n = performance.now(); return t > 0 && Math.abs(n - t) < 2000 ? t : n; };
 const TAP_MS = 300, TAP2_MS = 450, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
+// how long a picked band waits for its order: longer in a drill, where 박 훈장 explains the next touch for some ten seconds
+const selMs = () => G.scen && G.scen.drill ? 25000 : SEL_MS;
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
 let lastActAt = 0, tapSeq = 0;
 const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
@@ -4431,7 +4465,7 @@ const movable = (s) => s.team === ME && s.mode !== 'wall' && !s.line && s.mode !
 function pressAt(id, x, y, pale, sx, sy, at) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = at || performance.now(); if (G) lastActAt = G.time;
-  if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
+  if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission || G.scen.study)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
   finger(id, true).press = { t: now, x, y, sx, sy, mx: x, my: y };
   const lastTap = G.tap; // the last lifted tap of this match
   const K = G.sides[1 - ME].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50, guest = NET.role === 'guest';
@@ -4486,7 +4520,7 @@ function pressAt(id, x, y, pale, sx, sy, at) {
     beginHold(id, ME, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold';
   }
   // no seal here: the reason, said once the finger lifts unless it was the first of two taps
-  showDeny(ME, x, y, 'place'); pressOf(id).why = why; return 'deny';
+  showDeny(ME, x, y, 'place', true); pressOf(id).why = why; return 'deny';
 }
 // a band led by the finger: its soldiers keep the shape they stood in around the spot, and march there
 function leadBand(id, x, y, pick, away) {
@@ -4534,14 +4568,14 @@ function drawPickFx() {
   F.ring.material.uniforms.alpha.value = 0.5 * (1 - k * k);
 }
 function drawSel(t) {
-  const S = G.sel; if (performance.now() - S.at > SEL_MS) { clearSel(); return; }
+  const S = G.sel, ms = selMs(); if (performance.now() - S.at > ms) { clearSel(); return; }
   if (S.n === undefined || (S.chk = (S.chk || 0) + 1) % 15 === 0) { S.list = liveSel(); S.n = S.list.length; if (!S.n) { clearSel(); return; } }
   let cx = 0, cy = 0; for (const s of S.list) { cx += s.x; cy += s.y; } cx /= S.list.length; cy /= S.list.length;
   let r = 0; for (const s of S.list) r = Math.max(r, dist(s.x, s.y, cx, cy));
   S.grow = Math.min(1, S.grow + 0.12); r = Math.max(28, r + 16) * (0.6 + 0.4 * S.grow);
   S.ring.position.set(toX(cx), groundY(cx, cy) + 0.35, toZ(cy)); S.ring.scale.setScalar(r / 4.4);
   // the ring fades in the last second before the pick runs out
-  const left = 1 - (performance.now() - S.at) / SEL_MS; S.ring.material.uniforms.alpha.value = Math.min(1, left * 6) * (0.85 + 0.15 * Math.sin(t * 6));
+  const left = 1 - (performance.now() - S.at) / ms; S.ring.material.uniforms.alpha.value = Math.min(1, left * 6) * (0.85 + 0.15 * Math.sin(t * 6));
 }
 // two taps on the rival king: our soldiers on his side of the river within reach of him (or the picked band) become one
 // squad sworn to him
@@ -4610,7 +4644,7 @@ function releaseAt(id, light, at) {
     }
   }
   // a press where no seal may go: say why, unless it turns out to be the first of two taps
-  if (p && p.why) { const seq = tapSeq, why = p.why, canMove = G.soldiers.some(movable); G.life.later(() => { if (tapSeq === seq) sayWhy(canMove ? why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold') : why); }, 420); } // the hint about moving only when there is a band to move
+  if (p && p.why) { const seq = tapSeq, why = p.why, canMove = G.soldiers.some(movable); G.life.later(() => { if (tapSeq !== seq) return; lessonWhy('place'); sayWhy(canMove ? why + (/[.!?。！？]$/.test(why) ? ' ' : /^(ja|zh)/.test(getLang()) ? '。' : '. ') + t('deny.hold') : why); }, 420); } // the hint about moving only when there is a band to move
   fingers.delete(id); // the finger is lifted: nothing of it remains
 }
 // where a band was sent: a small ring of ink that opens and fades
