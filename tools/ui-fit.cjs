@@ -102,7 +102,7 @@ function measure() {
       localStorage.setItem('sudam.learn', JSON.stringify({ done: true }));
     });
     const load = async () => {
-      await page.goto(BASE + '?notitle&nosw&noscene&lang=' + lang + '&seed=7', { waitUntil: 'domcontentloaded' });
+      await page.goto(BASE + '?notitle&nosw&noscene&norender&lang=' + lang + '&seed=7', { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => window.__rtsBooted && window.__rts && window.__rts.ui);
     };
     await load();
