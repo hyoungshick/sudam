@@ -50,6 +50,12 @@ jobs:
 
   layout:
     # every screen, in every language, at phone to desktop sizes: no cut-off text, nothing off the window, no overlapping controls, touch areas of 44 px
+    # (two languages a job: all four in one took 12 of its 15 minutes)
+    strategy:
+      fail-fast: false
+      matrix:
+        langs: ['ko,en', 'ja,zh']
+    name: layout (${{ matrix.langs }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -69,7 +75,7 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8231/ -o /dev/null
-          node tools/ui-fit.cjs
+          FIT_LANGS=${{ matrix.langs }} node tools/ui-fit.cjs
 
   fuzz:
     # seeded random play of many fingers on the board and of the screens, with the rules every moment must keep, and the
