@@ -266,7 +266,7 @@ const KO = {
   'title.play': '상대 {total}명과 겨루기', 'title.playBeat': '상대 {total}명 중 {beat}명을 이김',
   'ros.lockRole': '앞 상대를 이기면', 'ros.about': '{name} · {role}  {about}  (전적 {w}승 {l}패)', 'ros.aboutNew': '{name} · {role}  {about}',
   'ros.lockAbout': '{name}에게 이기면 만날 수 있습니다.', 'ros.hiddenRole': '네 명을 모두 이기면', 'ros.hiddenAbout': '네 명을 모두 이기면 수담의 신이 기다립니다.', 'ros.wins': '이긴 상대 {beat} / {total}',
-  'pic.see': '이 판의 그림', 'pic.save': '그림 저장', 'pic.send': '그림 보내기', 'season.spring': '봄', 'season.summer': '여름', 'season.autumn': '가을', 'season.winter': '겨울',
+  'pic.title': '{s} 수담도', 'pic.see': '이 판의 수담도', 'pic.save': '간직하기', 'pic.send': '보내기', 'season.spring': '봄', 'season.summer': '여름', 'season.autumn': '가을', 'season.winter': '겨울',
   'set.eyeAi': '대국 준비', 'set.eye2p': '둘이서 대국 준비', 'set.titleAi': '컴퓨터와 대국', 'set.title2p': '한 기기로 마주 앉아', 'set.vs': '{name}에게 도전',
   'set.me': '내 색', 'set.opp': '상대 색', 'set.left': '왼쪽 색', 'set.right': '오른쪽 색', 'set.map': '지도 {seed}', 'set.similar': '{a}: {b}과 비슷해서 고를 수 없어요',
   'scen.locked': '앞 단계를 마치면 열립니다', 'scen.no': '{i}단계 · {tag}', 'scen.goal': '목표 · {goal}', 'scen.time': '제한 시간 {time}',
