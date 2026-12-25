@@ -361,17 +361,16 @@ const lineOK = (team, x, y) => x > 30 && y > 30 && x < W - 30 && y < H - 30 && l
 // sending soldiers onto the far bank costs more ki
 const kiMult = (team, x, y) => sideOf(x, y) === team ? 1 : 1.5;
 
-// the season of the board is drawn by lot for every game and lesson, never the same one twice running. An online board has the
+// the season of the board is drawn by lot for every game and lesson. An online board has the
 // one its seed gives, so both sides see the same; a turning point played again is still the same game and keeps its season;
 // the setup shows the one the next game will have. The title wears the season outside the window.
 const SETSEASON = Q.get('season') in SEASONS ? Q.get('season') : null; // (?season=winter, for looking at one)
-let SEASON = SETSEASON || seasonNow(), NEXTSEASON = null, LASTSEASON = null;
-const drawnSeason = () => { if (!NEXTSEASON) { const l = SEASON_KEYS.filter((k) => k !== LASTSEASON); NEXTSEASON = l[Math.floor(Math.random() * l.length)]; } return SETSEASON || NEXTSEASON; };
+let SEASON = SETSEASON || seasonNow(), NEXTSEASON = null;
+const drawnSeason = () => SETSEASON || (NEXTSEASON ??= SEASON_KEYS[Math.floor(Math.random() * 4)]);
 function seasonFor(o) {
   if (o.replay) return SEASON;
-  const k = o.net ? SETSEASON || SEASON_KEYS[(o.seed >>> 0) % 4] : drawnSeason();
-  if (!o.net) NEXTSEASON = null;
-  return LASTSEASON = k;
+  if (o.net) return SETSEASON || SEASON_KEYS[(o.seed >>> 0) % 4];
+  const k = drawnSeason(); NEXTSEASON = null; return k;
 }
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches; // no falling petals, no swaying of the picture
 const AIR = makeAir(), GEESE = makeGeese(), MARKS = makeMarks(), IMPACTS = makeImpacts();
@@ -3558,14 +3557,24 @@ function takePicture() {
   } catch (_) { PICTURE = null; } // a phone out of memory still shows its result
 }
 const pictureFile = () => new Promise((ok) => PICTURE.toBlob((b) => ok(new File([b], 'sudam-scroll.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.93));
-const canSend = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'sudam-scroll.jpg', { type: 'image/jpeg' })] }); } catch (_) { return false; } };
+// how the scroll goes to someone else, or null where it cannot: the phone's own share sheet, through the app's plugins (its web
+// view has no navigator.share) or the browser. It always goes as a JPEG, which every messenger shows at once
+function sender() {
+  const P = PLATFORM !== 'web' && window.Capacitor?.Plugins;
+  if (P && P.Share && P.Filesystem) return async (f) => {
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
+    const { uri } = await P.Filesystem.writeFile({ path: f.name, data, directory: 'CACHE' }); await P.Share.share({ files: [uri] });
+  };
+  try { if (!isPC() && navigator.canShare?.({ files: [new File([new Uint8Array(1)], 'sudam-scroll.jpg', { type: 'image/jpeg' })] })) return (f) => navigator.share({ files: [f], title: 'SUDAM' }); } catch (_) { /* none */ }
+  return null;
+}
 function openPicture() {
   if (!PICTURE) return; const v = $('picCv'); v.width = PICTURE.width; v.height = PICTURE.height; v.getContext('2d').drawImage(PICTURE, 0, 0);
-  $('picSave').textContent = t(canSend() && !isPC() ? 'pic.send' : 'pic.save'); $('picSave').style.display = PLATFORM === 'web' || canSend() ? '' : 'none'; go('picture');
+  $('picSave').textContent = t(sender() ? 'pic.send' : 'pic.save'); $('picSave').style.display = PLATFORM === 'web' || sender() ? '' : 'none'; go('picture');
 }
 async function keepPicture() {
   if (!PICTURE) return; const f = await pictureFile();
-  if (canSend() && !isPC()) { try { await navigator.share({ files: [f], title: 'SUDAM' }); } catch (_) { /* put away without sending */ } return; }
+  const send = sender(); if (send) { try { await send(f); } catch (_) { /* put away without sending */ } return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = `sudam-${new Date().toISOString().slice(0, 10)}.jpg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 const THIRDS = ['top', 'mid', 'bot'], thirdOf = (y) => y < H / 3 ? 0 : y > H * 2 / 3 ? 2 : 1;
