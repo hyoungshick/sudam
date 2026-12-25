@@ -112,7 +112,7 @@ export default {
     'title.play': 'Face {total} rivals', 'title.playBeat': 'Beaten {beat} of {total} rivals',
     'ros.lockRole': 'Beat the one before', 'ros.about': '{name} · {role}  {about}  ({w} won, {l} lost)', 'ros.aboutNew': '{name} · {role}  {about}',
     'ros.lockAbout': 'Beat {name} to meet this rival.', 'ros.hiddenRole': 'Beat all four', 'ros.hiddenAbout': 'Beat all four and the god of sudam will be waiting.', 'ros.wins': 'Rivals beaten {beat} / {total}',
-    'pic.see': 'Your painting', 'pic.save': 'Save picture', 'pic.send': 'Share picture', 'season.spring': 'Spring', 'season.summer': 'Summer', 'season.autumn': 'Autumn', 'season.winter': 'Winter',
+    'pic.title': '{s} Sudam scroll', 'pic.see': 'Your Sudam scroll', 'pic.save': 'Keep it', 'pic.send': 'Share', 'season.spring': 'Spring', 'season.summer': 'Summer', 'season.autumn': 'Autumn', 'season.winter': 'Winter',
     'set.eyeAi': 'Match setup', 'set.eye2p': 'Two-player setup', 'set.titleAi': 'Play the computer', 'set.title2p': 'Face to face on one device', 'set.vs': 'Challenge {name}',
     'set.me': 'Your colour', 'set.opp': 'Rival colour', 'set.left': 'Left colour', 'set.right': 'Right colour', 'set.map': 'Map {seed}', 'set.similar': '{a}: too close to {b}',
     'scen.locked': 'Clear the previous step to open', 'scen.no': 'Step {i} · {tag}', 'scen.goal': 'Goal · {goal}', 'scen.time': 'Time limit {time}',

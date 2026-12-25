@@ -111,7 +111,7 @@ export default {
     'title.play': '{total}人の相手と対局', 'title.playBeat': '{total}人中{beat}人に勝利',
     'ros.lockRole': '前の相手に勝つと', 'ros.about': '{name} · {role}  {about}  （{w}勝{l}敗）', 'ros.aboutNew': '{name} · {role}  {about}',
     'ros.lockAbout': '{name}に勝つと会えます。', 'ros.hiddenRole': '四人すべてに勝つと', 'ros.hiddenAbout': '四人すべてに勝つと、手談の神が待っています。', 'ros.wins': '勝った相手 {beat} / {total}',
-    'pic.see': 'この一局の絵', 'pic.save': '絵を保存', 'pic.send': '絵を送る', 'season.spring': '春', 'season.summer': '夏', 'season.autumn': '秋', 'season.winter': '冬',
+    'pic.title': '{s}の手談図', 'pic.see': 'この一局の手談図', 'pic.save': '保存する', 'pic.send': '送る', 'season.spring': '春', 'season.summer': '夏', 'season.autumn': '秋', 'season.winter': '冬',
     'set.eyeAi': '対局の準備', 'set.eye2p': 'ふたりで対局の準備', 'set.titleAi': 'コンピュータと対局', 'set.title2p': '一台で向かい合って', 'set.vs': '{name}に挑戦',
     'set.me': '自分の色', 'set.opp': '相手の色', 'set.left': '左の色', 'set.right': '右の色', 'set.map': '地図 {seed}', 'set.similar': '{a}：{b}と似ているので選べません',
     'scen.locked': '前の段階を終えると開きます', 'scen.no': '第{i}段階 · {tag}', 'scen.goal': '目標 · {goal}', 'scen.time': '制限時間 {time}',

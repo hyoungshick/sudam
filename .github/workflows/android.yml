@@ -32,7 +32,7 @@ jobs:
         working-directory: app
         run: |
           npm init -y >/dev/null
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capgo/capacitor-social-login@7
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/app@7 @capacitor/share@7 @capacitor/filesystem@7 @capgo/capacitor-social-login@7
           npx cap init "수담" com.hersoft.sudam --web-dir www
           # Google sign-in on the phone for 둘이서 (only Google: no Facebook, Apple or Twitter code in the app)
           rm -f capacitor.config.ts

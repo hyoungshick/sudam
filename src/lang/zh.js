@@ -111,7 +111,7 @@ export default {
     'title.play': '与{total}位对手较量', 'title.playBeat': '{total}位对手中已胜{beat}位',
     'ros.lockRole': '战胜前一位后开放', 'ros.about': '{name} · {role}  {about}  （{w}胜{l}负）', 'ros.aboutNew': '{name} · {role}  {about}',
     'ros.lockAbout': '战胜{name}后即可遇见。', 'ros.hiddenRole': '战胜全部四位后', 'ros.hiddenAbout': '战胜全部四位后，手谈之神将在等候。', 'ros.wins': '已胜对手 {beat} / {total}',
-    'pic.see': '这一局的画', 'pic.save': '保存画作', 'pic.send': '分享画作', 'season.spring': '春', 'season.summer': '夏', 'season.autumn': '秋', 'season.winter': '冬',
+    'pic.title': '{s}日手谈图', 'pic.see': '这一局的手谈图', 'pic.save': '保存', 'pic.send': '分享', 'season.spring': '春', 'season.summer': '夏', 'season.autumn': '秋', 'season.winter': '冬',
     'set.eyeAi': '对局准备', 'set.eye2p': '双人对局准备', 'set.titleAi': '与电脑对局', 'set.title2p': '同一台设备面对面', 'set.vs': '挑战{name}',
     'set.me': '我的颜色', 'set.opp': '对手颜色', 'set.left': '左边颜色', 'set.right': '右边颜色', 'set.map': '地图 {seed}', 'set.similar': '{a}：与{b}太相似，不能选择',
     'scen.locked': '完成前一步后开放', 'scen.no': '第{i}步 · {tag}', 'scen.goal': '目标 · {goal}', 'scen.time': '限时 {time}',

@@ -361,10 +361,17 @@ const lineOK = (team, x, y) => x > 30 && y > 30 && x < W - 30 && y < H - 30 && l
 // sending soldiers onto the far bank costs more ki
 const kiMult = (team, x, y) => sideOf(x, y) === team ? 1 : 1.5;
 
-// the season of the board: each rival is met in his own (spring to winter, then 기신's mist), a lesson in spring, an online
-// board in the one its seed gives, so both sides see the same; the title wears the season outside the window
-let SEASON = Q.get('season') in SEASONS ? Q.get('season') : seasonNow();
-const seasonFor = (o) => Q.get('season') in SEASONS ? Q.get('season') : o.scenario ? o.scenario.season || 'spring' : o.net ? SEASON_KEYS[(o.seed >>> 0) % 4] : o.opp && o.opp.season ? o.opp.season : seasonNow();
+// the season of the board is drawn by lot for every game and lesson. An online board has the
+// one its seed gives, so both sides see the same; a turning point played again is still the same game and keeps its season;
+// the setup shows the one the next game will have. The title wears the season outside the window.
+const SETSEASON = Q.get('season') in SEASONS ? Q.get('season') : null; // (?season=winter, for looking at one)
+let SEASON = SETSEASON || seasonNow(), NEXTSEASON = null;
+const drawnSeason = () => SETSEASON || (NEXTSEASON ??= SEASON_KEYS[Math.floor(Math.random() * 4)]);
+function seasonFor(o) {
+  if (o.replay) return SEASON;
+  if (o.net) return SETSEASON || SEASON_KEYS[(o.seed >>> 0) % 4];
+  const k = drawnSeason(); NEXTSEASON = null; return k;
+}
 const CALM = matchMedia('(prefers-reduced-motion: reduce)').matches; // no falling petals, no swaying of the picture
 const AIR = makeAir(), GEESE = makeGeese(), MARKS = makeMarks(), IMPACTS = makeImpacts();
 AIR.visible = !CALM; scene.add(AIR, GEESE, MARKS, IMPACTS);
@@ -3523,7 +3530,7 @@ function showOverIn(ms) {
   if (G.over && !G.scen) G.life.later(() => { $('finSeal').classList.add('go'); AU.finished(); }, 700); // the picture is done: its red seal goes on
   G.life.later(() => { if (G.over) { takePicture(); showScreen('over'); } }, ms);
 }
-// 그림 간직하기: every finished game is a painting nobody else has. The last board is mounted on a scroll with its season,
+// 수담도(手談圖): every finished game is a painting nobody else has. The last board is mounted on a scroll with its season,
 // its place, the count and the day, shown small on the result and large on a touch, to be kept or sent to someone
 let PICTURE = null;
 function takePicture() {
@@ -3541,7 +3548,7 @@ function takePicture() {
     const cx = px0 + w + (pw - w) / 2 - 18; x.textAlign = 'center'; x.textBaseline = 'alphabetic'; x.fillStyle = '#201f23';
     x.font = '104px "Nanum Brush Script", serif'; x.fillText('수', cx, py0 + 100); x.fillText('담', cx + 4, py0 + 190); // (the game's own name, in the face its logo wears in every language)
     x.fillStyle = '#57524a'; x.font = text(19); let y = py0 + 246; const line = (tx0, f, col, gap) => { x.font = f; x.fillStyle = col; x.fillText(tx0, cx, y, pw - w + 40); y += gap; };
-    line([t('season.' + SEASON), G.place].filter(Boolean).join(' · '), text(19), '#57524a', 44);
+    line([t('pic.title', { s: t('season.' + SEASON) }), G.place].filter(Boolean).join(' · '), text(19), '#57524a', 44);
     for (const tm of [0, 1]) line(`${TEAMS[tm].name} ${G.score[tm]}`, brush(40), TEAMS[tm].css, 42);
     y += 2; if (G.opp) line(on(G.opp, 'name') + (G.over.winner === 0 ? ' 勝' : G.over.winner === 1 ? ' 敗' : ' 和'), '24px "Nanum Brush Script", "Sudam Hanja", serif', '#201f23', 30);
     line(new Date().toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' }), text(15), '#8d857a', 26);
@@ -3549,15 +3556,25 @@ function takePicture() {
     PICTURE = c; const th = $('rPicCv'); th.width = 300; th.height = Math.round(300 * H2 / W2); th.getContext('2d').drawImage(c, 0, 0, th.width, th.height); b.style.display = '';
   } catch (_) { PICTURE = null; } // a phone out of memory still shows its result
 }
-const pictureFile = () => new Promise((ok) => PICTURE.toBlob((b) => ok(new File([b], 'sudam-painting.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.93));
-const canSend = () => { try { return !!navigator.canShare && navigator.canShare({ files: [new File([new Uint8Array(1)], 'sudam-painting.jpg', { type: 'image/jpeg' })] }); } catch (_) { return false; } };
+const pictureFile = () => new Promise((ok) => PICTURE.toBlob((b) => ok(new File([b], 'sudam-scroll.jpg', { type: 'image/jpeg' })), 'image/jpeg', 0.93));
+// how the scroll goes to someone else, or null where it cannot: the phone's own share sheet, through the app's plugins (its web
+// view has no navigator.share) or the browser. It always goes as a JPEG, which every messenger shows at once
+function sender() {
+  const P = PLATFORM !== 'web' && window.Capacitor?.Plugins;
+  if (P && P.Share && P.Filesystem) return async (f) => {
+    const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
+    const { uri } = await P.Filesystem.writeFile({ path: f.name, data, directory: 'CACHE' }); await P.Share.share({ files: [uri] });
+  };
+  try { if (!isPC() && navigator.canShare?.({ files: [new File([new Uint8Array(1)], 'sudam-scroll.jpg', { type: 'image/jpeg' })] })) return (f) => navigator.share({ files: [f], title: 'SUDAM' }); } catch (_) { /* none */ }
+  return null;
+}
 function openPicture() {
   if (!PICTURE) return; const v = $('picCv'); v.width = PICTURE.width; v.height = PICTURE.height; v.getContext('2d').drawImage(PICTURE, 0, 0);
-  $('picSave').textContent = t(canSend() && !isPC() ? 'pic.send' : 'pic.save'); $('picSave').style.display = PLATFORM === 'web' || canSend() ? '' : 'none'; go('picture');
+  $('picSave').textContent = t(sender() ? 'pic.send' : 'pic.save'); $('picSave').style.display = PLATFORM === 'web' || sender() ? '' : 'none'; go('picture');
 }
 async function keepPicture() {
   if (!PICTURE) return; const f = await pictureFile();
-  if (canSend() && !isPC()) { try { await navigator.share({ files: [f], title: 'SUDAM' }); } catch (_) { /* put away without sending */ } return; }
+  const send = sender(); if (send) { try { await send(f); } catch (_) { /* put away without sending */ } return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = `sudam-${new Date().toISOString().slice(0, 10)}.jpg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 const THIRDS = ['top', 'mid', 'bot'], thirdOf = (y) => y < H / 3 ? 0 : y > H * 2 / 3 ? 2 : 1;
@@ -4052,7 +4069,7 @@ function previewSetupMap() {
   rerollMap();
   // The result screen still needs its game and terrain if setup is cancelled.
   // Preview the next terrain on the minimap until Start commits the change.
-  if (!G?.over) { SEASON = seasonFor({ opp: setupMode === 'ai' ? setupOpp : null }); if (!MAP || MAP.key !== mapKey()) { clearGame(); MAP = makeMap(); buildWorld(); } else if (world.season !== SEASON) dressWorld(); }
+  if (!G?.over) { SEASON = drawnSeason(); if (!MAP || MAP.key !== mapKey()) { clearGame(); MAP = makeMap(); buildWorld(); } else if (world.season !== SEASON) dressWorld(); }
 }
 function showMapLine() {
   const c = mapForce || mapChoice, e = c && MAPS.find((x) => x.id === c.id);
