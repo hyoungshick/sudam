@@ -1761,7 +1761,7 @@ function loadOppVoice(opp) {
   const owner = G;
   for (const k in OPPV) delete OPPV[k];
   if (!opp || !AU.ctx || !voiceIndex) return;
-  for (const line of ['hello', 'win', 'lose', 'capture', 'kinghit', 'danger', 'plan', 'read', 'pincer', 'last', 'remember']) {
+  for (const line of ['hello', 'win', 'lose', 'draw', 'capture', 'kinghit', 'danger', 'plan', 'read', 'pincer', 'last', 'remember']) {
     const f = `${opp.id}-${line}-${getLang()}.mp3`; if (!voiceIndex.has(f)) continue;
     fetch('./assets/voice/opp/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { if (G === owner) OPPV[line] = buf; }).catch(() => {});
   }
@@ -2785,8 +2785,9 @@ function endGame(winner, how) {
   if (winner >= 0) {
     AU.sting(won);
     G.life.later(() => AU.say(won ? 'victory' : 'defeat'), 700);
-    if (G.opp) G.life.later(() => playOppVoice(winner === 1 ? 'win' : 'lose'), 1900);
   }
+  // his last word is spoken after a draw too (nothing is called out then, so it need not wait as long)
+  if (G.opp) G.life.later(() => playOppVoice(winner === 1 ? 'win' : winner === 0 ? 'lose' : 'draw'), winner >= 0 ? 1900 : 900);
   if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); impact(BURST, k.x, k.y, 34, INK); impact(WAVE, k.x, k.y, 46, TEAMS[winner].dark); G.life.later(() => impact(WAVE, k.x, k.y, 74, INK), 200); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
   const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === ME;
