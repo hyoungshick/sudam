@@ -349,8 +349,9 @@ function nearFree(team, x, y, reach) {
 function placeWhy(team, x, y) {
   if (x < 40 || y < 40 || x > W - 40 || y > H - 40) return tr('deny.here');
   const t = gridT(x, y);
-  if (t !== T.GRASS && t !== T.FOREST) return t === T.MOUNT ? tr('deny.mount') : t === T.STONE ? tr('deny.stone') : tr('deny.here');
-  if (Math.abs(x - riverX(MAP, y)) < CFG.riverHalf + 16 || MAP.slope[cellIndex(x, y)] > 0.9) return tr('deny.here');
+  if (t !== T.GRASS && t !== T.FOREST) return t === T.MOUNT ? tr('deny.mount') : t === T.STONE ? tr('deny.stone') : t === T.EDGE ? tr('deny.here') : tr('deny.water');
+  if (Math.abs(x - riverX(MAP, y)) < CFG.riverHalf + 16) return tr('deny.water');
+  if (MAP.slope[cellIndex(x, y)] > 0.9) return tr('deny.here');
   return enemyBlock(team, x, y);
 }
 const canPlace = (team, x, y) => placeWhy(team, x, y) === '';
@@ -1065,11 +1066,19 @@ function lineAnchors(path, count) {
     for (let i = 1; i < path.length; i++) { const l = segs[i - 1]; if (acc + l >= maxL) { const u = (maxL - acc) / l; np.push([path[i - 1][0] + (path[i][0] - path[i - 1][0]) * u, path[i - 1][1] + (path[i][1] - path[i - 1][1]) * u]); break; } acc += l; np.push(path[i]); }
     path = np; cut = true; segs = []; L = 0; for (let i = 1; i < path.length; i++) { const l = dist(path[i][0], path[i][1], path[i - 1][0], path[i - 1][1]); segs.push(l); L += l; }
   }
-  const rows = Math.max(1, Math.ceil(count * 9.5 / Math.max(L, 1))), perRow = Math.ceil(count / rows), anchors = [];
-  const at = (s) => { let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; } const u = clamp(s / (segs[i] || 1), 0, 1), a = path[i], b = path[i + 1] || path[i]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [a[0] + dx * u, a[1] + dy * u, -dy / l, dx / l]; };
+  // Only the corners of a stroke are checked when it is made, and a computer's corners can be far apart, so what lies between
+  // them may be water, a mountain or stony ground. The soldiers stand along the open stretches only: a place along the line is
+  // measured over those, and when all of it is open this changes nothing.
+  const along = (s) => { let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; } const u = clamp(s / (segs[i] || 1), 0, 1), a = path[i], b = path[i + 1] || path[i]; return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]; };
+  const open = []; let Lo = 0;
+  { const n = Math.max(1, Math.ceil(L / 4)), st = L / n; for (let i = 0; i < n; i++) if (lineGround(...along((i + 0.5) * st))) { const q = open[open.length - 1]; if (q && Math.abs(q[1] - i * st) < 1e-6) q[1] = (i + 1) * st; else open.push([i * st, (i + 1) * st]); Lo += st; } }
+  const whole = open.length === 1 && Lo > L - 1e-6, onOpen = (s) => { for (const [f, t] of open) { if (s <= t - f) return f + s; s -= t - f; } return open[open.length - 1][1]; };
+  if (whole || !open.length) Lo = L;
+  const rows = Math.max(1, Math.ceil(count * 9.5 / Math.max(Lo, 1))), perRow = Math.ceil(count / rows), anchors = [];
+  const at = (s) => { if (!whole && open.length) s = onOpen(s); let i = 0; while (i < segs.length - 1 && s > segs[i]) { s -= segs[i]; i++; } const u = clamp(s / (segs[i] || 1), 0, 1), a = path[i], b = path[i + 1] || path[i]; const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [a[0] + dx * u, a[1] + dy * u, -dy / l, dx / l]; };
   for (let r = 0; r < rows && anchors.length < count; r++) for (let k = 0; k < perRow && anchors.length < count; k++) {
-    const [x, y, nx, ny] = at((k + 0.5) / perRow * L), off = (r - (rows - 1) / 2) * 10;
-    const ax = x + nx * off, ay = y + ny * off; anchors.push(lineGround(ax, ay) ? [ax, ay] : [x, y]);
+    const [x, y, nx, ny] = at((k + 0.5) / perRow * Lo), off = (r - (rows - 1) / 2) * 10;
+    const ax = x + nx * off, ay = y + ny * off; anchors.push(lineGround(ax, ay) ? [ax, ay] : lineGround(x, y) ? [x, y] : nearWalk(x, y, path[0][0], path[0][1]) || path[0]);
   }
   return { anchors, path, cut };
 }
@@ -1515,7 +1524,7 @@ function tick16(step) {
       if (onb[b.team] >= CFG.cap) {
         const R = G.resv ? G.resv[b.team] : []; let out = null;
         while (R.length && !out) { const s = R.pop(); if (!s.gone && s.mode === 'hold' && s.engaged <= 0) out = s; }
-        if (!out) { b.queue--; G.sides[b.team].pending--; G.sides[b.team].ki = Math.min(CFG.kiMax, G.sides[b.team].ki + CFG.kiCost); if (b.sq) { const sq = G.squads.find((q) => q.id === b.sq); if (sq) sq.pending--; } continue; }
+        if (!out) { b.queue--; G.sides[b.team].pending--; const [cx, cy] = b.path ? b.path[0] : [b.x, b.y]; G.sides[b.team].ki = Math.min(CFG.kiMax, G.sides[b.team].ki + CFG.kiCost * kiMult(b.team, cx, cy)); if (b.sq) { const sq = G.squads.find((q) => q.id === b.sq); if (sq) sq.pending--; } continue; }
         out.gone = true; relieved++; onb[b.team]--; addInfl(G.infl[b.team], out.x, out.y, -(out.infl || 1));
         if (G.budget.fade-- > 0) splash(out.x, out.y, PAPER, 3, 1.4, 0.7);
         if (b.team === 0 && G.mode === 'ai' && !G.scen) hintOnce('relief', t('hint.relief'), 2);
@@ -1752,7 +1761,7 @@ function loadOppVoice(opp) {
   const owner = G;
   for (const k in OPPV) delete OPPV[k];
   if (!opp || !AU.ctx || !voiceIndex) return;
-  for (const line of ['hello', 'win', 'lose', 'capture', 'kinghit', 'danger', 'plan', 'read', 'pincer', 'last', 'remember']) {
+  for (const line of ['hello', 'win', 'lose', 'draw', 'capture', 'kinghit', 'danger', 'plan', 'read', 'pincer', 'last', 'remember']) {
     const f = `${opp.id}-${line}-${getLang()}.mp3`; if (!voiceIndex.has(f)) continue;
     fetch('./assets/voice/opp/' + f).then((r) => r.arrayBuffer()).then((b) => AU.ctx.decodeAudioData(b)).then((buf) => { if (G === owner) OPPV[line] = buf; }).catch(() => {});
   }
@@ -2776,8 +2785,9 @@ function endGame(winner, how) {
   if (winner >= 0) {
     AU.sting(won);
     G.life.later(() => AU.say(won ? 'victory' : 'defeat'), 700);
-    if (G.opp) G.life.later(() => playOppVoice(winner === 1 ? 'win' : 'lose'), 1900);
   }
+  // his last word is spoken after a draw too (nothing is called out then, so it need not wait as long)
+  if (G.opp) G.life.later(() => playOppVoice(winner === 1 ? 'win' : winner === 0 ? 'lose' : 'draw'), winner >= 0 ? 1900 : 900);
   if (winner >= 0 && how === 'king') { const k = G.sides[1 - winner].king; for (let i = 0; i < 40; i++) splash(k.x, k.y, i % 2 ? INK : TEAMS[winner].col, 1, 6, 1.5); impact(BURST, k.x, k.y, 34, INK); impact(WAVE, k.x, k.y, 46, TEAMS[winner].dark); G.life.later(() => impact(WAVE, k.x, k.y, 74, INK), 200); }
   const who = winner >= 0 ? TEAMS[winner].name : '', loser = winner >= 0 ? TEAMS[1 - winner].name : '';
   const won0 = winner < 0 ? null : G.mode === '2p' ? true : winner === ME;
@@ -2794,7 +2804,7 @@ function endGame(winner, how) {
     r.s = Math.max(r.s || 0, G.oppStars);
     saveOpp();
     starNote = winner === 0 ? (G.oppStars >= 3 ? t('star.full') : t(G.oppStars === 2 ? 'star.next3' : 'star.next2', { m: margin })) : t('opp.starRule');
-    note = `${on(opp, 'name')}: “${winner === 0 ? on(opp, 'lose') : winner === 1 ? on(opp, 'win') : t('opp.draw')}”`;
+    note = `${on(opp, 'name')}: “${winner === 0 ? on(opp, 'lose') : winner === 1 ? on(opp, 'win') : on(opp, 'draw')}”`;
     const nx = OPPONENTS[OPPONENTS.indexOf(opp) + 1];
     if (firstWin && nx && nx.hidden && !OPP._revealed) next = { label: t('rv.call'), go: () => { clearGame(); showReveal(); } };
     else if (firstWin && opp.hidden) next = { label: t('end.watch'), go: () => { clearGame(); showEnding(); } }; // 기신 has fallen: the ending
@@ -3502,6 +3512,13 @@ function captureFx(cap, n, x, y, d0, d1) {
 // after a loss, in plain words, what cost the game: the biggest band of ours taken (when and on which side), and ki left
 // full for a long time; shown under the turning point, whose moment can be played again
 // the result comes up a moment after the end; not if the game was left in the meantime (back to the lobby, say)
+// The result is read whole, without scrolling: a panel taller than the window is set closer, a step at a time. Measured,
+// not guessed from what it holds, so a win with stars, a long reason or another language is treated the same.
+function fitResult() {
+  if (HEADLESS) return;
+  const el = $('over').firstElementChild; el.classList.remove('close', 'closer');
+  for (const c of ['close', 'closer']) if (el.scrollHeight > el.clientHeight + 1) el.classList.add(c);
+}
 function showOverIn(ms) {
   if (G.over && !G.scen) G.life.later(() => { $('finSeal').classList.add('go'); AU.finished(); }, 700); // the picture is done: its red seal goes on
   G.life.later(() => { if (G.over) { takePicture(); showScreen('over'); } }, ms);
@@ -3691,6 +3708,7 @@ function showScreen(id) {
   curScreen = id;
   document.body.classList.toggle('ingame', !!G && (id === null || id === 'pause' || id === 'over' || (id === 'rules' && back.rules === 'pause')));
   if (id === 'title') refreshTitle();
+  if (id === 'over') fitResult();
   if (id === 'roster') maybeReveal();
   AU.setMenu(!G || !!G.over); // menus and results: the calm loop; a game in progress: its own music
   AU.muffle(!!G && !G.over && id !== null); // a menu over a game in progress (pause, settings, the rulebook from pause)
@@ -3852,6 +3870,7 @@ function uiScale() {
   // phones in landscape are the design size (844 x 390); bigger screens scale the panels up, very small ones down a little
   const v = clamp(Math.min(innerWidth / 844, innerHeight / 390), 0.86, 1.9);
   document.documentElement.style.setProperty('--ui', v.toFixed(3)); UIZ = +v.toFixed(3);
+  if (curScreen === 'over') fitResult();
 }
 uiScale(); addEventListener('resize', uiScale);
 
@@ -4382,7 +4401,7 @@ function fillResult(o) {
   } else tb.style.display = 'none';
   $('rNote').textContent = NET.role && NET.ratingTxt ? NET.ratingTxt : o.note || '';
   // the rival's own review of the game: what it saw and decided, in its order (see mind.js)
-  const rv = o.review || []; $('rReview').parentNode.classList.toggle('has-review', rv.length > 0); $('rReview').innerHTML = rv.length ? `<b>${t('rvw.head', { name: G.opp ? on(G.opp, 'name') : '' })}</b><br>` + rv.map((e) => t('rvw.' + e.key, { t: fmtTime(Math.max(0, e.tl)), def: e.def ?? '' })).join('<br>') : '';
+  const rv = o.review || []; $('rReview').innerHTML = rv.length ? `<b>${t('rvw.head', { name: G.opp ? on(G.opp, 'name') : '' })}</b><br>` + rv.map((e) => t('rvw.' + e.key, { t: fmtTime(Math.max(0, e.tl)), def: e.def ?? '' })).join('<br>') : '';
   nextScen = o.next; $('rNext').style.display = o.next ? '' : 'none'; $('rNext').className = 'btn'; if (o.next) $('rNext').textContent = o.next.label;
   // against a rival: the same terrain again or a new one, and (after a loss) the turning point to play again
   $('rAgain').textContent = o.rival ? t('res.same') : t('res.again'); $('rNew').textContent = t('res.newMap'); $('rNew').style.display = o.rival ? '' : 'none';
@@ -4817,4 +4836,4 @@ async function boot() {
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { NET, captureFx, ui: { go, showScreen, renderRoster, renderScen, openBrief, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { NET, captureFx, ui: { go, showScreen, renderRoster, renderScen, openBrief, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, lineAnchors, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };

@@ -12,6 +12,7 @@ export const OPPONENTS = [
     lvx: { react: 0.65, keep: 6, cmd: true, invade: 0.15, charge: 0.35, guard: 0.9, batch: 0.65 },
     about: '절 마당에서 수담을 어깨너머로 배운 꼬마 스님. 집을 짓다가도 틈이 보이면 슬금슬금 왕 쪽으로 다가옵니다.',
     hello: '스님이 그러셨어요. 천천히 두면 진다고요.', win: '어, 제가 이겼어요?', lose: '다음엔 더 빨리 둘게요.',
+    draw: '어, 똑같네요! 한 판 더 둬요.',
     capture: '와, 잡았다!', kinghit: '왕님, 거기 계셨어요?', danger: '스님, 살려 주세요!',
     plan: '집은 다 지었으니, 이제 왕님 뵈러 가야겠다.', last: '아직 안 끝났어요! 다 같이 가자!',
     // creeps toward the king after a minute; looks at one part of the board at a time and sees a threat elsewhere late
@@ -20,6 +21,7 @@ export const OPPONENTS = [
     sty: { charge: 0.9, deep: 0.6, guard: 6 },
     about: '힘이 장사인 나무꾼. 손이 생각보다 먼저 나가 왕을 향해 곧장 달려옵니다. 집 단속은 허술합니다.',
     hello: '도끼질이나 수담이나 세게 내리치면 그만이오.', win: '허허, 왕부터 잡으면 되는 것을.', lose: '집 짓는 것도 배워야겠소.',
+    draw: '허허, 힘이 꼭 같았소. 한 판 더 붙읍시다.',
     capture: '한 번에 쓸어 담았소!', kinghit: '왕 목덜미가 보이는구려!', danger: '이크, 우리 왕이!',
     plan: '자, 이제 한번 내리쳐 볼까!', last: '이판사판이다, 전부 왕한테로!',
     mind: { sig: 'rush', at: 30, sigDur: 40, focus: 0.6, delay: 2.5, last: true } },
@@ -28,6 +30,7 @@ export const OPPONENTS = [
     sty: { guard: 28, reserve: 22, charge: 0.25, chargeMin: 70 },
     about: '서당에서 수담을 가르치는 훈장님. 강과 가장자리에 기대 단단한 집을 짓고 서두르지 않습니다.',
     hello: '집은 가장자리부터, 싸움은 두 눈을 만든 뒤에.', win: '기본이 단단해야 하느니라.', lose: '허, 제자에게 배우는구나.',
+    draw: '허허, 막상막하로구나. 한 판 더 두자꾸나.',
     capture: '사활을 모르면 이리 되느니라.', kinghit: '왕 곁이 허술하구나.', danger: '허허, 내가 방심했구나.',
     plan: '먼저 울타리부터 단단히 두르겠네.', last: '이제는 물러설 곳이 없구나.',
     mind: { sig: 'wall', at: 5, sigDur: 60, focus: 0.4, delay: 1.5, last: true } },
@@ -35,6 +38,7 @@ export const OPPONENTS = [
     sty: { guard: 18 },
     about: '팔도에 이름난 노국수. 형세를 읽어 앞서면 지키고 뒤지면 몰아칩니다.',
     hello: '수담이라, 손으로 나누는 이야기지.', win: '오늘은 내 이야기가 길었네.', lose: '좋은 이야기를 들었네.',
+    draw: '비겼구먼. 이야기가 덜 끝났으니 한 판 더 두세.',
     capture: '한 무리를 거두었네.', kinghit: '왕을 지키는 손이 늦었군.', danger: '제법이로군.',
     plan: '멀리 나온 무리부터 거두어 보겠네.', read: '자네 버릇이 보이는군.', pincer: '왕 곁이 비었구먼. 양쪽에서 가겠네.', last: '마지막 한 수를 두어 보지.', remember: '지난번 자네 수를 아직 기억하네.',
     // waits to cut what reaches too far; reads the player's habits and plays what beats them; remembers them between games
@@ -48,6 +52,7 @@ export const OPPONENTS = [
     lvx: { react: 1, keep: 16, charge: 1.1, deep: 1, invade: 0.9, guard: 1 },
     about: '수담의 신. 누구보다 많은 수를 읽고, 처음부터 왕의 숨통을 조여 옵니다.',
     hello: '네가 둘 수는 이미 다 읽었다.', win: '판은 넓으나 길은 하나뿐이다.', lose: '이토록 즐거운 수담은 오랜만이구나.',
+    draw: '나와 같은 수를 읽었구나. 다시 오너라.',
     capture: '이미 정해진 일이다.', kinghit: '네 왕의 숨이 짧구나.', danger: '…흥미롭구나.',
     plan: '보이는 칼은 미끼일 뿐이다.', read: '네 손버릇은 이미 읽었다.', pincer: '양쪽에서 숨통을 죈다.', last: '끝까지 가 보자.', remember: '또 그 수로 오겠지.',
     // shows a squad on one bank and strikes on the other; reads, counters and remembers like 국수

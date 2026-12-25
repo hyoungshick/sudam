@@ -6,6 +6,7 @@
 //   out      a control that sticks out of the window (outside a scrolling list)
 //   overlap  two controls drawn over each other
 //   tiny     text smaller than 10 CSS px
+//   scroll   a result that has to be scrolled to be read whole
 //   target   a control whose touch area is under 44 x 44 CSS px
 // Exit status is 1 when anything is found.
 const BASE = process.env.SUDAM_URL || 'http://127.0.0.1:8231/';
@@ -27,6 +28,9 @@ const STATES = [
   ['game', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); }],
   ['pause', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); u.showScreen('pause'); }],
   ['over', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[0] }); r.endGame(1, 'score'); u.showScreen('over'); }],
+  // the fullest results: a first win with stars and the way on, and a lost king with its reason and a turning point
+  ['over-win', (u, r) => { localStorage.setItem('sudam.opp', '{}'); r.newGame('ai', false, { opp: r.OPPONENTS[0] }); r.endGame(0, 'king'); u.showScreen('over'); }],
+  ['over-lost', (u, r) => { r.newGame('ai', false, { opp: r.OPPONENTS[1] }); for (let i = 0; i < 30 * 70 && !r.G.over; i++) r.step(1 / 30); if (!r.G.over) r.endGame(1, 'king'); u.showScreen('over'); }],
   ['picture', (u) => { u.go('picture'); }],
   // a mission of 익히기 (a third button), then the right-hand seat of an online game (its panel, beside the buttons, is marked)
   ['mission', (u, r) => { r.startScenario(r.SCENARIOS.findIndex((s) => s.mission), true); /* newGame */ }],
@@ -69,6 +73,7 @@ function measure() {
     const miss = probes.find((p) => inView(p) && !mine(...p));
     if (miss && !el.matches('input[type=text], input[type=email], input:not([type]), select')) { const h = document.elementFromPoint(...miss); out.push(['target', name(el), Math.round(r.width) + 'x' + Math.round(r.height) + (h ? ' (' + Math.round(miss[0] - cx) + ',' + Math.round(miss[1] - cy) + ' is ' + name(h).slice(0, 40) + ')' : '')]); }
   }
+  { const p = document.querySelector('#over:not(.hidden) .panel'); if (p && p.scrollHeight > p.clientHeight + 1) out.push(['scroll', '#over', p.scrollHeight + ' in ' + p.clientHeight]); }
   // the score panels are read, not pressed, but a button over one hides a name or a count
   for (const id of ['sideL', 'sideR', 'timer']) {
     const s = document.getElementById(id); if (!s || !visible(s)) continue; const p = s.getBoundingClientRect();
