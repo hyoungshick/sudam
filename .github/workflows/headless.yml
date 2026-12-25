@@ -50,6 +50,12 @@ jobs:
 
   layout:
     # every screen, in every language, at phone to desktop sizes: no cut-off text, nothing off the window, no overlapping controls, touch areas of 44 px
+    # (two languages a job: all four in one took 12 of its 15 minutes)
+    strategy:
+      fail-fast: false
+      matrix:
+        langs: ['ko,en', 'ja,zh']
+    name: layout (${{ matrix.langs }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -69,10 +75,22 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8231/ -o /dev/null
-          node tools/ui-fit.cjs
+          FIT_LANGS=${{ matrix.langs }} node tools/ui-fit.cjs
 
   fuzz:
-    # seeded random play of the screens and of many fingers on the board, with the rules every moment must keep
+    # seeded random play of many fingers on the board and of the screens, with the rules every moment must keep, and the
+    # checks for faults that were fixed before. Three jobs at once: in one they took 18 to 25 minutes and hit the limit
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: fingers
+            run: node tools/fuzz-input.cjs 40 400
+          - part: screens
+            run: FUZZ_PART=seeds node tools/fuzz-ui.cjs 8 60
+          - part: checks
+            run: FUZZ_PART=checks node tools/fuzz-ui.cjs 8 60
+    name: fuzz (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -82,7 +100,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Fuzz the screens and the fingers in Chromium
+      - name: Fuzz in Chromium
         run: |
           npm install --prefix "$RUNNER_TEMP/sudam-ui" --ignore-scripts --no-fund --no-audit playwright-core@1.56.1
           export NODE_PATH="$RUNNER_TEMP/sudam-ui/node_modules"
@@ -92,5 +110,4 @@ jobs:
           server=$!
           trap 'kill "$server"' EXIT
           curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8231/ -o /dev/null
-          node tools/fuzz-input.cjs 40 400
-          node tools/fuzz-ui.cjs 8 60
+          ${{ matrix.run }}
