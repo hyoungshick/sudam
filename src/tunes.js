@@ -39,11 +39,13 @@ export const MYSTIC = { name: '선계', chords: [Q1, Q2, Q3, Q4, Q1, Q2, Q3, Q1]
 // Of the recording is written the chord under each of its sixteen bars, read off it, so that seals, land and captures ring with
 // it as they do with the songs, and how loud it is to be (measured with tools/render-music.cjs)
 const rec = (file, gain, chords) => ({ ...SECTIONS[0], name: '녹음 ' + file, file, gain, chords });
+// A game plays three songs, the season's own and then guests that suit it. Summer is the liveliest: its drums come in sooner and
+// play harder (drive), and the whole band is a little louder (level). Winter is the quiet one: slow songs only, and the hand held back however hard the board is fighting
 export const SEASON_MUSIC = {
-  spring: { songs: ['평조', '세마치'], rec: rec('flow', 1.02, [Bm7, G9, A4, D, Bm7, G9, G, D, Bm7, Bm7, G, D9, Bm, G, A4, D]) },
-  summer: { songs: ['굿거리', '자진모리'], rec: rec('summer', 1.15, [D9, Bm, Bm, D9, G, D9, Bm7, Bm, Bm7, D, G, Bm7, G, Bm7, G9, Bm]) },
-  autumn: { songs: ['중모리', '타령'], rec: rec('evening', 1.1, [D9, A4, G9, D, G, Bm7, G, A4, D, A4, Bm7, D, G9, G9, D, D9]) },
-  winter: { songs: ['엇모리', '진양'], rec: rec('winter', 1, [D, A4, Bm7, D, G, Bm7, G, A4, D, A4, Bm7, D, G9, G9, D, D9]) }
+  spring: { songs: ['평조', '세마치'], guests: ['굿거리', '타령', '중모리'], rec: rec('flow', 1.02, [Bm7, G9, A4, D, Bm7, G9, G, D, Bm7, Bm7, G, D9, Bm, G, A4, D]) },
+  summer: { songs: ['굿거리', '자진모리', '엇모리'], drive: 1.35, level: 1.25, rec: rec('summer', 1.4, [D9, Bm, Bm, D9, G, D9, Bm7, Bm, Bm7, D, G, Bm7, G, Bm7, G9, Bm]) },
+  autumn: { songs: ['중모리', '타령'], guests: ['세마치', '평조', '진양'], rec: rec('evening', 1.1, [D9, A4, G9, D, G, Bm7, G, A4, D, A4, Bm7, D, G9, G9, D, D9]) },
+  winter: { songs: ['진양'], guests: ['중모리', '평조'], drive: 0.5, level: 0.58, rec: rec('winter', 0.72, [D, A4, Bm7, D, G, Bm7, G, A4, D, A4, Bm7, D, G9, G9, D, D9]) }
 };
 // and of the one for danger and hard fighting (assets/music/music-battle.mp3), which is in E minor, the darker mode above
 const Dmaj = [50, 54, 57, 62, 66];

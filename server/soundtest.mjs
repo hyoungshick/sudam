@@ -193,9 +193,16 @@ console.log('flow opens three layers; danger is held for two bars');
   const { SEASON_MUSIC, SECTIONS } = await import('../src/tunes.js'), own = [], files = [];
   for (const [k, m] of Object.entries(SEASON_MUSIC)) {
     AU.setSeason(k); AU.shuffleMusic(); const names = AU.order.map((i) => SECTIONS[i].name); own.push(...m.songs); files.push(m.rec.file);
-    assert.equal(new Set(names).size, 3); assert.deepEqual(names.slice(0, 2).sort(), [...m.songs].sort()); assert.equal(AU.seasonRec().file, m.rec.file); assert.equal(m.rec.chords.length, 16); assert.ok(m.rec.chords.every(Array.isArray));
+    assert.equal(new Set(names).size, 3); assert.deepEqual(names.slice(0, m.songs.length).sort(), [...m.songs].sort()); assert.ok(names.every((n) => m.songs.concat(m.guests || []).includes(n))); assert.equal(AU.seasonRec().file, m.rec.file); assert.equal(m.rec.chords.length, 16); assert.ok(m.rec.chords.every(Array.isArray));
     assert.ok((await import('node:fs')).existsSync(new URL('../assets/music/music-' + m.rec.file + '.mp3', import.meta.url)), m.rec.file + ' is missing');
   }
+  // winter stays quiet: no lively song is its guest, and a fight does not bring the battle recording to its turn
+  AU.setSeason('winter'); for (let i = 0; i < 20; i++) { AU.shuffleMusic(); assert.deepEqual(AU.order.map((i) => SECTIONS[i].name).sort(), ['중모리', '진양', '평조'].sort()); }
+  AU.loops = { flow: { duration: 38.4 }, battle: { duration: 38.4 } }; AU.loopNow = null; AU.dark = false; AU.climax = false; AU.intensity = 0.9; AU.fights = 0; AU.from = 0; AU.turn(256, AU.t0); assert.equal(AU.loopNow.k, 'flow', 'winter takes the battle recording');
+  AU.loops = {}; AU.loopNow = null; AU.pick = null; AU.intensity = 0.15;
+  const levelOf = (k, dark) => { AU.setSeason(k); AU.dark = dark; AU.tension = 0; AU.levelNow = null; AU.bandLevel(AU.t0); AU.dark = false; return AU.levelNow; };
+  for (const k of ['spring', 'autumn', 'winter']) assert.ok(levelOf('summer', false) > levelOf(k, false) && levelOf(k, false) >= levelOf('winter', false)); assert.equal(levelOf('winter', true), 1, 'danger is hushed in winter');
+  const drives = Object.entries(SEASON_MUSIC).map(([k, m]) => [m.drive || 1, k]).sort((a, b) => b[0] - a[0]); assert.equal(drives[0][1], 'summer', 'summer is the liveliest'); assert.equal(drives[3][1], 'winter', 'winter is the quietest');
   assert.equal(new Set(own).size, SECTIONS.length); assert.equal(new Set(files).size, 4); AU.setSeason('nowhere'); assert.equal(AU.season, 'spring');
 }
 console.log('songs and recording take turns; danger breaks the recording off');
