@@ -94,7 +94,8 @@ const CUES = {
 };
 
 const places = [];
-for (let i = 0; i < 6; i++) places.push({ name: AU.SECTIONS[AU.order[i]].name, step: i * 128 + 21 });
+AU.order = AU.SECTIONS.map((_, i) => i); // every song there is, one after another
+for (let i = 0; i < AU.SECTIONS.length; i++) places.push({ name: AU.SECTIONS[i].name, step: i * 128 + 21 });
 places.push({ name: AU.DARK.name, step: 37, tension: 1 }, { name: AU.MYSTIC.name, step: 53, mystic: true });
 const wrong = [];
 for (const pl of places) {
@@ -152,7 +153,7 @@ for (const sec of [...AU.SECTIONS, AU.DARK, AU.MYSTIC]) {
   });
 }
 assert.deepEqual(rub, []);
-console.log('8 songs: every bar full, in the scale and easy on its chord');
+console.log((AU.SECTIONS.length + 2) + ' songs: every bar full, in the scale and easy on its chord');
 
 // flow opens layers of the music and ebbs away; danger is held for two bars, not dropped with a single breath
 const layer = (f) => { AU.flow = f; return play(() => { for (let k = 0; k < 16; k++) AU.groove(AU.SECTIONS[0].chords[0], k, AU.t0 + k * SIXTEENTH); }).length; };
@@ -173,18 +174,29 @@ console.log('flow opens three layers; danger is held for two bars');
   delete AU.loops.climax; flowOn(); AU.climax = true; AU.playStep(128 + 256 + 16, AU.t0); assert.ok(!AU.loopNow, 'the mid-game recording ran on into the climax');
   flowOn(); AU.mystic = true; AU.playStep(128 + 256 + 5, AU.t0); assert.ok(!AU.loopNow, 'the mid-game recording ran on into the other world');
   AU.mystic = false; AU.climax = false;
-  // with the battle recording there, danger brings it at once, each time a phrase further on; it ends with the danger
-  AU.loops.battle = { duration: 38.4 }; AU.intensity = 0.3; AU.phrase = -1; const at = [];
+  // with the battle recording there, danger brings it at once, every other time, a phrase further on; it ends with the danger
+  AU.loops.battle = { duration: 38.4 }; AU.intensity = 0.3; AU.dangers = 0; const at = [];
   for (let n = 0; n < 5; n++) {
+    if (n) { AU.loopNow = null; AU.dark = true; AU.turn(144, AU.t0); assert.ok(!AU.loopNow && AU.section(144) === AU.DARK, 'every other danger is the written song'); AU.dark = false; AU.turn(160, AU.t0); }
     flowOn(); const s0 = 400 + n * 512; AU.dark = true; AU.darkTill = s0 + 32; AU.turn(s0, AU.t0); assert.equal(AU.loopNow.k, 'battle', 'danger does not bring the battle recording');
     assert.equal(AU.section(s0).name, '전투 녹음'); assert.equal(AU.chordAt(AU.section(s0), s0), AU.section(s0).chords[(n % 4) * 4]); at.push((s0 - AU.recFrom) / 64);
     AU.dark = false; AU.turn(s0 + 32, AU.t0); assert.ok(!AU.loopNow, 'the battle recording ran on after the danger');
   }
   assert.deepEqual(at, [0, 1, 2, 3, 0]);
   // a turn that comes in the thick of a fight takes it too, and danger in the middle of that turn changes nothing
-  AU.intensity = 0.7; AU.dark = false; AU.loopNow = null; AU.turn(384, AU.t0); const L = AU.loopNow; assert.equal(L.k, 'battle'); AU.dark = true; AU.turn(400, AU.t0); AU.dark = false; AU.turn(432, AU.t0); assert.equal(AU.loopNow, L, 'danger restarts the recording that is already playing');
-  AU.turn(640, AU.t0); assert.ok(!AU.loopNow); AU.intensity = 0.15; AU.pick = null;
+  AU.intensity = 0.7; AU.fights = 0; AU.dark = false; AU.loopNow = null; AU.turn(384, AU.t0); const L = AU.loopNow; assert.equal(L.k, 'battle'); AU.dark = true; AU.turn(400, AU.t0); AU.dark = false; AU.turn(432, AU.t0); assert.equal(AU.loopNow, L, 'danger restarts the recording that is already playing');
+  AU.turn(640, AU.t0); assert.ok(!AU.loopNow); AU.turn(128 + 768, AU.t0); assert.equal(AU.loopNow.k, 'flow', 'two fights running have the same piece'); AU.loopNow = null; AU.intensity = 0.15; AU.pick = null;
   AU.tension = 0; AU.dark = false; AU.loops = {}; AU.loopNow = null;
+}
+// every season has two songs and a recording of its own, and a game plays both songs and one guest
+{
+  const { SEASON_MUSIC, SECTIONS } = await import('../src/tunes.js'), own = [], files = [];
+  for (const [k, m] of Object.entries(SEASON_MUSIC)) {
+    AU.setSeason(k); AU.shuffleMusic(); const names = AU.order.map((i) => SECTIONS[i].name); own.push(...m.songs); files.push(m.rec.file);
+    assert.equal(new Set(names).size, 3); assert.deepEqual(names.slice(0, 2).sort(), [...m.songs].sort()); assert.equal(AU.seasonRec().file, m.rec.file); assert.equal(m.rec.chords.length, 16); assert.ok(m.rec.chords.every(Array.isArray));
+    assert.ok((await import('node:fs')).existsSync(new URL('../assets/music/music-' + m.rec.file + '.mp3', import.meta.url)), m.rec.file + ' is missing');
+  }
+  assert.equal(new Set(own).size, SECTIONS.length); assert.equal(new Set(files).size, 4); AU.setSeason('nowhere'); assert.equal(AU.season, 'spring');
 }
 console.log('songs and recording take turns; danger breaks the recording off');
 

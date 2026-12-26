@@ -12,6 +12,7 @@ const SCENES = {
   calm: { sec: 40, I: [[0, 0.2]] },
   battle: { sec: 40, I: [[0, 0.7]] },
   danger: { sec: 30, I: [[0, 0.6]], tension: 1 },
+  ...Object.fromEntries(['spring', 'summer', 'autumn', 'winter'].map((k) => ['season-' + k, { sec: 84, I: [[0, 0.45]], season: k }])),
   'battle-turn': { sec: 84, I: [[0, 0.7]] }, // written songs to 0:38, then the battle recording
   mystic: { sec: 40, I: [[0, 0.4]], mystic: true },
   climax: { sec: 32, I: [[0, 0.9]], climax: true },
@@ -44,13 +45,13 @@ const SCENES = {
         let seed = 7; Math.random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }; // the same music each time, so two versions compare
         const SR = 48000, off = new OfflineAudioContext(2, SR * S.sec, SR); off.resume0 = off.resume.bind(off);
         window.AudioContext = function () { return off; };
-        const { AU } = await import('/src/audio.js'); AU.lowPower = !!phone; AU.menu = !!S.menu;
+        const { AU } = await import('/src/audio.js'); AU.lowPower = !!phone; AU.menu = !!S.menu; if (S.season) AU.setSeason(S.season);
         AU.init(); AU.setMystic(!!S.mystic); AU.tension = S.tension || 0; AU.climax = !!S.climax; AU.playerTeam = 0;
         for (const k of S.mute || []) AU[k] = () => {}; if (S.only) for (const k of ['pad', 'arpeggio', 'hit', 'outdoors']) AU[k] = () => {};
         if (S.only) { const pl = AU.pluck; AU.pluck = function (n, t, a, pan, dest, long) { if (a > 0.125) pl.call(this, n, t, a, pan, dest, long); }; }
         await new Promise((r) => setTimeout(r, 6000)); // the instruments and the recordings
         if (S.menu) { AU.loopNow = null; AU.setMenu(true); }
-        AU.t0 = 0.1; AU.step = 0; AU.from = 0; AU.nextTime = 0.1; AU.timer = 1;
+        AU.t0 = 0.1; AU.step = 0; AU.from = 0; if (S.season) { AU.shuffleMusic(); AU.from = 0; } AU.nextTime = 0.1; AU.timer = 1;
         const ev = [];
         if (S.events) {
           const R = Math.random;

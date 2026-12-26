@@ -4,7 +4,7 @@
 import { SIXTEENTH, clamp } from './map.js';
 import { getLang } from './i18n.js';
 import { buildDrum, buildString, buildHall } from './instruments.js';
-import { SECTIONS, DARK, MYSTIC, FLOW, BATTLE } from './tunes.js';
+import { SECTIONS, DARK, MYSTIC, SEASON_MUSIC, BATTLE } from './tunes.js';
 import { LAND, LAND_NOW } from './landsound.js';
 import { pickKey } from './own.js';
 
@@ -61,12 +61,12 @@ export const AU = {
     this.loadVoices();
   },
   // recorded loops (assets/music, 100 BPM). Only those in the game's key and tempo are used: calm and evening take turns on
-  // the menus, flow takes turns with the written songs in mid-game, battle is for danger and hard fighting, and climax plays under the last 30 seconds
+  // the menus, the season's own (flow) takes turns with the written songs in mid-game, battle is for danger and hard fighting, and climax plays under the last 30 seconds
   loops: {}, loopNow: null, menu: false,
   // how loud each part is, set by measuring the mix (tools/render-music.cjs): a game must grow from its calm opening through
   // battle to the last thirty seconds, and never fall back when the recording takes over
   // MUSIC is all of it together: what the hand does (seals, land, captures) has to stand in front of the music, not under it
-  MUSIC: 0.36, PLAYED: 1.9, LOOP_GAIN: { calm: 0.42, climax: 0.95, evening: 0.94, flow: 1.02, battle: 1.12 }, LOOP_PHASE: { calm: 0, climax: 0.03, evening: 0, flow: 0, battle: 0 }, LOOP_IN: { calm: 2.2, climax: 0.35, evening: 2.2, flow: 0.25, battle: 0.15 },
+  MUSIC: 0.36, PLAYED: 1.9, LOOP_GAIN: { calm: 0.42, climax: 0.95, evening: 0.94, battle: 1.12 }, LOOP_PHASE: { calm: 0, climax: 0.03, evening: 0, flow: 0, battle: 0 }, LOOP_IN: { calm: 2.2, climax: 0.35, evening: 2.2, flow: 0.25, battle: 0.15 },
   LOOP_SEC: { calm: 19.2, climax: 19.2, evening: 38.4, flow: 38.4, battle: 38.4 }, MENU: { calm: 2, evening: 1 }, // (how many times round before the other takes over)
   // the calm recording is in C minor. Played a semitone down it is in B minor, the relative of the game's D: the menus, the
   // sting that ends a game and the music of the next one are then one family of notes
@@ -75,7 +75,15 @@ export const AU = {
     for (const k of ['calm', 'climax']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.loops[k] = k === 'calm' ? this.fillBreaths(buf) : buf; if (k === 'calm' && this.menu) this.setMenu(true); }).catch(() => { if (k === 'calm') this.calmFailed = true; });
     // the long ones are kept at 32 kHz, which loses nothing they hold and spares a phone a third of the memory
     const Off = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext, dec = Off ? new Off(2, 1, 32000) : this.ctx;
-    for (const k of ['evening', 'flow', 'battle']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => dec.decodeAudioData(b)).then((buf) => { this.loops[k] = buf; }).catch(() => {}); // (without them the others simply go on)
+    this.fetchLong = (k) => fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => dec.decodeAudioData(b));
+    for (const k of ['evening', 'battle']) this.fetchLong(k).then((buf) => { this.loops[k] = buf; if (k === this.seasonRec().file) this.loops.flow = buf; }).catch(() => {}); // (without them the others simply go on)
+    this.loadSeason();
+  },
+  // only the season being played is kept in memory; it has the first two songs of the game (38 s) to arrive
+  seasonRec() { return SEASON_MUSIC[this.season].rec; },
+  loadSeason() {
+    const f = this.seasonRec().file; if (!this.fetchLong || this.flowFile === f) return; this.flowFile = f; this.loops.flow = this.loops[f] || null;
+    if (!this.loops.flow && f !== 'evening') this.fetchLong(f).then((buf) => { if (this.flowFile === f) this.loops.flow = buf; }).catch(() => { if (this.flowFile === f) this.flowFile = null; });
   },
   fillBreaths(buf) {
     const sr = buf.sampleRate, lag = Math.round(1.2 * sr);
@@ -98,7 +106,7 @@ export const AU = {
     this.stopLoop(1.2);
     const src = this.ctx.createBufferSource(), g = this.ctx.createGain(), ph = this.LOOP_PHASE[k] || 0;
     src.buffer = buf; src.loop = true; src.loopStart = ph; src.loopEnd = ph + this.LOOP_SEC[k]; src.playbackRate.value = this.LOOP_RATE[k];
-    g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(this.LOOP_GAIN[k], at + this.LOOP_IN[k]);
+    g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(k === 'flow' ? this.seasonRec().gain : this.LOOP_GAIN[k], at + this.LOOP_IN[k]);
     src.connect(g).connect(this.bus); src.start(at, ph + from);
     this.loopNow = { k, src, g, at };
   },
@@ -219,14 +227,19 @@ export const AU = {
   // The music walks through four sections of eight bars, each with its own mode, rhythm and lead instrument.
   // When the player's king or a group is in danger it switches to the darker gyemyeon section.
   SECTIONS, DARK, MYSTIC, // (written out in tunes.js)
-  // each game walks the sections in its own order (the first is its season's), and each time round the lead passes to another
+  // each game walks three sections in its own order (two are its season's), and each time round the lead passes to another
   // instrument, so a long evening of games does not hear the same piece twice in a row.
   // danger is taken up on a bar line and held for two bars at least, so the mode never flickers with a group's breath
-  order: [0, 1, 2, 3, 4, 5], LEADS: ['daegeum', 'gayageum', 'haegeum'],
-  // a season opens with its own piece: 평조 in spring, 굿거리 in summer, 중모리 in autumn, 엇모리 in winter
-  season: 'spring', OPEN: { spring: 0, summer: 1, autumn: 3, winter: 5 },
-  setSeason(k) { this.season = k; this.airAt = 0; },
-  shuffleMusic() { const first = this.OPEN[this.season] || 0, rest = [0, 1, 2, 3, 4, 5].filter((v) => v !== first); for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; } this.order = [first].concat(rest); this.dark = false; this.darkTill = 0; this.flow = 0; this.pick = null; this.from = Math.ceil(this.step / 128) * 128; },
+  order: [0, 4, 1], LEADS: ['daegeum', 'gayageum', 'haegeum'],
+  // a season plays its own two songs, in either order, and a guest from another season as the third (tunes.js)
+  season: 'spring',
+  setSeason(k) { this.season = pickKey(SEASON_MUSIC, k) || 'spring'; this.airAt = 0; this.loadSeason(); },
+  shuffleMusic() {
+    const mine = SEASON_MUSIC[this.season].songs.map((n) => SECTIONS.findIndex((x) => x.name === n)), rest = SECTIONS.map((_, i) => i).filter((i) => !mine.includes(i));
+    if (Math.random() < 0.5) mine.reverse();
+    this.order = mine.concat(rest[(Math.random() * rest.length) | 0]);
+    this.dark = false; this.darkTill = 0; this.flow = 0; this.pick = null; this.wasDark = false; this.from = Math.ceil(this.step / 128) * 128;
+  },
   secIndex(step) { const k = Math.floor(step / 128); return { k, i: this.order[k % this.order.length], round: Math.floor(k / this.order.length) }; },
   mystic: false, dark: false, darkTill: 0,
   mood(s) { if (this.tension > 0.5) { this.dark = true; this.darkTill = s + 32; } else if (s >= this.darkTill) this.dark = false; },
@@ -236,22 +249,28 @@ export const AU = {
   flow: 0, excite(x) { this.flow = Math.min(1, this.flow + x * (1.15 - this.flow)); },
   // where the music is within its beat, 0 to 1, for whatever on the board moves with it; null while no music runs
   beatPhase() { if (!this.running()) return null; const b = this.clockTime() / (SIXTEENTH * 4); return b < 0 ? 0 : b - Math.floor(b); },
-  chordAt(sec, s) { return sec.chords[Math.floor((sec === FLOW || sec === BATTLE ? s - this.recFrom : s) / 16) % sec.chords.length]; },
+  chordAt(sec, s) { return sec.chords[Math.floor((sec.chords.length === 16 ? s - this.recFrom : s) / 16) % sec.chords.length]; },
   // mid-game the music goes by turns, two sections (sixteen bars) each: written songs, then a recording, and so on from the
-  // start of the game (from). The recording is the battle one if the board is fighting as its turn comes. Danger does not wait
-  // for a turn: it brings the battle recording at once, each time a phrase (four bars) further on, for danger comes often and
-  // the same opening would wear thin. All of it is decided here: what should be playing now, and then the change to it
-  from: 0, recFrom: 0, pick: null, phrase: -1, REC: { flow: FLOW, battle: BATTLE },
-  recNow() { const L = this.loopNow; return L && this.REC[L.k] ? L.k : null; },
+  // start of the game (from). The recording is the season's, or, every other time the board is fighting as its turn comes, the
+  // battle one. Danger does not wait for a turn: the first brings the battle recording at once, the next the written song of
+  // danger (DARK), and so on by turns, the recording each time a phrase (four bars) further on, for danger comes often and one
+  // piece would wear thin. All of it is decided here: what should be playing now, and then the change to it
+  from: 0, recFrom: 0, pick: null, dangers: 0, fights: 0, wasDark: false,
+  recNow() { const L = this.loopNow; return L && (L.k === 'flow' || L.k === 'battle') ? L.k : null; },
   turn(s, t) {
     const k = s - this.from, now = this.recNow();
-    if (k % 256 === 0) this.pick = k > 0 && (k / 256) % 2 === 1 && !this.dark ? (this.intensity > 0.5 && this.loops.battle ? 'battle' : 'flow') : null;
+    if (this.dark && !this.wasDark) this.dangers++;
+    this.wasDark = this.dark;
+    if (k % 256 === 0) {
+      const mine = k > 0 && (k / 256) % 2 === 1 && !this.dark, fight = mine && this.intensity > 0.5 && !!this.loops.battle;
+      this.pick = !mine ? null : fight && this.fights++ % 2 === 0 ? 'battle' : 'flow';
+    }
     if (this.dark && this.pick === 'flow') this.pick = null; // broken off, it does not come back half way
-    let want = this.climax ? null : this.dark ? 'battle' : this.pick; if (want && !this.loops[want]) want = null;
+    let want = this.climax ? null : this.dark ? (this.pick === 'battle' || this.dangers % 2 === 1 ? 'battle' : null) : this.pick; if (want && !this.loops[want]) want = null;
     if (want === now) return;
     if (now) this.stopLoop(0.5);
     if (!want || this.loopNow) return;
-    const bars = this.dark ? 4 * (this.phrase = (this.phrase + 1) % 4) : 0;
+    const bars = this.dark ? 4 * ((this.dangers >> 1) % 4) : 0;
     this.recFrom = s - bars * 16; this.playLoop(want, t, bars * 16 * SIXTEENTH);
   },
   setMystic(on) {
@@ -260,7 +279,7 @@ export const AU = {
     this.amb.air.g.gain.setTargetAtTime(on ? 0.006 : 0, t, 1.5);
   },
   section(step) { if (this.mystic) return this.MYSTIC; if (this.loopNow && this.loopNow.k === 'climax') return this.SECTIONS[0]; // under the recording everything stays in its key, D
-    if (this.recNow()) return this.REC[this.recNow()];
+    if (this.recNow()) return this.recNow() === 'battle' ? BATTLE : this.seasonRec();
     return this.dark ? this.DARK : this.SECTIONS[this.secIndex(step === undefined ? this.step : step).i]; },
   get CHORDS() { return this.section().chords; },
   get PENTA() { return this.section().scale; },

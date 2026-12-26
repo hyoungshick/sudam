@@ -1243,7 +1243,7 @@ function aiThink(tm, dt) {
   // 1. the king comes first
   const near = foes.filter((s) => dist(s.x, s.y, K.x, K.y) < lv.watch);
   // a careful player keeps some ki back while enemies are on the way to the king
-  const threat = lv.keep && foes.some((s) => s.mode === 'charge' && dist(s.x, s.y, K.x, K.y) < lv.watch * 1.8);
+  const threat = lv.keep && foes.some((s) => s.mode === 'charge' && dist(s.x, s.y, K.x, K.y) < lv.watch * (lv.flex ? 1 : 1.8));
   const guards = mine.filter((s) => s.mode === 'guard').length + G.barracks.filter((b) => b.team === tm && b.mode === 'guard').reduce((a, b) => a + b.queue, 0);
   // a guard is kept only while the king needs it: after a quiet spell (fewer than three enemies near the king for 8 s) the guards
   // beyond the standing few go back to ordinary soldiers holding where they stand, farthest first, so they can be relieved when
@@ -1259,7 +1259,18 @@ function aiThink(tm, dt) {
     }
   }
   const seen = mindNotice(tm, near); // a rival that looks at one area at a time sees a threat elsewhere late
-  if (!st.sty.passive && seen.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6 && Math.random() < lv.react) {
+  // a flexible player (국수) weighs the danger instead of counting heads: those at the king's side count in full, those still
+  // on the way for a third, and every soldier of his own already there, guard or not, is taken off. Only what is missing is sent,
+  // so the rest of his ki goes on the board
+  if (lv.flex) {
+    let at = 0, own = 0; for (const s of near) if (dist(s.x, s.y, K.x, K.y) < 230) at++; for (const s of mine) if (dist(s.x, s.y, K.x, K.y) < 210) own++;
+    for (const b of G.barracks) if (b.team === tm && b.mode === 'guard') own += b.queue;
+    const need = Math.ceil(at * 1.25 + (near.length - at) * 0.35 - own);
+    if (need >= 4 && canN >= 6) {
+      const cx = near.reduce((a, s) => a + s.x, 0) / near.length, cy = near.reduce((a, s) => a + s.y, 0) / near.length, p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
+      if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, need + 4), true); did('defend'); return; }
+    }
+  } else if (!st.sty.passive && seen.length >= 3 && guards < near.length * 1.3 + 6 && canN >= 6 && Math.random() < lv.react) {
     const cx = near.reduce((a, s) => a + s.x, 0) / near.length, cy = near.reduce((a, s) => a + s.y, 0) / near.length;
     const p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
     if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, Math.round(near.length * 1.4 + 6)), true); did('defend'); return; }
@@ -1273,7 +1284,7 @@ function aiThink(tm, dt) {
   if ((sty.adapt || lv.adapt) && G.timeLeft < 100 && !(G.aiCalm && tm === 1)) {
     const lead = G.score[tm] - G.score[1 - tm];
     if (lead < -25) sty = Object.assign({}, sty, { charge: 0.85, deep: 0.65, dtapMin: 60, chargeMin: 30, reserve: 8, line: 0.7 });
-    else if (lead > 40 && !sty.relentless) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 }); // 기신 never sits on a lead
+    else if (lead > 40 && !sty.relentless && !lv.flex) sty = Object.assign({}, sty, { charge: 0.2, deep: 0.1, line: 1.4, guard: 20, reserve: 24 }); // 기신 never sits on a lead
   }
   sty = mindStyle(tm, sty); // the rival's plan of the moment (see mind.js)
   const spare = Math.min(Math.floor(Math.max(0, sd.ki - Math.max(sty.reserve || 0, threat ? lv.keep : 0)) / CFG.kiCost), left, CFG.maxBatch);

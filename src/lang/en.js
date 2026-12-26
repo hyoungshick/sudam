@@ -492,6 +492,9 @@ export default {
     "rvw.plan-creep": "{t} With my land built, I crept toward your king.",
     "rvw.plan-rush": "{t} I rushed the crossings all at once.",
     "rvw.plan-wall": "From {t} I walled my land before anything else.",
+    "rvw.flow-spread": "From {t} there was open ground, so I spread out.",
+    "rvw.flow-sever": "From {t} I cut off whatever had come far and struck what it left empty.",
+    "rvw.flow-press": "From {t} your king was thinly held, so I went for him.",
     "rvw.plan-cut": "From {t} I waited to cut off whatever reached too far.",
     "rvw.plan-feint": "{t} I showed a squad on one bank.",
     "rvw.plan-expand": "{t} I put my strength into widening my land.",
@@ -529,7 +532,7 @@ export default {
     'op.hunjang.draw': 'Well, neck and neck. Let us play another.', 'op.hunjang.hello': 'Land from the edge first; fight once you have two eyes.', 'op.hunjang.win': 'The basics must be firm.', 'op.hunjang.lose': 'Ah, the student teaches the teacher.',
     'op.gisin.name': 'Kishin', 'op.gisin.role': 'God of Sudam', 'op.gisin.about': "The god of sudam. He reads more lines than anyone and closes on your king from the very first move.",
     'op.gisin.draw': 'You read the same moves I did. Come again.', 'op.gisin.hello': 'I have already read every move you will make.', 'op.gisin.win': 'The board is wide, yet there is only one path.', 'op.gisin.lose': 'It has been long since I enjoyed a game this much.',
-    'op.guksu.name': 'The Master', 'op.guksu.role': 'Champion of Sudam', 'op.guksu.about': 'An old master famed across the eight provinces. He reads the board: ahead, he holds; behind, he presses.',
+    'op.guksu.name': 'The Master', 'op.guksu.role': 'Champion of Sudam', 'op.guksu.about': 'An old master famed across the eight provinces. He weighs your best answer to every move, and changes with the board: now spreading out, now cutting off, now going for the king.',
     'op.guksu.draw': 'A draw. Our story is not finished; one more game.', 'op.guksu.hello': 'Sudam: a conversation held with the hands.', 'op.guksu.win': 'My story ran longer today.', 'op.guksu.lose': 'I heard a fine story.'
   }
 };
