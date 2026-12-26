@@ -491,6 +491,9 @@ export default {
     "rvw.plan-creep": "{t} 盖好地盘后向王靠近。",
     "rvw.plan-rush": "{t} 从桥头一齐冲锋。",
     "rvw.plan-wall": "{t}起先围起篱笆，稳固地盘。",
+    "rvw.flow-spread": "{t}起，空地还大，便扩张地盘。",
+    "rvw.flow-sever": "{t}起，切断走远的队伍，攻其空虚之处。",
+    "rvw.flow-press": "{t}起，见王身边单薄，便直取王。",
     "rvw.plan-cut": "{t}起，等着切断走得太远的队伍。",
     "rvw.plan-feint": "{t} 在一侧河岸亮出小队。",
     "rvw.plan-expand": "{t} 全力扩大空地。",
@@ -528,7 +531,7 @@ export default {
     'op.hunjang.draw': '呵，不相上下。再下一盘吧。', 'op.hunjang.hello': '先围边角之地，做出两眼再开战。', 'op.hunjang.win': '基本功必须扎实。', 'op.hunjang.lose': '呵，倒向学生学了一课。',
     'op.gisin.name': '棋神', 'op.gisin.role': '手谈之神', 'op.gisin.about': "手谈之神。比谁都算得多，从第一手起就扼住你的王的咽喉。",
     'op.gisin.draw': '你竟与我算到同一手。再来吧。', 'op.gisin.hello': '你的每一手，我都已算尽。', 'op.gisin.win': '棋盘虽广，路只有一条。', 'op.gisin.lose': '许久没有下得这么痛快了。',
-    'op.guksu.name': '国手', 'op.guksu.role': '手谈高手', 'op.guksu.about': '名震八道的老国手。审时度势，领先则守，落后则攻。',
+    'op.guksu.name': '国手', 'op.guksu.role': '手谈高手', 'op.guksu.about': '名震八道的老国手。每一手都算到对方的应手，棋局一变，便由扩张转为切断，由切断转为取王。',
     'op.guksu.draw': '平局啊。话还没说完，再下一盘吧。', 'op.guksu.hello': '手谈者，以手对话也。', 'op.guksu.win': '今天我的话多了些。', 'op.guksu.lose': '听了一段好故事。'
   }
 };

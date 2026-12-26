@@ -1,6 +1,7 @@
 // The rivals' minds: what makes each computer opponent play like someone rather than like a level.
 //  - a signature plan each rival is known for, announced in a line of its own (동이 creeps to the king, 돌쇠 rushes,
 //    박 훈장 walls his land first, 국수 waits to cut what reaches too far, 기신 feints on one bank and strikes on the other);
+//  - 국수 weighs the board every five seconds and changes his way with it (mindFlow);
 //  - reading the player: every few seconds each side's habits are measured on the board (how much of the army sits by its
 //    king, how much is across the river, how close it presses the rival king, how often it draws walls), and 국수 and 기신
 //    switch to the plan that beats what they see (the strategy tests found a cycle: attack beats rush, rush beats the
@@ -22,6 +23,10 @@ const PLAN_STY = {
   expand: { line: 1.5, invade: 0.6, deep: 0.55, charge: 0.45, chargeMin: 50 },
   cut: { line: 1.1, invade: 0.25, charge: 0.25, chargeMin: 80 },
   feint: { charge: 0.8, deep: 0.7, chargeMin: 25 },
+  // the three ways 국수 moves between as the board changes (mindFlow)
+  press: { charge: 0.9, deep: 0.8, chargeMin: 25, dtapMin: 45, line: 0.8, invade: 0.4, reserve: 10 },
+  spread: { line: 1.4, invade: 0.6, deep: 0.6, charge: 0.45, chargeMin: 40, reserve: 8 },
+  sever: { line: 1, invade: 0.35, charge: 0.6, deep: 0.7, chargeMin: 35, reserve: 12 },
   last: { charge: 0.95, deep: 0.85, chargeMin: 12, dtapMin: 25, reserve: 0, line: 0.35, invade: 0.2 }
 };
 const COUNTER = { raider: 'cut', turtle: 'expand', builder: 'rush' };
@@ -46,7 +51,7 @@ function say(tm, line) { if (tm === 1) A.oppSays(line); }
 function note(tm, key, extra) { const G = A.G; G.mind.log[tm].push(Object.assign({ t: Math.round(G.time), tl: Math.round(G.timeLeft), key }, extra || {})); }
 function setPlan(tm, kind, dur, why) {
   const G = A.G, P = G.mind.plan[tm];
-  if (P && P.kind === kind) { P.until = Math.max(P.until, G.time + dur); return; }
+  if (P && P.kind === kind && G.time <= P.until + 1) { P.until = Math.max(P.until, G.time + dur); return; }
   G.mind.plan[tm] = { kind, at: G.time, until: G.time + dur, step: 0, y: null };
   note(tm, why || 'plan-' + kind);
 }
@@ -113,14 +118,15 @@ export function mindThink(tm, c) {
   if (S.remembered && !M.said[tm].remember && G.time > 22) { M.said[tm].remember = true; say(tm, 'remember'); }
   // the last gamble: behind near the end, everything goes at the king
   if (sp.last && G.timeLeft < 45 && G.score[tm] < G.score[foe] - 30 && !(P && P.kind === 'last')) { setPlan(tm, 'last', 60, 'last'); say(tm, 'last'); }
+  if (sp.flow && G.time > 20 && G.time - (S.flowAt || 0) > 5 && !(M.plan[tm] && M.plan[tm].kind === 'last')) { S.flowAt = G.time; mindFlow(tm, c); }
   // reading the player (국수, 기신): after the opening, and again every 30 s
-  if (sp.counter && G.time > 35 && G.time - (S.readAt || 0) > 30 && !(P && P.kind === 'last')) {
+  if (sp.counter && !sp.flow && G.time > 35 && G.time - (S.readAt || 0) > 30 && !(P && P.kind === 'last')) {
     S.readAt = G.time;
     const p = profileOf(M.habit[foe]);
     if (p && COUNTER[p] && M.prof[tm] !== p) { M.prof[tm] = p; setPlan(tm, COUNTER[p], 40, 'read-' + p); say(tm, 'read'); }
   }
   // the signature plan, once its hour comes (and again later when nothing else is on)
-  if (!M.plan[tm] || G.time > M.plan[tm].until) {
+  if (!sp.flow && (!M.plan[tm] || G.time > M.plan[tm].until)) {
     if (G.time >= sp.at && !M.said[tm].sig) { M.said[tm].sig = true; setPlan(tm, sp.sig, sp.sigDur || 40); say(tm, 'plan'); }
     else if (M.said[tm].sig && G.time - (S.sigAgain || 0) > 50 && Math.random() < 0.3) { S.sigAgain = G.time; setPlan(tm, sp.sig, 25, 'again-' + sp.sig); }
   }
@@ -167,6 +173,25 @@ export function mindThink(tm, c) {
     }
   }
   return false;
+}
+
+// 국수's way of playing: every five seconds he weighs the board as it stands and goes where it is thin. The rival's king is thinly
+// held: press it. His soldiers are far from home: cut them off and strike what they left empty. He sits tight, or ground lies
+// open: take it. The way he is on weighs a little more, so he changes with the board and not with every breath
+function mindFlow(tm, c) {
+  const G = A.G, M = G.mind, S = M.st[tm], EK = G.sides[1 - tm].king, foes = c.foes, mine = c.mine; if (foes.length < 12 || mine.length < 12) return;
+  let def = 0, home = 0, out = 0, reach = 0;
+  for (const s of foes) { const d = A.dist(s.x, s.y, EK.x, EK.y); if (d < 200) def++; if (d < 260) home++; if (A.sideOf(s.x, s.y) === tm) out++; }
+  for (const s of mine) if (s.mode !== 'guard' && A.sideOf(s.x, s.y) !== tm) reach++;
+  let open = 0; for (let i = 0; i < G.settled.length; i++) if (G.settled[i] !== 0 && G.settled[i] !== 1) open++; open /= G.settled.length;
+  const lead = A.clamp((G.score[tm] - G.score[1 - tm]) / 150, -1, 1), late = G.timeLeft < 70 ? 1 : 0.4;
+  const N = foes.length;
+  const v = { press: 1.05 - def / N * 3.2 + Math.min(0.2, reach / 300) - lead * 0.3 * late, spread: 0.35 + home / N * 0.8 + (open - 0.55) * 0.6, sever: 0.1 + out / N * 2 + lead * 0.15 * late };
+  const P = M.plan[tm], now = P && v[P.kind] !== undefined ? P.kind : null; if (now) v[now] += 0.12;
+  const k = Object.keys(v).sort((a, b) => v[b] - v[a])[0]; S.flow = v;
+  setPlan(tm, k, 12, 'flow-' + k);
+  if (!M.said[tm].sig && k === 'sever') { M.said[tm].sig = true; say(tm, 'plan'); } // "I shall gather in those who have come far"
+  else if (now && k !== now && !M.said[tm].read && G.time > 45) { M.said[tm].read = true; say(tm, 'read'); }
 }
 
 // after the game: remember the player's habits (games against the computer only), and pick the rival's review lines

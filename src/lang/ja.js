@@ -491,6 +491,9 @@ export default {
     "rvw.plan-creep": "{t} 地を固めてから王へ近づいた。",
     "rvw.plan-rush": "{t} 橋のたもとから一斉に突撃した。",
     "rvw.plan-wall": "{t}から、まず囲いを巡らせて地を固めた。",
+    "rvw.flow-spread": "{t}から、空いた地が広かったので地を広げました。",
+    "rvw.flow-sever": "{t}から、遠くへ出た一団を断ち、空いた所を突きました。",
+    "rvw.flow-press": "{t}から、王のそばが薄いと見て王を狙いました。",
     "rvw.plan-cut": "{t}から、遠くまで出た群れを切ろうと待った。",
     "rvw.plan-feint": "{t} 片方の岸に分隊を見せた。",
     "rvw.plan-expand": "{t} 空いた地を広げることに力を注いだ。",
@@ -528,7 +531,7 @@ export default {
     'op.hunjang.draw': 'ほほう、互角じゃな。もう一局打とう。', 'op.hunjang.hello': '地は隅と辺から、戦いは二眼を作ってから。', 'op.hunjang.win': '基本が堅くなければならん。', 'op.hunjang.lose': 'ほう、弟子に教わるとはな。',
     'op.gisin.name': '棋神', 'op.gisin.role': '手談の神', 'op.gisin.about': "手談の神。誰よりも多くの手を読み、最初の一手から王の息の根を締めにかかります。",
     'op.gisin.draw': 'わたしと同じ手を読んだか。また来るがよい。', 'op.gisin.hello': 'お前の手は、もうすべて読んである。', 'op.gisin.win': '盤は広いが、道は一つ。', 'op.gisin.lose': 'これほど楽しい手談は久しぶりだ。',
-    'op.guksu.name': '国手', 'op.guksu.role': '手談の名人', 'op.guksu.about': '八道に名をとどろかせた老名人。形勢を読み、優勢なら守り、劣勢なら攻め立てます。',
+    'op.guksu.name': '国手', 'op.guksu.role': '手談の名人', 'op.guksu.about': '八道に名をとどろかせた老名人。一手ごとに相手の応手まで読み、盤面が変われば、広げては断ち、断っては王を狙います。',
     'op.guksu.draw': '引き分けか。話はまだ終わっておらん、もう一局。', 'op.guksu.hello': '手談とは、手で交わす話のことよ。', 'op.guksu.win': '今日はわしの話が長かったな。', 'op.guksu.lose': 'よい話を聞かせてもらった。'
   }
 };
