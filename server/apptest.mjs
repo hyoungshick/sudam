@@ -178,6 +178,7 @@ const ra = await next(wa), rb = await next(wb); assert.equal(ra.peer, 'Stone10')
   const priv = await wsq('room=SECRET1&ticket=' + await tk(sa2)); assert.equal((await next(priv)).kind, 'friend');
   assert.equal((await call('GET', '/rooms?v=2', null, sb2.access)).rooms.length, 0);
   const pubA = await wsq('room=TABLE1&pub=1&ticket=' + await tk(sa2)); assert.equal((await next(pubA)).code, 'TABLE1');
+  pubA.send(JSON.stringify({ s: 'over', w: 0, how: 'score' })); await new Promise((r) => setTimeout(r, 50)); // no game has begun, so none can end: the table stays open
   const listB = (await call('GET', '/rooms?v=2', null, sb2.access)); assert.deepEqual(listB.rooms.map((r) => r.code + ':' + r.nick + ':' + r.r), ['TABLE1:삼단기사:1500']);
   assert.equal((await call('GET', '/rooms?v=2', null, sa2.access)).rooms.length, 0); // not one's own
   assert.equal((await call('GET', '/rooms?v=1', null, sb2.access)).rooms.length, 0); // nor for another version

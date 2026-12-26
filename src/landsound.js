@@ -3,7 +3,6 @@
 // e: k (which sixteenth of the run, from 1), n (cells now), total (cells so far), beat (0 on the beat, 1 to 3 between), i (a place on
 // sc, the chord's notes from low to high: land near the top of the board and long runs lie higher), a (loudness), w (how wide
 // the finished run was, 0 to 1), foe (the rival's land: kept short and soft in every style)
-import { SIXTEENTH as S } from './map.js';
 const at = (e, i) => e.sc[Math.max(0, Math.min(e.top, i))];
 // the rival's land is the same in every style: a small far bell on the beat, so the ear knows whose it is
 const foe = (AU, e) => { if (e.k === 1 || e.beat === 0) if (AU.fxRoom(2, 1, e.t)) AU.bell(at(e, e.i), e.t, e.a * 0.5, 0.9, e.pan, AU.sfx); };

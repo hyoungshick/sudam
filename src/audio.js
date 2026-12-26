@@ -6,6 +6,7 @@ import { getLang } from './i18n.js';
 import { buildDrum, buildString, buildHall } from './instruments.js';
 import { SECTIONS, DARK, MYSTIC } from './tunes.js';
 import { LAND, LAND_NOW } from './landsound.js';
+import { pickKey } from './own.js';
 
 const PENTA_PC = [2, 4, 6, 9, 11]; // D major pentatonic
 const isPenta = (n) => PENTA_PC.includes(((n % 12) + 12) % 12);
@@ -627,7 +628,7 @@ export const AU = {
   // of land taken without a break is one run: it is heard as it is laid (step) and once more where it closes (end), so a
   // house has a beginning and an end. What a run sounds like is a style (LAND, src/landsound.js); ?land= picks one to try.
   // Every style takes its notes from the chord that is playing and its times from the grid
-  land: LAND[new URLSearchParams(globalThis.location ? location.search : '').get('land')] ? new URLSearchParams(location.search).get('land') : LAND_NOW,
+  land: pickKey(LAND, new URLSearchParams(globalThis.location ? location.search : '').get('land'), LAND_NOW),
   settle(team, y01, pan, n) { const A = this.acc[team] || (this.acc[team] = { n: 0, ys: 0, ps: 0 }); const k = n || 1; A.n += k; A.ys += y01 * k; A.ps += pan * k; },
   playSettle(t, base, ch) {
     const sc = [], tones = ch || this.chordNow(); for (const o of [12, 24, 36]) for (const n of tones) if (n + o >= 62 && n + o <= 90 && !sc.includes(n + o)) sc.push(n + o); sc.sort((x, y) => x - y);

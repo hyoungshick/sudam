@@ -167,9 +167,10 @@ export function startRelay(opts = PORT) {
           begin(room); return;
         }
         if (m && m.s === 'over') {
+          if (!room.started || !seat.role) return;
           recordIfDue(room, Date.now());
           if (room.recorded) return;
-          if (room.started && seat.role && !room.reports[seat.role]) room.reports[seat.role] = { w: m.w, how: String(m.how || '').slice(0, 12) };
+          if (!room.reports[seat.role]) room.reports[seat.role] = { w: m.w, how: String(m.how || '').slice(0, 12) };
           if (!room.over) { room.over = true; room.overAt = Date.now(); }
           if (room.reports.host && room.reports.guest) record(room);
           return;

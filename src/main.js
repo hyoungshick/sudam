@@ -10,7 +10,8 @@ import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
 import { Scope, ENDED, isStale } from './life.js';
-import { put, putJSON, onStoreFail, probeStore } from './store.js';
+import { put, putJSON, onStoreFail, probeStore, storeFailed } from './store.js';
+import { own, pickKey } from './own.js';
 import { SEASONS, SEASON_KEYS, seasonNow, DEPTH, bakeGround, paperOf, paintTrees, treeKind, treeMaterial, farRange, makeAir, makeGeese, makeMarks, makeImpacts, SOAK, WAVE, BURST } from './scenery.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
@@ -389,7 +390,7 @@ const kiMult = (team, x, y) => sideOf(x, y) === team ? 1 : 1.5;
 // the season of the board is drawn by lot for every game and lesson. An online board has the
 // one its seed gives, so both sides see the same; a turning point played again is still the same game and keeps its season;
 // the setup shows the one the next game will have. The title wears the season outside the window.
-const SETSEASON = Q.get('season') in SEASONS ? Q.get('season') : null; // (?season=winter, for looking at one)
+const SETSEASON = pickKey(SEASONS, Q.get('season')); // (?season=winter, for looking at one)
 let SEASON = SETSEASON || seasonNow(), NEXTSEASON = null;
 const drawnSeason = () => SETSEASON || (NEXTSEASON ??= SEASON_KEYS[Math.floor(Math.random() * 4)]);
 function seasonFor(o) {
@@ -730,7 +731,7 @@ function newGame(mode, keepMap, opts) {
   const wantStyle = sc && sc.ai ? sc.ai.style : opp ? opp.style : opts.style;
   G.ai.forEach((a, tm) => {
     const q = Q.get('ai' + tm) || (tm === 1 ? wantStyle : null);
-    a.sty = STYLES[q] || (tm === 1 && mode === 'ai' && !AUTOPLAY ? STYLES[keys[(Math.random() * keys.length) | 0]] : STYLES.balanced);
+    a.sty = (own(STYLES, q) && STYLES[q]) || (tm === 1 && mode === 'ai' && !AUTOPLAY ? STYLES[keys[(Math.random() * keys.length) | 0]] : STYLES.balanced);
     a.styKey = keys.find((k) => STYLES[k] === a.sty);
     a.lvN = clamp(+Q.get('lv' + tm) || (tm === 1 ? (sc && sc.ai ? sc.ai.level : opp ? opp.level : opts.level) : 0) || 3, 1, 5); a.lv = LEVELS[a.lvN];
     // an opponent is a level, a thinking time and a temperament on top of a base style
@@ -3466,7 +3467,10 @@ function fitCamera() {
 // ===================================================================== HUD, menu, input
 let toastT = null;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, Math.min(4200, 1400 + Math.max(0, String(msg).length - 16) * 70)); } // a longer reason stays long enough to read
-onStoreFail(() => setTimeout(() => toast(t('store.off')), 600)); probeStore();
+// the note that nothing will be kept waits until there is a screen to read it on: before that the ident covers everything
+let onStage = false;
+const sayStoreOff = () => { if (onStage && storeFailed()) setTimeout(() => toast(t('store.off')), 600); };
+onStoreFail(sayStoreOff); probeStore();
 // PC: a small card of the five mouse controls during play (click to fold)
 const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
 let pcKeysLang = '';
@@ -4889,7 +4893,7 @@ async function boot() {
   };
   requestAnimationFrame(frame);
   window.__rtsBooted = true;
-  runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); if (PENDING_ROOM && ONLINE_API) openOnline(); });
+  runIdent(() => { onStage = true; sayStoreOff(); if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); if (PENDING_ROOM && ONLINE_API) openOnline(); });
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });

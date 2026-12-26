@@ -30,3 +30,16 @@ assert.deepEqual(missing, [], 'keys used in src/ but in neither PLAYER_DATA nor 
 const direct = files.filter((f) => !f.endsWith('/store.js') && /localStorage\.setItem/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(SRC.length));
 assert.deepEqual(direct, [], 'localStorage.setItem outside src/store.js (use put/putJSON)');
 console.log(`storagetest: ${used.size} keys, ${player.length} player data, ${device.length} device data`);
+
+// a name from the address bar is looked up through src/own.js: a plain table also answers to 'toString' and 'constructor'
+import { spawnSync } from 'node:child_process';
+const loose = [];
+for (const f of files) readFileSync(f, 'utf8').split('\n').forEach((l, i) => { if (/\.get\('[a-z0-9]+'\)\s+in\s|\[[^\]]*\.get\('[a-z0-9]+'\)\s*\]/.test(l)) loose.push(f.slice(SRC.length) + ':' + (i + 1)); });
+assert.deepEqual(loose, [], 'looked up straight in a table; use own() or pickKey() of src/own.js');
+const play = `const { loadGame } = await import(${JSON.stringify(new URL('./host.mjs', import.meta.url).href)}); const R = await loadGame(process.argv[1]); R.newGame('ai', true); for (let i = 0; i < 30; i++) R.step(1 / 30); process.exit(0);`;
+for (const name of ['toString', 'constructor', '__proto__']) {
+  const q = '?notitle&nosw&norender&noscene&seed=5' + ['lang', 'land', 'season', 'ai1', 'opp1'].map((k) => `&${k}=${name}`).join('');
+  const r = spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', play, q], { encoding: 'utf8', timeout: 60000 });
+  assert.equal(r.status, 0, `the game does not start with ${name} in the address: ` + String(r.stderr).slice(-400));
+}
+console.log('odd names in the address fall back to the defaults');
