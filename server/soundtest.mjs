@@ -47,7 +47,7 @@ const ctx = {
 };
 const bus = () => Object.assign(gain(), { bus: true });
 Object.assign(AU, { ctx, on: true, timer: 1, t0: 0.1, menu: false, mystic: false, tension: 0, climax: false, loopNow: null, playerTeam: 0, lowPower: false });
-for (const k of ['music', 'sfx', 'verb', 'delay', 'drumSend']) AU[k] = bus();
+for (const k of ['bus', 'music', 'sfx', 'verb', 'delay', 'drumSend']) AU[k] = bus();
 AU.pumpG = gain(); AU.muf = ctx.createBiquadFilter(); AU.noise = { noise: true };
 AU.ks = {}; for (let n = 38; n <= 93; n++) if ([2, 4, 6, 9, 11].includes(n % 12)) AU.ks[n] = { buf: { note: n }, rate: 1 };
 AU.drums = {}; for (const k of ['buk', 'kung', 'deok', 'deong', 'wood', 'kkwaeng', 'jing']) AU.drums[k] = [{ drum: k }, { drum: k }];
@@ -86,7 +86,7 @@ const CUES = {
   bloomMine: () => AU.bloom(0, 100), bloomFoe: () => AU.bloom(1, 40), win: () => AU.sting(true), lose: () => AU.sting(false),
   stepFirst: () => AU.stepClear(0), stepLast: () => AU.stepClear(1, true), ding: () => AU.ding(),
   fx: () => { AU.fxQ = [{ k: 'die', team: 1, pan: 0 }, { k: 'die', team: 0, pan: 0 }, { k: 'spawn', team: 0, pan: 0 }]; const t = AU.t0 + SIXTEENTH * (AU.step + 1); AU.playFx(t, AU.chordNow()); },
-  settle: () => { AU.acc = [null, null]; AU.run = [null, null]; AU.settle(0, 0.4, 0, 16); AU.settle(1, 0.6, 0, 8); AU.playSettle(AU.t0 + SIXTEENTH * (AU.step + 1), 0.085); }
+  settle: () => { AU.acc = [null, null]; AU.run = [null, null]; AU.settle(0, 0.4, 0, 16); AU.settle(1, 0.6, 0, 8); AU.playSettle(AU.t0 + SIXTEENTH * (AU.step + 1), 0.085, AU.chordNow()); }
 };
 
 const places = [];
@@ -94,7 +94,7 @@ for (let i = 0; i < 6; i++) places.push({ name: AU.SECTIONS[AU.order[i]].name, s
 places.push({ name: AU.DARK.name, step: 37, tension: 1 }, { name: AU.MYSTIC.name, step: 53, mystic: true });
 const wrong = [];
 for (const pl of places) {
-  AU.tension = pl.tension || 0; AU.mystic = !!pl.mystic; AU.step = pl.step;
+  AU.tension = pl.tension || 0; AU.dark = !!pl.tension; AU.mystic = !!pl.mystic; AU.step = pl.step;
   // the moment of the call falls between two sixteenths, as a tap does
   ctx.currentTime = AU.t0 + SIXTEENTH * pl.step + SIXTEENTH * 0.37;
   const sec = AU.section(), allowed = pcs([...sec.scale, ...sec.chords.flat()]);
@@ -111,7 +111,7 @@ assert.deepEqual(wrong, [], 'effects off the beat or out of key:\n' + wrong.join
 console.log(`${Object.keys(CUES).length} cues in ${places.length} sections: on the beat and in the key`);
 
 // seals set one after another climb (a chain), and start again from the bottom after a pause
-AU.tension = 0; AU.mystic = false; AU.step = 21; ctx.currentTime = AU.t0 + SIXTEENTH * 21.37; AU.runs = {};
+AU.tension = 0; AU.dark = false; AU.mystic = false; AU.step = 21; ctx.currentTime = AU.t0 + SIXTEENTH * 21.37; AU.runs = {};
 const top = (out) => Math.max(...out.filter((e) => e.m !== null).map((e) => e.m));
 const tops = [];
 // (the chain's own note is the one a sixteenth after the seal lands; the first seal of a chain has none)
@@ -134,5 +134,28 @@ let pumped = 0; const pg = AU.pumpG.gain.linearRampToValueAtTime; AU.pumpG.gain.
 play(() => AU.bigCapture(25)); assert.ok(pumped > 0, 'a big capture does not move the music');
 AU.muffled = false; AU.muffle(true); assert.ok(AU.muf.frequency.last < 2000, 'a menu over the game does not muffle it');
 AU.muffle(false); assert.ok(AU.muf.frequency.last > 15000, 'the muffle stays after the menu closes');
+// the written songs (src/tunes.js): every bar is full, every note is in its section's scale, and what falls on a strong
+// beat sits well on the chord under it (no semitone or tritone against it), so nobody adds a bar that grates
+const rub = [];
+for (const sec of [...AU.SECTIONS, AU.DARK, AU.MYSTIC]) {
+  assert.equal(sec.tune.length, 8, sec.name + ': eight bars'); assert.equal(sec.chords.length, 8, sec.name + ': eight chords');
+  sec.tune.forEach((bar, i) => {
+    const end = bar.reduce((m, [, o, d]) => Math.max(m, o + d), 0); if (end > 16) rub.push(`${sec.name} bar ${i + 1}: ${end} sixteenths`);
+    for (const [n, o, d] of bar) {
+      if (!sec.scale.some((m) => (m - n) % 12 === 0)) rub.push(`${sec.name} bar ${i + 1}: ${n} is outside the scale`);
+      if (d >= 6 || o === 0) for (const c of sec.chords[i]) { const k = (((n - c) % 12) + 12) % 12; if (k === 1 || k === 6 || (k === 11 && d >= 8)) rub.push(`${sec.name} bar ${i + 1}: ${n} rubs against ${c}`); }
+    }
+  });
+}
+assert.deepEqual(rub, []);
+console.log('8 songs: every bar full, in the scale and easy on its chord');
+
+// flow opens layers of the music and ebbs away; danger is held for two bars, not dropped with a single breath
+const layer = (f) => { AU.flow = f; return play(() => { for (let k = 0; k < 16; k++) AU.groove(AU.SECTIONS[0].chords[0], k, AU.t0 + k * SIXTEENTH); }).length; };
+assert.equal(layer(0), 0); assert.ok(layer(0.3) < layer(0.6) && layer(0.6) < layer(0.9), 'playing well does not fill the music out');
+AU.flow = 0; for (let i = 0; i < 40; i++) AU.excite(0.1); assert.ok(AU.flow <= 1);
+AU.dark = false; AU.darkTill = 0; AU.tension = 1; AU.mood(160); AU.tension = 0; AU.mood(176); assert.ok(AU.dark, 'the danger mode flickers off after one bar'); AU.mood(192); assert.ok(!AU.dark);
+console.log('flow opens three layers; danger is held for two bars');
+
 console.log('voice duck on the audio clock, pump and muffle ok');
 process.exit(0);
