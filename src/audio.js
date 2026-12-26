@@ -5,6 +5,7 @@ import { SIXTEENTH, clamp } from './map.js';
 import { getLang } from './i18n.js';
 import { buildDrum, buildString, buildHall } from './instruments.js';
 import { SECTIONS, DARK, MYSTIC } from './tunes.js';
+import { LAND, LAND_NOW } from './landsound.js';
 
 const PENTA_PC = [2, 4, 6, 9, 11]; // D major pentatonic
 const isPenta = (n) => PENTA_PC.includes(((n % 12) + 12) % 12);
@@ -32,12 +33,14 @@ export const AU = {
     this.muf = ctx.createBiquadFilter(); this.muf.type = 'lowpass'; this.muf.frequency.value = Math.min(20000, ctx.sampleRate * 0.45); this.muf.Q.value = 0.5; this.muf.connect(comp);
     this.musicUser.disconnect(); this.musicUser.connect(this.muf); this.sfxUser.disconnect(); this.sfxUser.connect(this.muf);
     this.pumpG = ctx.createGain(); this.pumpG.connect(this.musicUser);
-    this.bus = ctx.createGain(); this.bus.gain.value = 0.55; this.bus.connect(this.pumpG); // all music, played and recorded; duck() moves it
+    this.bus = ctx.createGain(); this.bus.gain.value = this.MUSIC; this.bus.connect(this.pumpG); // all music, played and recorded; duck() moves it
     // the played music on its way there: nothing below what a phone can sound, less mud under the strings, and air on top.
     // (the recordings were mastered already and go to the bus directly)
     this.music = ctx.createGain(); this.music.gain.value = this.PLAYED;
     let eq = this.music; for (const [type, f, q, g] of [['highpass', 48, 0.7, 0], ['lowshelf', 130, 0.7, -4], ['peaking', 290, 0.8, -4], ['peaking', 2600, 0.7, 4], ['highshelf', 6000, 0.7, 4]]) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = g; eq.connect(b); eq = b; }
     eq.connect(this.bus);
+    // drums go their own way to the bus: full in the body, with the crack of the stick held back (brightened with the strings it scratched)
+    this.drumIn = ctx.createGain(); this.drumIn.gain.value = 1.35; const dr0 = ctx.createBiquadFilter(); dr0.type = 'highshelf'; dr0.frequency.value = 1800; dr0.gain.value = -7; this.drumIn.connect(dr0).connect(this.bus);
     this.sfx = ctx.createGain(); this.sfx.gain.value = 0.8; this.sfx.connect(this.sfxUser);
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -61,7 +64,8 @@ export const AU = {
   loops: {}, loopNow: null, menu: false,
   // how loud each part is, set by measuring the mix (tools/render-music.cjs): a game must grow from its calm opening through
   // battle to the last thirty seconds, and never fall back when the recording takes over
-  PLAYED: 1.9, LOOP_GAIN: { calm: 0.42, climax: 0.95 }, LOOP_PHASE: { calm: 0, climax: 0.03 }, LOOP_IN: { calm: 2.2, climax: 0.35 },
+  // MUSIC is all of it together: what the hand does (seals, land, captures) has to stand in front of the music, not under it
+  MUSIC: 0.36, PLAYED: 1.9, LOOP_GAIN: { calm: 0.42, climax: 0.95 }, LOOP_PHASE: { calm: 0, climax: 0.03 }, LOOP_IN: { calm: 2.2, climax: 0.35 },
   // the calm recording is in C minor. Played a semitone down it is in B minor, the relative of the game's D: the menus, the
   // sting that ends a game and the music of the next one are then one family of notes
   LOOP_RATE: { calm: Math.pow(2, -1 / 12), climax: 1 },
@@ -124,7 +128,7 @@ export const AU = {
   // the music steps back while someone speaks
   duck(sec, at) {
     if (!this.ctx) return; const now = this.ctx.currentTime, t = Math.max(now, at || now), g = this.bus.gain;
-    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(0.17, t, 0.08); g.setTargetAtTime(0.55, t + sec + 0.1, 0.35);
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(this.MUSIC * 0.3, t, 0.08); g.setTargetAtTime(this.MUSIC, t + sec + 0.1, 0.35);
   },
   // a big moment on the board: the music dips on the beat and swells back over half a bar (sidechain pumping)
   pump(t, depth) {
@@ -185,11 +189,12 @@ export const AU = {
     const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = L[(this.hitN = (this.hitN || 0) + 1) % L.length];
     src.playbackRate.value = (o.rate || 1) * (1 + (Math.random() - 0.5) * (o.drift === undefined ? 0.02 : o.drift)); g.gain.value = a * (0.92 + Math.random() * 0.16);
     if (o.cut) { g.gain.setValueAtTime(g.gain.value, t + o.cut * 0.4); g.gain.exponentialRampToValueAtTime(0.0004, t + o.cut); }
-    src.connect(g); g.connect(o.dest || this.music); g.connect(this.drumSend); src.start(Math.max(0, t)); if (o.cut) src.stop(t + o.cut + 0.02);
+    src.connect(g); g.connect(o.dest || this.drumIn); g.connect(this.drumSend); src.start(Math.max(0, t)); if (o.cut) src.stop(t + o.cut + 0.02);
   },
   ambience() {
     const ctx = this.ctx;
-    const mk = (f, q, gain) => { const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = ctx.createGain(); g.gain.value = gain; n.connect(bp).connect(g).connect(this.music); n.start(); return { bp, g }; };
+    // (straight to the bus: noise must not be lifted and brightened with the instruments)
+    const mk = (f, q, gain) => { const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = ctx.createGain(); g.gain.value = gain; n.connect(bp).connect(g).connect(this.bus); n.start(); return { bp, g }; };
     // wind under a game only: on the menus the calm loop plays alone (a band of noise swept a few times a second, meant as water,
     // read as a swish over the quiet menu music and was dropped)
     const wind = mk(420, 0.6, this.menu ? 0 : 0.022), air = mk(5200, 0.9, 0); this.amb = { wind, air };
@@ -264,8 +269,8 @@ export const AU = {
     if (I > 0.3 && I <= 0.55 && (st === 0 || st === 8)) this.kung(t, st ? 0.11 : 0.16);
     if (I > 0.55 || this.climax) {
       const P = bar % 4 === 3 && st >= 12 ? 'dKdD'[st - 12] : sec.jang[st], w = st === 0 ? 1 : st % 4 === 0 ? 0.85 : 0.68;
-      if (P === 'D') this.deong(t, 0.27 * w); else if (P === 'K') this.kung(t + late, 0.24 * w); else if (P === 'd') this.deok(t + late, 0.085 * w);
-      if (this.climax && st % 2 === 1) this.deok(t + late, 0.025);
+      if (P === 'D') this.deong(t, 0.27 * w); else if (P === 'K') this.kung(t + late, 0.24 * w); else if (P === 'd') this.deok(t + late, 0.06 * w);
+      if (this.climax && st % 2 === 1) this.deok(t + late, 0.012);
       if (this.climax && st % 4 === 0) this.kkwaeng(t, st === 0 ? 0.05 : 0.025);
     }
     if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
@@ -287,7 +292,7 @@ export const AU = {
     else { const P = this.PENTA; for (let k = 0, at = t; k < 3 + R() * 3; k++) { this.bell(P[4 + ((R() * 6) | 0)] + 24, at, 0.007, 2.4, pan, this.music); at += 0.12 + R() * 0.5; } }
   },
   call(f0, f1, t, dur, a, pan) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = pan; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a, t + dur * 0.25); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.connect(g).connect(p); p.connect(this.music); p.connect(this.verb); o.start(t); o.stop(t + dur + 0.02); },
-  insect(t, dur, f, rate, a, pan) { const c = this.ctx, n = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), am = c.createGain(), l = c.createOscillator(), lg = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = pan; n.buffer = this.noise; n.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 14; l.frequency.value = rate; lg.gain.value = 0.5; am.gain.value = 0.5; l.connect(lg).connect(am.gain); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a * 4, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur); n.connect(b).connect(am).connect(g).connect(p); p.connect(this.music); p.connect(this.verb); n.start(t, Math.random()); l.start(t); n.stop(t + dur + 0.02); l.stop(t + dur + 0.02); },
+  insect(t, dur, f, rate, a, pan) { const c = this.ctx, n = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), am = c.createGain(), l = c.createOscillator(), lg = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = pan; n.buffer = this.noise; n.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 14; l.frequency.value = rate; lg.gain.value = 0.5; am.gain.value = 0.5; l.connect(lg).connect(am.gain); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a * 4, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur); n.connect(b).connect(am).connect(g).connect(p); p.connect(this.bus); p.connect(this.verb); n.start(t, Math.random()); l.start(t); n.stop(t + dur + 0.02); l.stop(t + dur + 0.02); },
   // under the recorded climax only what belongs to the game itself plays: territory notes, the countdown and the effects, all in D
   playRecorded(s, t) {
     const st = s % 16, ch = this.chordAt(this.SECTIONS[0], s);
@@ -618,25 +623,25 @@ export const AU = {
   // the charge: drums on the beat and the chord struck upward; an order: three steps of the scale, a flam apart
   charge(team, pan) { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.buk(t, 0.35); this.deong(t + SIXTEENTH, 0.3); this.deong(t + SIXTEENTH * 2, 0.3); ch.slice(0, 4).forEach((n, i) => this.voiceAt(team, n + 24, t + i * SIXTEENTH / 3, 0.05, pan)); },
   cmd(team, pan) { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(74); [0, 1, 2].forEach((k) => this.voiceAt(team, this.scn(d + k), t + k * SIXTEENTH / 2.5, 0.035, pan)); },
-  // territory settled by the golden line: the columns it settles within one sixteenth are gathered and played as one
-  // note on the grid, louder and fuller the more land there is, and a sweep through a wide field climbs the scale
-  // step by step (as clearing a long run does in Lumines); the rival's land answers on bells, a little softer
+  // territory settled by the golden line. The columns it settles within one sixteenth are gathered (settle), and a stretch
+  // of land taken without a break is one run: it is heard as it is laid (step) and once more where it closes (end), so a
+  // house has a beginning and an end. What a run sounds like is a style (LAND, src/landsound.js); ?land= picks one to try.
+  // Every style takes its notes from the chord that is playing and its times from the grid
+  land: LAND[new URLSearchParams(globalThis.location ? location.search : '').get('land')] ? new URLSearchParams(location.search).get('land') : LAND_NOW,
   settle(team, y01, pan, n) { const A = this.acc[team] || (this.acc[team] = { n: 0, ys: 0, ps: 0 }); const k = n || 1; A.n += k; A.ys += y01 * k; A.ps += pan * k; },
-  // (the notes are those of the chord that is playing, so land taken anywhere rings with the music)
   playSettle(t, base, ch) {
-    const sc = [], top0 = ch || this.chordNow(); for (const o of [12, 24, 36]) for (const n of top0) if (n + o >= 62 && n + o <= 90 && !sc.includes(n + o)) sc.push(n + o); sc.sort((x, y) => x - y);
-    const top = sc.length - 1;
+    const sc = [], tones = ch || this.chordNow(); for (const o of [12, 24, 36]) for (const n of tones) if (n + o >= 62 && n + o <= 90 && !sc.includes(n + o)) sc.push(n + o); sc.sort((x, y) => x - y);
+    const top = sc.length - 1, L = LAND[this.land], beat = Math.round((t - this.t0) / SIXTEENTH) % 4;
     for (const team of [0, 1]) {
-      const A = this.acc[team]; this.acc[team] = null;
-      if (!A) continue;
-      const prev = this.run[team], R = prev && t - prev.t < SIXTEENTH * 2.6 ? prev : { k: 0, total: 0 }; R.k++; R.total += A.n; R.t = t; this.run[team] = R;
-      const y = A.ys / A.n, pan = A.ps / A.n, i = Math.min(top, Math.round((1 - y) * top * 0.55) + Math.min(R.k - 1, 6));
-      const big = Math.min(1, A.n / 14), a = (base + 0.06 * big) * (this.isFoe(team) ? 0.7 : 1);
-      if (!this.isFoe(team)) this.excite(0.012 + 0.05 * big);
-      if (this.fxRoom(2, 1, t)) this.voiceAt(team, sc[i], t, a, pan);
-      if (!this.isFoe(team) && A.n >= 4 && this.fxRoom(3, 0.7, t)) this.glass(sc[i] + 12, t, 0.018 + 0.02 * big, pan, 0.9, 0.8); // gold on the string
-      if (A.n >= 6 && this.fxRoom(2, 1, t)) this.voiceAt(team, sc[Math.min(top, i + 2)], t + 0.008, a * 0.65, -pan * 0.5);
-      if (A.n >= 14 && this.fxRoom(2, 1, t)) this.voiceAt(team, sc[Math.max(0, i - 3)], t + 0.016, a * 0.55, pan * 0.5);
+      const A = this.acc[team], prev = this.run[team], foe = this.isFoe(team); this.acc[team] = null;
+      if (!A) {
+        if (prev && !prev.done && t - prev.t > SIXTEENTH * 1.9) { prev.done = true; if (L.end) L.end(this, { ...prev, t, team, foe, sc, top, ch: tones, beat, w: Math.min(1, prev.total / 60), a: base * (foe ? 0.55 : L.gain || 1) }); }
+        continue;
+      }
+      const R = prev && !prev.done && t - prev.t < SIXTEENTH * 2.6 ? prev : { k: 0, total: 0 }; R.k++; R.total += A.n; R.t = t; R.pan = A.ps / A.n; this.run[team] = R;
+      R.i = Math.min(top, Math.round((1 - A.ys / A.n) * top * 0.55) + Math.min(R.k - 1, 6)); const big = Math.min(1, A.n / 14);
+      if (!foe) this.excite(0.012 + 0.05 * big);
+      L.step(this, { ...R, n: A.n, t, team, foe, sc, top, ch: tones, beat, big, a: (base + 0.06 * big) * (foe ? 0.55 : L.gain || 1) });
     }
   },
   // one pass of the golden line that settled a wide field: a run up the strings (or bells), and a low drum under it

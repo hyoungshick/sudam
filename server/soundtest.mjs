@@ -47,8 +47,9 @@ const ctx = {
 };
 const bus = () => Object.assign(gain(), { bus: true });
 Object.assign(AU, { ctx, on: true, timer: 1, t0: 0.1, menu: false, mystic: false, tension: 0, climax: false, loopNow: null, playerTeam: 0, lowPower: false });
-for (const k of ['bus', 'music', 'sfx', 'verb', 'delay', 'drumSend']) AU[k] = bus();
+for (const k of ['bus', 'drumIn', 'music', 'sfx', 'verb', 'delay', 'drumSend']) AU[k] = bus();
 AU.pumpG = gain(); AU.muf = ctx.createBiquadFilter(); AU.noise = { noise: true };
+const { LAND, LAND_NOW } = await import('../src/landsound.js');
 AU.ks = {}; for (let n = 38; n <= 93; n++) if ([2, 4, 6, 9, 11].includes(n % 12)) AU.ks[n] = { buf: { note: n }, rate: 1 };
 AU.drums = {}; for (const k of ['buk', 'kung', 'deok', 'deong', 'wood', 'kkwaeng', 'jing']) AU.drums[k] = [{ drum: k }, { drum: k }];
 // the drum() sweeps (the knock of 'deny', the click of a clash) are percussion, not notes
@@ -71,6 +72,8 @@ function play(fn) {
 const onGrid = (t) => { const k = (t - AU.t0) / SIXTEENTH; return Math.abs(k - Math.round(k)) < 1e-6; };
 const pcs = (list) => new Set(list.map((n) => ((Math.round(n) % 12) + 12) % 12));
 
+// a stretch of land laid over some sixteenths, and the two after it, where the run closes
+const layLand = (team, len) => { AU.acc = [null, null]; AU.run = [null, null]; for (let k = 1; k <= len + 3; k++) { if (k <= len) AU.settle(team, 0.4, 0, 8); AU.playSettle(AU.t0 + SIXTEENTH * (AU.step + k), 0.085, AU.chordNow()); AU.fxLive = []; } };
 const CUES = {
   atariMine: () => AU.atari(true, 0), atariFoe: () => AU.atari(false, 0),
   kingHitMine: () => { AU.kingHitAt = -9; AU.kingHit(true, 0); }, kingHitFoe: () => { AU.kingHitAt = -9; AU.kingHit(false, 0); },
@@ -86,7 +89,8 @@ const CUES = {
   bloomMine: () => AU.bloom(0, 100), bloomFoe: () => AU.bloom(1, 40), win: () => AU.sting(true), lose: () => AU.sting(false),
   stepFirst: () => AU.stepClear(0), stepLast: () => AU.stepClear(1, true), ding: () => AU.ding(),
   fx: () => { AU.fxQ = [{ k: 'die', team: 1, pan: 0 }, { k: 'die', team: 0, pan: 0 }, { k: 'spawn', team: 0, pan: 0 }]; const t = AU.t0 + SIXTEENTH * (AU.step + 1); AU.playFx(t, AU.chordNow()); },
-  settle: () => { AU.acc = [null, null]; AU.run = [null, null]; AU.settle(0, 0.4, 0, 16); AU.settle(1, 0.6, 0, 8); AU.playSettle(AU.t0 + SIXTEENTH * (AU.step + 1), 0.085, AU.chordNow()); }
+...Object.fromEntries(Object.keys(LAND).map((k) => ['land-' + k, () => { AU.land = k; layLand(0, 9); AU.land = LAND_NOW; }])),
+  landFoe: () => layLand(1, 5)
 };
 
 const places = [];
