@@ -39,6 +39,8 @@ export const AU = {
     this.music = ctx.createGain(); this.music.gain.value = this.PLAYED;
     let eq = this.music; for (const [type, f, q, g] of [['highpass', 48, 0.7, 0], ['lowshelf', 130, 0.7, -4], ['peaking', 290, 0.8, -4], ['peaking', 2600, 0.7, 4], ['highshelf', 6000, 0.7, 4]]) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; b.gain.value = g; eq.connect(b); eq = b; }
     eq.connect(this.bus);
+    // drums go their own way to the bus: full in the body, with the crack of the stick held back (brightened with the strings it scratched)
+    this.drumIn = ctx.createGain(); this.drumIn.gain.value = 1.35; const dr0 = ctx.createBiquadFilter(); dr0.type = 'highshelf'; dr0.frequency.value = 1800; dr0.gain.value = -7; this.drumIn.connect(dr0).connect(this.bus);
     this.sfx = ctx.createGain(); this.sfx.gain.value = 0.8; this.sfx.connect(this.sfxUser);
     const len = ctx.sampleRate * 2;
     this.noise = ctx.createBuffer(1, len, ctx.sampleRate);
@@ -186,7 +188,7 @@ export const AU = {
     const ctx = this.ctx, src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = L[(this.hitN = (this.hitN || 0) + 1) % L.length];
     src.playbackRate.value = (o.rate || 1) * (1 + (Math.random() - 0.5) * (o.drift === undefined ? 0.02 : o.drift)); g.gain.value = a * (0.92 + Math.random() * 0.16);
     if (o.cut) { g.gain.setValueAtTime(g.gain.value, t + o.cut * 0.4); g.gain.exponentialRampToValueAtTime(0.0004, t + o.cut); }
-    src.connect(g); g.connect(o.dest || this.music); g.connect(this.drumSend); src.start(Math.max(0, t)); if (o.cut) src.stop(t + o.cut + 0.02);
+    src.connect(g); g.connect(o.dest || this.drumIn); g.connect(this.drumSend); src.start(Math.max(0, t)); if (o.cut) src.stop(t + o.cut + 0.02);
   },
   ambience() {
     const ctx = this.ctx;
@@ -266,7 +268,7 @@ export const AU = {
     if (I > 0.3 && I <= 0.55 && (st === 0 || st === 8)) this.kung(t, st ? 0.11 : 0.16);
     if (I > 0.55 || this.climax) {
       const P = bar % 4 === 3 && st >= 12 ? 'dKdD'[st - 12] : sec.jang[st], w = st === 0 ? 1 : st % 4 === 0 ? 0.85 : 0.68;
-      if (P === 'D') this.deong(t, 0.27 * w); else if (P === 'K') this.kung(t + late, 0.24 * w); else if (P === 'd') this.deok(t + late, 0.034 * w);
+      if (P === 'D') this.deong(t, 0.27 * w); else if (P === 'K') this.kung(t + late, 0.24 * w); else if (P === 'd') this.deok(t + late, 0.06 * w);
       if (this.climax && st % 2 === 1) this.deok(t + late, 0.012);
       if (this.climax && st % 4 === 0) this.kkwaeng(t, st === 0 ? 0.05 : 0.025);
     }
