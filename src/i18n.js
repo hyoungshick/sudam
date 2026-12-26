@@ -4,6 +4,7 @@ import en from './lang/en.js';
 import ja from './lang/ja.js';
 import zh from './lang/zh.js';
 import { put } from './store.js';
+import { own } from './own.js';
 
 export const LANGS = [['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh', '中文']];
 const PACKS = { en, ja, zh };
@@ -278,7 +279,7 @@ const KO = {
   lv1: '입문', lv2: '초급', lv3: '중급', lv4: '상급', lv5: '고수', lv6: '신', 'gd.tap2': '두 번 톡톡 누르기', 'gd.watch': '지켜보기', 'gd.sideMe': '자네 진영', 'gd.sideFoe': '{name} 진영', 'gd.tap2.pc': '두 번 클릭', 'gd.press': '꾹 눌렀다 떼기', 'gd.flick': '꾹 누른 채 튕기듯 떼기', 'gd.flick.pc': '오른쪽 단추로 눌렀다 떼기', 'gd.path': '점선을 따라 긋기', 'scp.terr': '집 {a} / {b}', 'scp.pri': '포로 {a} / {b}', 'scp.left': "남은 적 {n}", 'scp.moves': "남은 수 {n}", 'scp.alive': '살아남은 병사 {n} / {b}', 'scp.hp': '왕 기력 {n}, 끝까지 지키기', 'scp.ehp': '상대 왕 기력 {n}, 50 이하로',   'sq.king': '왕 돌격', 'sq.hunt': '포위', 'sq.raid': '집 허물기', 'sq.defend': '왕 수비', 'sq.join': '합류', 'sq.rally': '집결'
 };
 
-const hasLang = (c) => c === 'ko' || Object.hasOwn(PACKS, c);
+const hasLang = (c) => c === 'ko' || own(PACKS, c);
 const pick = () => {
   try { const s = localStorage.getItem('sudam.lang'); if (s && hasLang(s)) return s; } catch (_) { /* storage unavailable */ }
   const q = new URLSearchParams(location.search).get('lang'); if (q && hasLang(q)) return q;

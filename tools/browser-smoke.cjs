@@ -481,6 +481,15 @@ async function run() {
       assert.match(note[0], /저장되지 않아요/); assert.notEqual(note[1], 'none');
       assert.deepEqual(errs, []);
       await p2.close();
+      // and on a first visit, where the ident lies over everything until it is touched, the note comes after it
+      const p3 = await browser.newPage({ viewport: { width: 844, height: 390 } });
+      await p3.addInitScript(() => { Storage.prototype.setItem = function () { throw new DOMException('full', 'QuotaExceededError'); }; });
+      await p3.goto('http://127.0.0.1:8231/?nosw&noscene&lang=ko&seed=3');
+      await p3.waitForFunction(() => window.__rtsBooted && document.getElementById('ident')); await p3.waitForTimeout(1500);
+      assert.notEqual(await p3.evaluate(() => document.getElementById('toast').style.opacity), '1', 'the note is said behind the ident');
+      await p3.mouse.click(420, 200);
+      await p3.waitForFunction(() => { const i = document.getElementById('ident'), el = document.getElementById('toast'); return (!i || i.classList.contains('out')) && el.style.opacity === '1' && /저장되지 않아요/.test(el.textContent); }, null, { timeout: 15000 });
+      await p3.close();
     }
     // A short deterministic gate fits the existing CI time budget; ASTRA
     // also runs the full 20-seed suite standalone on each bug hunt.
