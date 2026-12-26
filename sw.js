@@ -1,7 +1,7 @@
 // SUDAM service worker: plays offline, and always takes fresh code when online.
 // Code and the page are fetched from the network first (revalidating past the HTTP cache) and fall back to
 // the saved copy; fonts, three.js, voices and icons are served from the saved copy first.
-const CACHE = 'sudam-v129';
+const CACHE = 'sudam-v137';
 const CORE = [
   './',
   './index.html',
@@ -18,6 +18,8 @@ const CORE = [
   './src/fair.js',
   './src/i18n.js',
   './src/instruments.js',
+  './src/landsound.js',
+  './src/own.js',
   './src/life.js',
   './src/store.js',
   './src/lang/en.js',
@@ -31,6 +33,7 @@ const CORE = [
   './src/scenarios.js',
   './src/scenery.js',
   './src/squads.js',
+  './src/tunes.js',
   './vendor/fonts-ink.css',
   './vendor/fonts.css',
   './vendor/fonts/black-han-sans-10-400-normal.woff2',

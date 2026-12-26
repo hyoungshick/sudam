@@ -262,13 +262,16 @@ async function fuzzAccount(browser, seed) {
 async function main() {
   const { chromium } = require('playwright-core');
   const seeds = +(process.argv[2] || 12), steps = +(process.argv[3] || 70), from = +(process.argv[4] || 1);
+  // CI runs the random play and the regression checks after it as two jobs: FUZZ_PART is seeds or checks; without it, both
+  const part = process.env.FUZZ_PART || 'all'; assert.ok(['all', 'seeds', 'checks'].includes(part), 'FUZZ_PART is seeds or checks, not ' + part);
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--autoplay-policy=no-user-gesture-required'] });
   const failures = []; let cacheOK = true, googleOK = true;
   try {
-    for (let seed = from; seed < from + seeds; seed++) {
+    if (part !== 'checks') for (let seed = from; seed < from + seeds; seed++) {
       try { await fuzz(browser, seed, steps); await fuzzAccount(browser, seed); await require('./tutor-lifetime-smoke.cjs')(browser, seed); console.log('seed', seed, 'ok'); }
       catch (e) { failures.push(e.message); console.log('seed', seed, 'FAIL', e.message.slice(0, 1500)); }
     }
+    if (part === 'seeds') { console.log(`${seeds} seeds x ${steps} steps, ${failures.length} failed`); if (failures.length) process.exitCode = 1; return; }
     try { await require('./account-feedback-lifetime-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('account feedback lifetime FAIL', e); }
     try { await require('./nickname-lifetime-smoke.cjs')(browser); }
@@ -312,7 +315,7 @@ async function main() {
     try { await require('./sw-install-smoke.cjs')(browser); }
     catch (e) { cacheOK = false; console.log('service worker FAIL', e.message); }
   } finally { await browser.close(); }
-  console.log(`${seeds} seeds x ${steps} steps, ${failures.length} failed`);
+  console.log(part === 'checks' ? `regression checks, ${failures.length} failed` : `${seeds} seeds x ${steps} steps, ${failures.length} failed`);
   if (failures.length || !cacheOK || !googleOK) process.exitCode = 1;
 }
 module.exports = fuzz;

@@ -52,10 +52,11 @@ export function buildString(ctx, f, low) {
   // the same pluck shakes the string in two planes that die away at different speeds, a hair apart in pitch: the slow beating of silk
   for (const [det, amp, t60, br] of [[1, 1, dur * 1.15, loss], [1.0009, 0.5, dur * 0.7, loss + 0.08]]) {
     const P = sr / (f * det) - br, M = Math.floor(P), fr = P - M, ap = (1 - fr) / (1 + fr), d = new Float32Array(L + 2); let lp = 0, px = 0, py = 0;
-    const soft = low ? 0.55 : 0.30, at = Math.max(1, Math.floor(M * (low ? 0.11 : 0.15))), x = new Float32Array(M + 2);
-    for (let i = 0; i < M; i++) { lp += (1 - soft) * ((r() * 2 - 1) - lp); x[i] = lp; }
-    let mean = 0; for (let i = 0; i < M; i++) mean += x[i] / M; // (no standing offset left in the loop)
-    for (let i = 0; i < M; i++) d[i] = (x[i] - mean) - 0.92 * (x[(i - at + M) % M] - mean); // plucked near the bridge
+    // the shape the string is pulled into, written as its overtones: strongest where the finger is not, thinning out upward.
+    // (it used to start from noise, which gave every string a different, sometimes hollow, colour and loudness)
+    const at = low ? 0.11 : 0.15, H = Math.min(low ? 60 : 40, Math.floor(M * 0.45)), x = new Float32Array(M);
+    for (let h = 1; h <= H; h++) { const a = Math.pow(h, low ? -0.95 : -0.85) * (0.12 + Math.abs(Math.sin(Math.PI * h * at))) / (1 + Math.pow(h * f / 6500, 2)), p = r() * TAU, w = TAU * h / M; for (let i = 0; i < M; i++) x[i] += a * Math.sin(w * i + p); }
+    for (let i = 0; i < M; i++) d[i] = x[i];
     const rho = Math.pow(0.001, 1 / (f * t60));
     for (let i = M; i < L; i++) { const a = d[i - M], b = i - M - 1 >= 0 ? d[i - M - 1] : 0, v = rho * ((1 - br) * a + br * b); const y = ap * v + px - ap * py; px = v; py = y; d[i] = y; }
     for (let i = 0; i < L; i++) out[i] += d[i] * amp;
@@ -63,7 +64,7 @@ export function buildString(ctx, f, low) {
   // the paulownia body: a few broad resonances under the string
   const src = out.slice();
   for (const [bf, q, g] of low ? [[118, 5, 0.30], [236, 6, 0.24], [470, 7, 0.14]] : [[214, 6, 0.22], [438, 7, 0.20], [905, 8, 0.13]]) { const w = TAU * bf / sr, al = Math.sin(w) / (2 * q), a0 = 1 + al, c1 = 2 * Math.cos(w) / a0, c2 = (1 - al) / a0, b0 = al / a0; let y1 = 0, y2 = 0, x1 = 0, x2 = 0; for (let i = 0; i < L; i++) { const y = b0 * (src[i] - x2) + c1 * y1 - c2 * y2; x2 = x1; x1 = src[i]; y2 = y1; y1 = y; out[i] += y * g * 4; } }
-  if (low) { burst(out, sr, r, 0, 0.03, 0.5, 90, 1500); modes(out, sr, [[172, 0.07, 0.22]]); } else burst(out, sr, r, 0, 0.007, 0.25, 1200, 6000);
+  if (low) { burst(out, sr, r, 0, 0.03, 0.5, 90, 1500); modes(out, sr, [[172, 0.07, 0.22]]); } else burst(out, sr, r, 0, 0.006, 0.05, 700, 2600); // the flesh of the finger, not the nail: a sharper scrape here is heard on every note
   finish(out, sr, 0.6, 0.12);
   const b = ctx.createBuffer(1, L, sr); b.getChannelData(0).set(out); return b;
 }

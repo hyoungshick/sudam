@@ -3,15 +3,16 @@ import assert from 'node:assert/strict';
 import { installHost, loadGame } from './host.mjs';
 installHost();
 const get = document.getElementById, buttons = new Map();
-let screen, escape, accountPanel;
+let screen, escape, accountPanel; const redEdges = new Set();
 const pauseLabels = new Map(['k156','k157','k161'].map(key =>
   ['[data-t="' + key + '"]', { dataset: { t: key }, innerHTML: key }]
 ));
 document.getElementById = (id) => {
   if (!buttons.has(id)) {
     const el = get(id);
-    const ui = { style: {}, classList: { add: (...a) => el.classList.add(...a), remove: (k) => { if (k === 'hidden' && ['online','pause','over','title'].includes(id)) screen = id; }, toggle(k, on) { if (id === 'nAcct' && k === 'on') accountPanel = on; } } };
+    const ui = { style: { setProperty() {}, removeProperty() {} }, classList: { contains: () => false, add: (...a) => el.classList.add(...a), remove: (k) => { if (k === 'hidden' && ['online','pause','over','title'].includes(id)) screen = id; }, toggle(k, on) { if (id === 'nAcct' && k === 'on') accountPanel = on; } } };
     if (id === 'pause') ui.querySelector = selector => pauseLabels.get(selector);
+    if (id === 'vign') ui.classList = { add: (k) => redEdges.add(k), remove: (k) => redEdges.delete(k) };
     buttons.set(id, new Proxy(ui, { get: (o, k) => k in o ? o[k] : el[k] }));
   }
   return buttons.get(id);
@@ -273,7 +274,11 @@ const guest = R.G;
 click('rAgain'); click('rQuit');
 assert.equal(R.G === guest && !guest.over, true);
 assert.equal(second.readyState, 1);
+// the red edges of the last ten seconds end with the game, on the device that is only told of the end as well
+guest.timeLeft = 4; R.step(0.016);
+assert.ok(redEdges.has('beat'), 'the last ten seconds were not shown');
 R.endGame(1, 'score');
+assert.ok(!redEdges.has('beat'), 'the red edges stayed on the result and into the next game');
 assert.deepEqual(sounds, [true]);
 await waitForResult();
 account.load = () => new Promise(resolve => { finish = () => resolve({ v: 1 }); });
@@ -292,6 +297,9 @@ const beforeReconnect = sockets.length;
 disconnected.close();
 assert.equal(R.NET.state, 're');
 R.onBack(); click('pQuit');
+assert.equal(R.NET.resignPending, false, 'one stray press gave the game up');
+click('pQuit');
+assert.equal(R.NET.resignPending, true, 'the second press did not resign');
 assert.ok(!R.G.over, 'a guest must wait for the host result');
 const started = performance.now();
 while (sockets.length === beforeReconnect) {
@@ -318,6 +326,11 @@ resumed.receive({ s: 'back' });
 assert.equal(resigns(resumed), 2, 'resignation carried over into the next match');
 resumed.receive({ s: 'away' });
 R.onBack(); click('pQuit');
+assert.equal(resigns(resumed), 2, 'one stray press gave the game up');
+// asked, then back to the board and into the menu again: the question starts over
+click('pResume'); R.onBack(); click('pQuit');
+assert.equal(resigns(resumed), 2, 'a press from an earlier visit to the menu counted');
+click('pQuit');
 assert.equal(resigns(resumed), 3, 'connected guest must still send resignation immediately');
 resumed.receive({ s: 'back' });
 assert.equal(resigns(resumed), 4, 'retry an intent sent while the peer was absent');

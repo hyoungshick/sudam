@@ -120,6 +120,7 @@ async function mapDeadline(browser, seed = 215, storageOnly = false, identOnly =
         await page.clock.runFor(600);
         assert.equal((await notice()).opacity,'0','one storage warning per visit');
       }
+      if(c.denied) await page.clock.runFor(600); // the note comes 0.6 s after the first screen
       const got = await page.evaluate(lesson => {
         const r = window.__rts, key = r.MAP.key;
         const warning = {text:document.querySelector('#toast').textContent,opacity:document.querySelector('#toast').style.opacity};

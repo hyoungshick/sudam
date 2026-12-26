@@ -4,6 +4,7 @@ import en from './lang/en.js';
 import ja from './lang/ja.js';
 import zh from './lang/zh.js';
 import { put } from './store.js';
+import { own } from './own.js';
 
 export const LANGS = [['ko', '한국어'], ['en', 'English'], ['ja', '日本語'], ['zh', '中文']];
 const PACKS = { en, ja, zh };
@@ -13,7 +14,7 @@ const KO = {
   'deny.side': '내 쪽에만 놓을 수 있어요', 'deny.foeLand': '상대의 집에는 놓을 수 없어요', 'deny.foeInfl': '상대 세력이 강한 곳이에요',
   "deny.wall": "선으로 세운 병사는 담장이라 자리를 지킵니다. 옮기려면 낙관 병사를 고르세요", "deny.guard": "왕을 지키는 병사는 옮길 수 없어요. 옮기려면 낙관 병사를 고르세요", "tut.next": "다음 ›", "gd.tap": "한 번 누르기", "gd.tap.pc": "한 번 클릭",
   'store.off': '이 기기에서는 진행 기록이 저장되지 않아요. 창을 닫으면 처음부터 시작해요',
-  'deny.king': '상대 왕 가까이에는 놓을 수 없어요', 'deny.near': '적 병사와 너무 가까워요', 'deny.hold': '옮기려면 무리를 두 번 톡톡 눌러 고른 뒤 여기를 누르세요.', 'charge.none': '상대 진영에서 왕 가까이 있는 우리 병사가 없어요', 'end.watch': '엔딩 보기', 'end.again': '엔딩 다시 보기', 'end.skip': '건너뛰기', 'end.home': '처음 화면으로', 'end.1': '마지막 돌이 놓이자, 봉우리를 덮던 안개가 걷혔다.', 'end.3': '수담(手談), 손으로 나누는 대화. 그대는 이제 이 판의 모든 이와 이야기를 나누었다.', 'end.4': '이제 자네가 가르칠 차례일세.', 'end.5': '끝까지 두어 주셔서 고맙습니다.', 'end.rec': '다섯 상대에게 거둔 승리 {w}번, 별 {s}개', 'study.pz': '판이 멈춰 있습니다. 천천히 살펴보고 두면 시간이 흐릅니다. 막히면 훈수를 누르세요.', 'study.game': '판이 멈춰 있습니다. 다 듣고 첫 손을 두면 시간이 흐릅니다.', 'ms.learnt': '오늘의 수는 익혔습니다. 계가에서는 졌지만 다음으로 넘어가도 됩니다.', 'study.ls': '표시한 곳을 누르면 이어집니다.', 'pz.autoHint': '이번에는 처음부터 훈수를 보여 드립니다.', 'pz.skip': '이 단계 건너뛰기', 'ms.kingFell': '내 왕이 무너졌습니다.', 'ms.countLost': '계가에서 졌습니다.', 'scen.skipped': '건너뜀', 'scen.nextUp': '이어서 할 단계', 'opt.title': '설정', 'opt.sound': '소리', 'opt.music': '음악', 'opt.sfx': '효과음과 목소리', 'opt.vib': '진동', 'opt.on': '켜짐', 'opt.off': '꺼짐', 'opt.reset': '기록 지우기', 'opt.resetAsk': '익히기와 혼자서 기록, 상대들이 기억한 내 버릇을 모두 지웁니다. 한 번 더 누르면 지워집니다.', 'opt.resetDone': '기록을 지웠습니다.', 'opt.about': '정보', 'opt.privacy': '이 게임은 개인정보를 모으거나 밖으로 보내지 않습니다. 진행 기록과 설정은 이 기기 안에만 저장됩니다.', 'opt.ppol': '개인정보 처리방침', 'opt.oss': '사용한 공개 소프트웨어와 글꼴', 'opt.ver': '버전 {v}', 'back.exit': '한 번 더 누르면 종료합니다', 'hint.tap': '꾹 누르고 있어야 병사가 모여 낙관이 찍힙니다', 'hint.tap.pc': '누른 채 잠깐 기다려야 병사가 모여 낙관이 찍힙니다', 'pro.1': '안개 낀 봉우리 아래, 산골 서당에 수담을 배우러 온 첫날.', 'pro.2': '박 훈장은 마당을 쓸던 동자승 동이를 불러 맞은편에 앉혔다.', 'pro.3': '말로 다투지 말고 손으로 이야기해 보게. 그것이 수담(手談)일세.', 'pro.go': '대국 시작', 'scene.go': '판 앞에 앉기', 'learn.next': '이어서', 'grad.day': '서당을 나서며', 'grad.no': '그 뒤', 'part.1': '조작', 'part.2': '규칙', 'part.3': '지형', 'part.4': '실전', 'grad.tag': '작별', 'grad.card': '박 훈장과 작별하고 혼자서로', 'grad.locked': '익히기를 모두 마치면 열립니다', 'grad.1': '나흘이 지나자 박 훈장은 더 일러 줄 것이 없다고 했다.', 'grad.2': '문을 나서며 돌아보니 뒷산 봉우리는 여전히 안개에 잠겨 있었다.', 'deny.here': '여기에는 놓을 수 없어요',
+  'deny.king': '상대 왕 가까이에는 놓을 수 없어요', 'deny.near': '적 병사와 너무 가까워요', 'deny.hold': '옮기려면 무리를 두 번 톡톡 눌러 고른 뒤 여기를 누르세요.', 'charge.none': '상대 진영에서 왕 가까이 있는 우리 병사가 없어요', 'end.watch': '엔딩 보기', 'end.again': '엔딩 다시 보기', 'end.skip': '건너뛰기', 'end.home': '처음 화면으로', 'end.1': '마지막 돌이 놓이자, 봉우리를 덮던 안개가 걷혔다.', 'end.3': '수담(手談), 손으로 나누는 대화. 그대는 이제 이 판의 모든 이와 이야기를 나누었다.', 'end.4': '이제 자네가 가르칠 차례일세.', 'end.5': '끝까지 두어 주셔서 고맙습니다.', 'end.rec': '다섯 상대에게 거둔 승리 {w}번, 별 {s}개', 'study.pz': '판이 멈춰 있습니다. 천천히 살펴보고 두면 시간이 흐릅니다. 막히면 훈수를 누르세요.', 'study.game': '판이 멈춰 있습니다. 다 듣고 첫 손을 두면 시간이 흐릅니다.', 'ms.learnt': '오늘의 수는 익혔습니다. 계가에서는 졌지만 다음으로 넘어가도 됩니다.', 'study.ls': '표시한 곳을 누르면 이어집니다.', 'pz.autoHint': '이번에는 처음부터 훈수를 보여 드립니다.', 'pz.skip': '이 단계 건너뛰기', 'ms.kingFell': '내 왕이 무너졌습니다.', 'ms.countLost': '계가에서 졌습니다.', 'scen.skipped': '건너뜀', 'scen.nextUp': '이어서 할 단계', 'opt.title': '설정', 'opt.sound': '소리', 'opt.music': '음악', 'opt.sfx': '효과음과 목소리', 'opt.vib': '진동', 'opt.on': '켜짐', 'opt.off': '꺼짐', 'opt.reset': '기록 지우기', 'opt.resetAsk': '익히기와 혼자서 기록, 상대들이 기억한 내 버릇을 모두 지웁니다. 한 번 더 누르면 지워집니다.', 'opt.resetDone': '기록을 지웠습니다.', 'opt.about': '정보', 'opt.privacy': '이 게임은 개인정보를 모으거나 밖으로 보내지 않습니다. 진행 기록과 설정은 이 기기 안에만 저장됩니다.', 'opt.ppol': '개인정보 처리방침', 'opt.oss': '사용한 공개 소프트웨어와 글꼴', 'opt.ver': '버전 {v}', 'back.exit': '한 번 더 누르면 종료합니다', 'hint.tap': '꾹 누르고 있어야 병사가 모여 낙관이 찍힙니다', 'hint.tap.pc': '누른 채 잠깐 기다려야 병사가 모여 낙관이 찍힙니다', 'pro.1': '안개 낀 봉우리 아래, 산골 서당에 수담을 배우러 온 첫날.', 'pro.2': '박 훈장은 마당을 쓸던 동자승 동이를 불러 맞은편에 앉혔다.', 'pro.3': '말로 다투지 말고 손으로 이야기해 보게. 그것이 수담(手談)일세.', 'pro.go': '대국 시작', 'scene.go': '판 앞에 앉기', 'learn.next': '이어서', 'grad.day': '서당을 나서며', 'grad.no': '그 뒤', 'part.1': '조작', 'part.2': '규칙', 'part.3': '지형', 'part.4': '실전', 'grad.tag': '작별', 'grad.card': '박 훈장과 작별하고 혼자서로', 'grad.locked': '익히기를 모두 마치면 열립니다', 'grad.1': '나흘이 지나자 박 훈장은 더 일러 줄 것이 없다고 했다.', 'grad.2': '문을 나서며 돌아보니 뒷산 봉우리는 여전히 안개에 잠겨 있었다.', 'deny.here': '여기에는 놓을 수 없어요', 'deny.water': '강과 다리, 여울에는 놓을 수 없어요',
   'deny.mount': '산에는 낙관을 찍을 수 없어요', 'deny.stone': '돌밭에는 낙관을 찍을 수 없어요',
   cool: '붓을 고르는 중', cap: '병력이 가득 찼고, 교대해 올 병사도 없어요', noki: '기가 부족해요', far: '원정: 기가 1.5배 듭니다',
   'hint.pale': '옅은 낙관: 병사들이 분대를 이뤄 스스로 판단합니다. 공격, 포위, 집 허물기, 왕 수비 중 가장 나은 것을 고릅니다',
@@ -23,7 +24,7 @@ const KO = {
   "hint.dark.pc": "낙관: 병사들이 이 자리를 지킵니다. 오래 누를수록 병사가 많이 나옵니다",
   "pc.title": "PC 조작",
   "pc.l": "왼쪽 누르고 떼기",
-  "pc.lD": "진한 낙관 (지킴)",
+  "pc.lD": "낙관 (지킴)",
   "pc.r": "고른 뒤 갈 곳 더블클릭",
   "pc.rD": "싸우며 옮기기",
   "pc.drag": "왼쪽 누른 채 끌기",
@@ -47,7 +48,7 @@ const KO = {
   "net.fail": "연결이 끊겼습니다",
   "net.sideL": "왼쪽 진영에서 둡니다",
   "net.sideR": "오른쪽 진영에서 둡니다",
-  "net.youAre": "나는 {team}",
+  "net.youAre": "나는 {team}", "net.resignAsk": "한 번 더 누르면 기권합니다",
   "hud.me": "나",
   "live.k156": "온라인 대국",
   "live.k157": "대국은 계속됩니다",
@@ -248,9 +249,9 @@ const KO = {
   "cheer.1": "잘했네!",
   "cheer.2": "좋네!",
   "cheer.3": "해냈구먼!",
-  charge: '{n}명이 상대 왕에게 돌격', atari: '단수! {n}명이 둘러싸였습니다', captured: '{team}이 {n}명을 통째로 잡았습니다',
+  charge: '{n}명이 상대 왕에게 돌격', atari: '단수! {n}명이 둘러싸였습니다', captured: '{team}이 {n}명을 통째로 잡았습니다', capturedFew: '{team}이 {n}명을 잡았습니다',
   minLeft: '{m}분 남았습니다', sec30: '30초 남았습니다',
-  'opp.draw': '비겼구려. 한 판 더 두세.', 'opp.next': '다음 상대: {name} ({role})', 'opp.play': '{name}에게 도전',
+  'opp.next': '다음 상대: {name} ({role})', 'opp.play': '{name}에게 도전',
   'res.draw': '두 나라의 점수가 같습니다', 'res.win2p': '{who} 승리', 'res.win': '승리', 'res.lose': '패배', 'res.drawBig': '무승부',
   'res.kings': '두 왕이 함께 쓰러져 집과 포로를 셉니다',
   'res.king': '{who}이 {loser} 왕의 기력을 모두 꺾었습니다', 'res.time': '3분이 지나 집과 포로를 셉니다',
@@ -265,8 +266,8 @@ const KO = {
   'hud.terr': '집', 'hud.meta': '병사 {n}/{cap}', 'hud.pri': '포로 {n}', 'hud.relief': '교대 {n}', 'hud.flag': '깃발 {n}', 'hud.kiRate': '기 +{r}/초', 'cue.charge': '왕에게 돌격', 'gd.move': '두 번 톡톡, 두 번째에 누른 채 끌기', 'gd.move.pc': '두 번 클릭, 두 번째에 누른 채 끌기', 'cue.move': '옮기기', 'deny.nomove': '이 둘레에 옮길 병사가 없어요', 'hint.move': '옮기는 무리는 강을 만나면 다리나 여울로 돌아갑니다. 상대 왕을 두 번 톡톡 누르면 왕 가까이 있는 병사가 돌격합니다', 'hint.pick': '무리를 골랐어요. 갈 곳을 누르면 가고, 두 번 톡톡 누르면 싸우며 가요. 상대 왕을 누르면 돌격해요', 'hint.atk': '싸우며 옮기기: 가는 길에 만나는 적과 싸우며 갑니다', 'cue.atk': '싸우며 옮기기', 'hold.cap': '병력이 가득 찼어요', 'hold.ki': '기가 부족해요', 'hint.foeLand': '상대 집 안에서는 우리 병사가 쉽게 쓰러집니다. 내 집 안에서는 더 잘 버팁니다', 'hud.goal': '목표',
   'title.play': '상대 {total}명과 겨루기', 'title.playBeat': '상대 {total}명 중 {beat}명을 이김',
   'ros.lockRole': '앞 상대를 이기면', 'ros.about': '{name} · {role}  {about}  (전적 {w}승 {l}패)', 'ros.aboutNew': '{name} · {role}  {about}',
-  'ros.lockAbout': '{name}을(를) 이기면 만날 수 있습니다.', 'ros.hiddenRole': '네 명을 모두 이기면', 'ros.hiddenAbout': '네 명을 모두 이기면 수담의 신이 기다립니다.', 'ros.wins': '이긴 상대 {beat} / {total}',
-  'pic.see': '이 판의 그림', 'pic.save': '그림 저장', 'pic.send': '그림 보내기', 'season.spring': '봄', 'season.summer': '여름', 'season.autumn': '가을', 'season.winter': '겨울',
+  'ros.lockAbout': '{name}에게 이기면 만날 수 있습니다.', 'ros.hiddenRole': '네 명을 모두 이기면', 'ros.hiddenAbout': '네 명을 모두 이기면 수담의 신이 기다립니다.', 'ros.wins': '이긴 상대 {beat} / {total}',
+  'pic.title': '{s} 수담도', 'pic.see': '이 판의 수담도', 'pic.save': '간직하기', 'pic.send': '보내기', 'season.spring': '봄', 'season.summer': '여름', 'season.autumn': '가을', 'season.winter': '겨울',
   'set.eyeAi': '대국 준비', 'set.eye2p': '둘이서 대국 준비', 'set.titleAi': '컴퓨터와 대국', 'set.title2p': '한 기기로 마주 앉아', 'set.vs': '{name}에게 도전',
   'set.me': '내 색', 'set.opp': '상대 색', 'set.left': '왼쪽 색', 'set.right': '오른쪽 색', 'set.map': '지도 {seed}', 'set.similar': '{a}: {b}과 비슷해서 고를 수 없어요',
   'scen.locked': '앞 단계를 마치면 열립니다', 'scen.no': '{i}단계 · {tag}', 'scen.goal': '목표 · {goal}', 'scen.time': '제한 시간 {time}',
@@ -278,10 +279,11 @@ const KO = {
   lv1: '입문', lv2: '초급', lv3: '중급', lv4: '상급', lv5: '고수', lv6: '신', 'gd.tap2': '두 번 톡톡 누르기', 'gd.watch': '지켜보기', 'gd.sideMe': '자네 진영', 'gd.sideFoe': '{name} 진영', 'gd.tap2.pc': '두 번 클릭', 'gd.press': '꾹 눌렀다 떼기', 'gd.flick': '꾹 누른 채 튕기듯 떼기', 'gd.flick.pc': '오른쪽 단추로 눌렀다 떼기', 'gd.path': '점선을 따라 긋기', 'scp.terr': '집 {a} / {b}', 'scp.pri': '포로 {a} / {b}', 'scp.left': "남은 적 {n}", 'scp.moves': "남은 수 {n}", 'scp.alive': '살아남은 병사 {n} / {b}', 'scp.hp': '왕 기력 {n}, 끝까지 지키기', 'scp.ehp': '상대 왕 기력 {n}, 50 이하로',   'sq.king': '왕 돌격', 'sq.hunt': '포위', 'sq.raid': '집 허물기', 'sq.defend': '왕 수비', 'sq.join': '합류', 'sq.rally': '집결'
 };
 
+const hasLang = (c) => c === 'ko' || own(PACKS, c);
 const pick = () => {
-  try { const s = localStorage.getItem('sudam.lang'); if (s && (s === 'ko' || PACKS[s])) return s; } catch (_) { /* storage unavailable */ }
-  const q = new URLSearchParams(location.search).get('lang'); if (q && (q === 'ko' || PACKS[q])) return q;
-  for (const l of navigator.languages || [navigator.language || 'ko']) { const c = (l || '').slice(0, 2).toLowerCase(); if (c === 'ko' || PACKS[c]) return c; }
+  try { const s = localStorage.getItem('sudam.lang'); if (s && hasLang(s)) return s; } catch (_) { /* storage unavailable */ }
+  const q = new URLSearchParams(location.search).get('lang'); if (q && hasLang(q)) return q;
+  for (const l of navigator.languages || [navigator.language || 'ko']) { const c = (l || '').slice(0, 2).toLowerCase(); if (hasLang(c)) return c; }
   return 'en';
 };
 let lang = pick();
@@ -299,7 +301,7 @@ const PC_HTML = {
   "k047": "병사가 더 많이",
   "k049": "누른 만큼 병사가 나온다",
   "k050": "빈 땅을 마우스로 누르고 있으면 낙관이 찍히고, 누르는 동안 박자에 맞춰 병사가 늘어납니다.",
-  "k051": "<b>진한 낙관</b>: 단추를 놓으면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다. 다가오는 적은 둘레의 병사들이 맞서 싸웁니다.",
+  "k051": "<b>낙관</b>: 단추를 놓으면 병사들이 낙관 둘레에 모여 그 자리를 지킵니다. 다가오는 적은 둘레의 병사들이 맞서 싸웁니다.",
   "k056": "누른 채 끌면 선이 된다",
   "k057": "왼쪽 단추를 누른 채 마우스를 끌면 붓이 지나간 자리를 따라 병사들이 늘어서고, 그 자리를 지킵니다. 다가온 적만 상대합니다.",
   "k065": "내 무리를 <b>더블클릭</b>하면 골라집니다. 이어서 <b>갈 곳을 클릭</b>하면 무리 모양 그대로 행군하고, 끌어다 놓으면 놓은 곳으로 갑니다. 갈 곳을 <b>더블클릭</b>하면 가는 길의 적과 싸우며 갑니다. 다시 클릭하거나 Esc를 누르면 풀립니다.",
@@ -316,7 +318,7 @@ const PC_HTML = {
   "k047": "More soldiers",
   "k049": "Hold longer, raise more",
   "k050": "Hold a mouse button on empty ground to set a seal; soldiers appear on the beat while you hold.",
-  "k051": "<b>Dark seal</b>: release the button and the soldiers gather round the seal and hold that spot. Enemies that come close are met by the soldiers around it.",
+  "k051": "<b>Seal</b>: release the button and the soldiers gather round the seal and hold that spot. Enemies that come close are met by the soldiers around it.",
   "k056": "Drag with the button held to draw a wall",
   "k057": "Hold the left button and drag the mouse: soldiers line up along your brush stroke and hold the line, engaging only enemies that come close.",
   "k065": "<b>Double-click a band of yours</b> to pick it. Then <b>click where it should go</b> and it marches there, or drag it and let go. <b>Double-click</b> the spot and it fights its way there. Click it again or press Esc to let it go.",
@@ -333,7 +335,7 @@ const PC_HTML = {
   "k047": "兵が多く出る",
   "k049": "押した分だけ兵が出る",
   "k050": "空き地でマウスのボタンを押し続けると落款が押され、押している間、拍子に合わせて兵が増えます。",
-  "k051": "<b>濃い落款</b>：ボタンを離すと、兵は落款のまわりに集まってその場を守ります。近づく敵には、まわりの兵が立ち向かいます。",
+  "k051": "<b>落款</b>：ボタンを離すと、兵は落款のまわりに集まってその場を守ります。近づく敵には、まわりの兵が立ち向かいます。",
   "k056": "ボタンを押したまま引くと線になる",
   "k057": "左ボタンを押したままマウスを引くと、筆の跡に沿って兵が並び、その場を守ります。近づいた敵とだけ戦います。",
   "k065": "味方の群れを<b>ダブルクリック</b>すると選ばれ、まわりに墨の輪が出ます。続けて<b>行き先をクリック</b>すると形を保ったまま行軍し、押したまま引いて放すと放した所へ向かいます。行き先を<b>ダブルクリック</b>すると、途中で出会う敵と戦いながら進みます。もう一度クリックするか Esc で解けます。",
@@ -350,7 +352,7 @@ const PC_HTML = {
   "k047": "士兵越多",
   "k049": "按多久出多少兵",
   "k050": "在空地上按住鼠标键会盖上落款，按住期间士兵随节拍增加。",
-  "k051": "<b>浓落款</b>：松开按键，士兵聚在落款周围守住此地。靠近的敌人由周围的士兵迎战。",
+  "k051": "<b>落款</b>：松开按键，士兵聚在落款周围守住此地。靠近的敌人由周围的士兵迎战。",
   "k056": "按住键拖动即成线",
   "k057": "按住左键拖动鼠标，士兵会沿着笔迹排开并守住阵地，只与靠近的敌人交战。",
   "k065": "<b>双击我方队伍</b>即可选中，周围出现墨圈。接着<b>点击目的地</b>，队伍保持队形行军过去；按住拖到目的地松开，队伍就走向那里。<b>双击</b>目的地，队伍会边走边与途中遇到的敌人交战。再点击或按 Esc 即可取消。",
@@ -382,4 +384,4 @@ export function applyDom() {
   });
   document.title = t('doctitle');
 }
-export function setLang(code) { lang = code; put('sudam.lang', code); applyDom(); }
+export function setLang(code) { if (!hasLang(code)) return; lang = code; put('sudam.lang', code); applyDom(); }
