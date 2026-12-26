@@ -15,8 +15,9 @@ const SCENES = {
   climax: { sec: 32, I: [[0, 0.9]], climax: true },
   'solo-lead': { sec: 40, I: [[0, 0.7]], only: ['daegeum', 'haegeum', 'voiceLead', 'lead'] }, 'solo-rest': { sec: 40, I: [[0, 0.7]], mute: ['lead'] },
   'calm-lead': { sec: 40, I: [[0, 0.2]], only: ['lead'] }, 'calm-rest': { sec: 40, I: [[0, 0.2]], mute: ['lead'] },
+  wind: { sec: 12, I: [[0, 0.35]], mute: ['lead', 'pad', 'arpeggio', 'hit', 'pluck', 'groove', 'outdoors'] },
   voice: { sec: 30, I: [[0, 0.7]], voice: [6, 12, 18, 24] },
-  ...Object.fromEntries(['flow', 'dang', 'ssaraeng', 'deong', 'doong', 'jade'].flatMap((k) => [['land-' + k, { sec: 20, I: [[0, 0.35]], land: k }], ['only-' + k, { sec: 20, I: [[0, 0.35]], land: k, solo: true }]])), // each voice of the land (src/landsound.js), over the music and alone
+  ...Object.fromEntries(['flow', 'doong', 'both'].flatMap((k) => [['land-' + k, { sec: 20, I: [[0, 0.35]], land: k }], ['only-' + k, { sec: 20, I: [[0, 0.35]], land: k, solo: true }]])), // each voice of the land (src/landsound.js), over the music and alone
   play: { sec: 100, I: [[0, 0.18], [20, 0.3], [32, 0.45], [45, 0.65], [62, 0.8], [74, 0.9]], climaxAt: 70, countAt: 90, events: true },
 };
 (async () => {

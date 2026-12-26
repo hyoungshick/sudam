@@ -176,7 +176,7 @@ export const AU = {
     notes.sort((a, b) => Math.abs(a - 66) - Math.abs(b - 66)); // the middle of the instrument first
     for (const k of ['wood', 'kung', 'deok', 'buk']) jobs.push(() => { this.drums[k] = buildDrum(ctx, k); });
     for (const n of notes) jobs.push(() => { this.ks[n] = { buf: buildString(ctx, mtof(n), n < 51), rate: 1 }; });
-    for (const k of ['deong', 'kkwaeng', 'jade', 'jing']) jobs.splice(12, 0, () => { this.drums[k] = buildDrum(ctx, k); });
+    for (const k of ['deong', 'kkwaeng', 'jing']) jobs.splice(12, 0, () => { this.drums[k] = buildDrum(ctx, k); });
     const run = () => { const t0 = performance.now(); while (jobs.length && performance.now() - t0 < 6) jobs.shift()(); if (jobs.length) setTimeout(run, 8); };
     run();
   },
@@ -190,7 +190,8 @@ export const AU = {
   },
   ambience() {
     const ctx = this.ctx;
-    const mk = (f, q, gain) => { const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = ctx.createGain(); g.gain.value = gain; n.connect(bp).connect(g).connect(this.music); n.start(); return { bp, g }; };
+    // (straight to the bus: noise must not be lifted and brightened with the instruments)
+    const mk = (f, q, gain) => { const n = ctx.createBufferSource(); n.buffer = this.noise; n.loop = true; const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = ctx.createGain(); g.gain.value = gain; n.connect(bp).connect(g).connect(this.bus); n.start(); return { bp, g }; };
     // wind under a game only: on the menus the calm loop plays alone (a band of noise swept a few times a second, meant as water,
     // read as a swish over the quiet menu music and was dropped)
     const wind = mk(420, 0.6, this.menu ? 0 : 0.022), air = mk(5200, 0.9, 0); this.amb = { wind, air };
@@ -265,8 +266,8 @@ export const AU = {
     if (I > 0.3 && I <= 0.55 && (st === 0 || st === 8)) this.kung(t, st ? 0.11 : 0.16);
     if (I > 0.55 || this.climax) {
       const P = bar % 4 === 3 && st >= 12 ? 'dKdD'[st - 12] : sec.jang[st], w = st === 0 ? 1 : st % 4 === 0 ? 0.85 : 0.68;
-      if (P === 'D') this.deong(t, 0.27 * w); else if (P === 'K') this.kung(t + late, 0.24 * w); else if (P === 'd') this.deok(t + late, 0.085 * w);
-      if (this.climax && st % 2 === 1) this.deok(t + late, 0.025);
+      if (P === 'D') this.deong(t, 0.27 * w); else if (P === 'K') this.kung(t + late, 0.24 * w); else if (P === 'd') this.deok(t + late, 0.034 * w);
+      if (this.climax && st % 2 === 1) this.deok(t + late, 0.012);
       if (this.climax && st % 4 === 0) this.kkwaeng(t, st === 0 ? 0.05 : 0.025);
     }
     if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
@@ -288,7 +289,7 @@ export const AU = {
     else { const P = this.PENTA; for (let k = 0, at = t; k < 3 + R() * 3; k++) { this.bell(P[4 + ((R() * 6) | 0)] + 24, at, 0.007, 2.4, pan, this.music); at += 0.12 + R() * 0.5; } }
   },
   call(f0, f1, t, dur, a, pan) { const c = this.ctx, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = pan; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a, t + dur * 0.25); g.gain.linearRampToValueAtTime(0.0001, t + dur); o.connect(g).connect(p); p.connect(this.music); p.connect(this.verb); o.start(t); o.stop(t + dur + 0.02); },
-  insect(t, dur, f, rate, a, pan) { const c = this.ctx, n = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), am = c.createGain(), l = c.createOscillator(), lg = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = pan; n.buffer = this.noise; n.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 14; l.frequency.value = rate; lg.gain.value = 0.5; am.gain.value = 0.5; l.connect(lg).connect(am.gain); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a * 4, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur); n.connect(b).connect(am).connect(g).connect(p); p.connect(this.music); p.connect(this.verb); n.start(t, Math.random()); l.start(t); n.stop(t + dur + 0.02); l.stop(t + dur + 0.02); },
+  insect(t, dur, f, rate, a, pan) { const c = this.ctx, n = c.createBufferSource(), b = c.createBiquadFilter(), g = c.createGain(), am = c.createGain(), l = c.createOscillator(), lg = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); if (p.pan) p.pan.value = pan; n.buffer = this.noise; n.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 14; l.frequency.value = rate; lg.gain.value = 0.5; am.gain.value = 0.5; l.connect(lg).connect(am.gain); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(a * 4, t + dur * 0.4); g.gain.linearRampToValueAtTime(0.0001, t + dur); n.connect(b).connect(am).connect(g).connect(p); p.connect(this.bus); p.connect(this.verb); n.start(t, Math.random()); l.start(t); n.stop(t + dur + 0.02); l.stop(t + dur + 0.02); },
   // under the recorded climax only what belongs to the game itself plays: territory notes, the countdown and the effects, all in D
   playRecorded(s, t) {
     const st = s % 16, ch = this.chordAt(this.SECTIONS[0], s);
@@ -640,21 +641,6 @@ export const AU = {
       L.step(this, { ...R, n: A.n, t, team, foe, sc, top, ch: tones, beat, big, a: (base + 0.06 * big) * (foe ? 0.55 : L.gain || 1) });
     }
   },
-  // 당: one string of the gayageum pulled hard. The left hand presses it as it sounds, so the note falls into place from
-  // above and then trembles; the soundboard knocks under it, and an octave below gives it a body
-  dang(n, t, a, pan, foe) {
-    if (!this.ks || !this.fxRoom(3, 0.9, t)) return;
-    const c = this.ctx, L = this.string(n), g = c.createGain(), src = c.createBufferSource(); if (!L) return;
-    src.buffer = L.buf; src.playbackRate.setValueAtTime(L.rate * 1.075, t); src.playbackRate.exponentialRampToValueAtTime(L.rate, t + 0.10);
-    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 5.6; lg.gain.setValueAtTime(0, t + 0.12); lg.gain.linearRampToValueAtTime(L.rate * 0.012, t + 0.4); lfo.connect(lg).connect(src.playbackRate); lfo.start(t); lfo.stop(t + 1.6);
-    g.gain.value = a; const p = c.createStereoPanner ? c.createStereoPanner() : null; if (p) p.pan.value = clamp(pan || 0, -0.8, 0.8);
-    src.connect(g); const o = p ? (g.connect(p), p) : g; o.connect(this.sfx); const v = c.createGain(); v.gain.value = 0.8; o.connect(v).connect(this.verb); src.start(t);
-    if (!foe) { this.pluck(n - 12, t, a * 0.45, pan, this.sfx); this.hit('kung', t, a * 0.35, { rate: 1.5, dest: this.sfx }); }
-  },
-  // the recorded string nearest a note, and how fast to play it
-  string(n) { for (let d = 0; d < 4; d++) for (const m of d ? [n - d, n + d] : [n]) if (this.ks[m]) return { buf: this.ks[m].buf, rate: this.ks[m].rate * Math.pow(2, (n - m) / 12) }; return null; },
-  // 편경: an L of jade hung in a frame and struck with a horn mallet. Recorded once at D5
-  jade(n, t, a, pan) { const L = this.drums && this.drums.jade; if (L && this.fxRoom(1, 0.9, t)) { const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); s.buffer = L[0]; s.playbackRate.value = Math.pow(2, (n - 74) / 12); g.gain.value = a; if (p.pan) p.pan.value = clamp(pan || 0, -0.8, 0.8); s.connect(g).connect(p); p.connect(this.sfx); const v = c.createGain(); v.gain.value = 0.9; p.connect(v).connect(this.verb); s.start(t); } },
   // one pass of the golden line that settled a wide field: a run up the strings (or bells), and a low drum under it
   bloom(team, cells) {
     if (!this.ok() || !this.on) return;

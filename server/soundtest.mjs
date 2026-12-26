@@ -52,7 +52,6 @@ AU.pumpG = gain(); AU.muf = ctx.createBiquadFilter(); AU.noise = { noise: true }
 const { LAND, LAND_NOW } = await import('../src/landsound.js');
 AU.ks = {}; for (let n = 38; n <= 93; n++) if ([2, 4, 6, 9, 11].includes(n % 12)) AU.ks[n] = { buf: { note: n }, rate: 1 };
 AU.drums = {}; for (const k of ['buk', 'kung', 'deok', 'deong', 'wood', 'kkwaeng', 'jing']) AU.drums[k] = [{ drum: k }, { drum: k }];
-AU.drums.jade = [{ note: 74 }];
 // the drum() sweeps (the knock of 'deny', the click of a clash) are percussion, not notes
 const drum = AU.drum; AU.drum = function (...a) { perc = true; try { return drum.apply(this, a); } finally { perc = false; } };
 
