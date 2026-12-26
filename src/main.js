@@ -157,19 +157,44 @@ terrTex.minFilter = terrTex.magFilter = THREE.LinearFilter; terrTex.needsUpdate 
 // how wet each cell's ink still is: land just settled by the golden line soaks in dark and spreading, then dries
 const freshTex = new THREE.DataTexture(new Uint8Array(TN), TW, TH, THREE.RedFormat);
 freshTex.minFilter = freshTex.magFilter = THREE.LinearFilter; freshTex.unpackAlignment = 1; freshTex.needsUpdate = true; // rows of 90 single bytes
-const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uFresh: { value: freshTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uSweepDir: { value: 1 }, uMyst: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
+const terrainU = { uPaper: { value: PAPER }, uInk: { value: INK }, uC0: { value: TEAMS[0].col.clone() }, uC1: { value: TEAMS[1].col.clone() }, uTerr: { value: terrTex }, uFresh: { value: freshTex }, uSweep: { value: -999 }, uSweepOn: { value: 0 }, uSweepDir: { value: 1 }, uBeat: { value: 0 }, uFlow: { value: 0 }, uMyst: { value: 0 }, uLight: { value: LIGHT_DIR }, uT: { value: 0 } };
 // what a pigment does to paper it is laid over: its own hue at full strength, so blue stays blue instead of turning grey
 const glaze = (c) => { const m = Math.max(c.r, c.g, c.b, 1e-3); return new THREE.Color(Math.pow(c.r / m, 0.5), Math.pow(c.g / m, 0.5), Math.pow(c.b / m, 0.5)); };
 Object.assign(terrainU, { uNoise: { value: NOISE_TEX }, uBase: { value: null }, uG0: { value: glaze(TEAMS[0].col) }, uG1: { value: glaze(TEAMS[1].col) } });
+// the golden line: a thread of gold silk drawn over the paper. Two strands twist round each other, thick and thin as a brush
+// presses, a sheer veil of dry-brush gold trails behind with dust glinting in it, and all of it swells on the beat (uBeat),
+// more as the player's hand flows (uFlow). gold(p, s) gives the colour and, in a, how much of it covers what is below;
+// s is the distance ahead of the line (behind it is negative)
+const GOLD_GLSL = `uniform float uBeat; uniform float uFlow;
+  float gh(vec2 p){ return fract(sin(dot(p, vec2(41.3, 289.1)))*45758.5453); }
+  vec4 gold(vec2 p, float s, float t){
+    float lift = uBeat*(0.45 + 0.55*uFlow), sway = sin(p.y*0.115 + t*0.6)*0.55 + sin(p.y*0.27 - t*0.9)*0.20;
+    float x = s + sway, press = tn(vec2(p.y*0.9 + 3.0, t*0.3)).g, tw = p.y*0.30 + t*1.4;
+    float w = 0.16 + 0.42*press + 0.20*lift;
+    float core = smoothstep(w + 0.20, w*0.45, abs(x));
+    float strand = smoothstep(0.26, 0.06, abs(x - sin(tw)*(1.0 + 0.5*lift)))*(0.55 + 0.35*cos(tw));
+    float halo = exp(-abs(x)*(0.62 - 0.22*lift))*(0.34 + 0.34*lift);
+    float back = max(0.0, -x), veil = exp(-back*0.105)*(1.0 - exp(-back*1.6));
+    float hair = smoothstep(0.40, 0.66, tn(vec2(p.x*0.16 + 11.0, p.y*2.6)).b*0.62 + tn(vec2(p.x*0.4, p.y*7.0)).a*0.38);
+    vec2 q = p*1.05, c = floor(q); float r = gh(c); vec2 o = fract(q) - 0.5 - (vec2(gh(c + 7.0), gh(c + 13.0)) - 0.5)*0.6;
+    float dust = step(0.86 - 0.10*uFlow, r)*smoothstep(0.24, 0.06, length(o))*(0.25 + 0.75*pow(0.5 + 0.5*sin(t*5.0 + r*90.0), 3.0));
+    vec3 deep = vec3(0.36, 0.13, 0.008), leaf = vec3(0.72, 0.35, 0.035), pale = vec3(1.0, 0.76, 0.32); // (linear light)
+    float a = clamp(halo + veil*(0.12 + 0.36*hair), 0.0, 0.8);
+    vec3 col = mix(leaf, pale, lift*0.30 + 0.25*hair*veil);
+    col = mix(col, mix(deep, pale, 0.45 + 0.45*cos(tw)), strand); a = max(a, strand*0.85);
+    float mote = veil*dust; col = mix(col, vec3(0.88, 0.46, 0.05), mote); a = max(a, mote);
+    col = mix(col, mix(leaf, vec3(1.0, 0.90, 0.60), smoothstep(w*0.9, 0.0, abs(x))*(0.70 + 0.30*lift)), core); a = max(a, core*0.98);
+    return vec4(col, a);
+  }`;
 const terrainMat = new THREE.ShaderMaterial({
   uniforms: terrainU,
   vertexShader: `attribute float aMt; varying vec3 vW; varying float vMt;
     void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; vMt = aMt; gl_Position = projectionMatrix*viewMatrix*w; }`,
   fragmentShader: `uniform vec3 uPaper; uniform vec3 uC0; uniform vec3 uC1; uniform vec3 uG0; uniform vec3 uG1; uniform sampler2D uBase; uniform sampler2D uTerr; uniform sampler2D uFresh; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; uniform float uMyst; uniform float uT;
     varying vec3 vW; varying float vMt;
-    ${NOISE_GLSL} ${TN_GLSL}
+    ${NOISE_GLSL} ${TN_GLSL} ${GOLD_GLSL}
     void main(){
-      float h = vW.y; vec2 p = vW.xz;
+      float h = vW.y; vec2 p = vW.xz; float sx = (vW.x - uSweep)*uSweepDir;
       // the ground itself was painted once, when the board was made (scenery.js)
       vec3 base = texture2D(uBase, vec2(vW.x/180.0 + 0.5, 0.5 - vW.z/84.0), -0.4).rgb, col = base*base;
       // clouds of mist wrap the feet of the mountains so the peaks float, as in a landscape scroll
@@ -210,15 +235,15 @@ const terrainMat = new THREE.ShaderMaterial({
         lay *= 1.0 - 0.10*smoothstep(0.62, 0.86, n2)*(0.5 + 0.5*inside);              // grains caught in the paper
         float bloom = wet*wet*(0.55 + 0.45*n2);
         lay *= mix(vec3(1.0), mix(gz, dp*1.3, 0.4), 0.62*bloom);
-        // gold dust along the ink the line has just set
+        // where the line has just set new land the ink opens in gold leaf before it soaks in
+        float flare = smoothstep(0.80, 1.0, wet);
+        lay = mix(lay, vec3(0.80, 0.42, 0.05), flare*(0.34 + 0.40*n2));
         lay += L(vec3(0.92,0.70,0.28))*wet*wet*wet*smoothstep(0.86, 0.97, hash(floor(p*5.5)))*0.9;
+        // and the edge of all standing land catches its light as it goes by, like gold run into a seam
+        if (uSweepOn > 0.0 && sx < 1.0) lay = mix(lay, vec3(0.76, 0.38, 0.04), min(1.0, rim*1.2)*exp(min(sx, 0.0)*0.09)*(0.70 + 0.25*uBeat));
         col = mix(col, lay, am);
       }
-      // the golden sweep line and its fading trail
-      float sx = (vW.x - uSweep) * uSweepDir;
-      float line = smoothstep(0.42, 0.0, abs(sx)), glow = exp(-abs(sx)*0.55);
-      float trail = sx < 0.0 ? exp(sx*0.16) : 0.0;
-      col = mix(col, L(vec3(0.90,0.70,0.30)), uSweepOn*(line*0.92 + glow*0.20 + trail*0.13));
+      if (uSweepOn > 0.0 && sx > -34.0 && sx < 9.0) { vec4 g = gold(p, sx, uT); col = mix(col, g.rgb, g.a*uSweepOn*smoothstep(-34.0, -26.0, sx)); }
       // the board edge melts into the paper
       float ed = min(min(vW.x + 90.0, 90.0 - vW.x), min(vW.z + 42.0, 42.0 - vW.z));
       col = mix(uPaper, col, smoothstep(0.0, 9.0, ed + (n1 - 0.5)*5.0));
@@ -226,12 +251,12 @@ const terrainMat = new THREE.ShaderMaterial({
       #include <colorspace_fragment>
     }`
 });
-const waterU = { uNoise: terrainU.uNoise, uT: { value: 0 }, uPaper: { value: PAPER }, uInk: { value: INK }, uWater: { value: new THREE.Color(0.32, 0.47, 0.52) }, uBase: terrainU.uBase, uSweep: terrainU.uSweep, uSweepOn: terrainU.uSweepOn };
+const waterU = { uNoise: terrainU.uNoise, uT: { value: 0 }, uPaper: { value: PAPER }, uInk: { value: INK }, uWater: { value: new THREE.Color(0.32, 0.47, 0.52) }, uBase: terrainU.uBase, uSweep: terrainU.uSweep, uSweepOn: terrainU.uSweepOn, uSweepDir: terrainU.uSweepDir, uBeat: terrainU.uBeat, uFlow: terrainU.uFlow };
 const waterMat = new THREE.ShaderMaterial({
   uniforms: waterU, transparent: true, depthWrite: false,
   vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix*vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix*viewMatrix*w; }',
-  fragmentShader: `uniform float uT; uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uWater; uniform sampler2D uBase; uniform float uSweep; uniform float uSweepOn; varying vec3 vW;
-    vec3 L(vec3 c){ return pow(c, vec3(2.2)); } ${TN_GLSL} ${DEPTH}
+  fragmentShader: `uniform float uT; uniform vec3 uPaper; uniform vec3 uInk; uniform vec3 uWater; uniform sampler2D uBase; uniform float uSweep; uniform float uSweepOn; uniform float uSweepDir; varying vec3 vW;
+    ${TN_GLSL} ${GOLD_GLSL} ${DEPTH}
     void main(){ vec2 p = vW.xz;
       float d = clamp((-0.62 - unpackH(texture2D(uBase, vec2(vW.x/180.0 + 0.5, 0.5 - vW.z/84.0)).a))/0.75, 0.0, 1.0);
       float warp = tn(vec2(p.x*0.4, p.y*0.12 - uT*0.2)).r*3.0;
@@ -243,8 +268,8 @@ const waterMat = new THREE.ShaderMaterial({
       vec3 col = mix(uPaper, uWater, 0.34 + 0.46*smoothstep(0.05, 0.9, d) + 0.08*tn(p*vec2(0.5, 0.14) + vec2(0.0, -uT*0.25)).r);
       col = mix(col, uInk, cur*0.42 + bank*0.30);
       float glint = smoothstep(0.93, 0.985, tn(vec2(p.x*1.6, p.y*3.4 - uT*0.9)).g)*smoothstep(0.3, 0.6, d); col = mix(col, vec3(0.93), glint*0.55);
-      float line = smoothstep(0.42, 0.0, abs(vW.x - uSweep));
-      col = mix(col, L(vec3(0.90,0.70,0.30)), uSweepOn*line*0.85);
+      float sx = (vW.x - uSweep)*uSweepDir;
+      if (uSweepOn > 0.0 && sx > -34.0 && sx < 9.0) { vec4 g = gold(p, sx + sin(p.y*1.7 + uT*2.4)*0.16, uT); col = mix(col, g.rgb, g.a*uSweepOn*0.92*smoothstep(-34.0, -26.0, sx)); } // it ripples on the water
       float ed = 42.0 - abs(vW.z);
       gl_FragColor = vec4(col, 0.96*smoothstep(0.0, 9.0, ed + (tn(p*0.7).b - 0.5)*5.0)*smoothstep(0.0, 0.06, d + 0.02));
       #include <colorspace_fragment>
@@ -1628,6 +1653,7 @@ const sealPts = (x, y, n, tm) => { const o = []; for (let k = 0; k < n; k++) { c
 function wallPts(path) { const o = []; for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i], l = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(l / 10)); for (let k = 0; k < n; k++) o.push([ax + (bx - ax) * k / n, ay + (by - ay) * k / n]); } o.push(path[path.length - 1]); return o; }
 const pathLen = (p) => { let L = 0; for (let i = 1; i < p.length; i++) L += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]); return L; };
 const scoreNow = () => [0, 1].map((tm) => G.terr[tm] + G.prisoners[tm] + G.komi[tm]);
+const LEAF = new THREE.Color(0.90, 0.60, 0.16); // leaf thrown up where the golden line sets new land
 function settleColumn(tx) {
   let n0 = 0, n1 = 0, y0 = 0, y1 = 0;
   const S = G.settled, ST = G.str;
@@ -1641,8 +1667,8 @@ function settleColumn(tx) {
     } else if (s >= 0) { ST[c] = Math.max(0, ST[c] - (L === 2 ? 2 : 1)); if (ST[c] === 0) S[c] = -1; }
   }
   const px = tx * TC + TC / 2;
-  if (n0) { AU.settle(0, y0 / n0 / TH, panOf(px), n0); const yy = (y0 / n0 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[0].col, Math.min(10, 3 + (n0 >> 1)), 1.2 + n0 * 0.08, 0.8); }
-  if (n1) { AU.settle(1, y1 / n1 / TH, panOf(px), n1); const yy = (y1 / n1 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[1].col, Math.min(10, 3 + (n1 >> 1)), 1.2 + n1 * 0.08, 0.8); }
+  if (n0) { AU.settle(0, y0 / n0 / TH, panOf(px), n0); const yy = (y0 / n0 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[0].col, Math.min(10, 3 + (n0 >> 1)), 1.2 + n0 * 0.08, 0.8); if (n0 >= 4 && walkable(px, yy)) splash(px, yy, LEAF, Math.min(6, n0 >> 1), 1.6, 0.6); }
+  if (n1) { AU.settle(1, y1 / n1 / TH, panOf(px), n1); const yy = (y1 / n1 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[1].col, Math.min(10, 3 + (n1 >> 1)), 1.2 + n1 * 0.08, 0.8); if (n1 >= 4 && walkable(px, yy)) splash(px, yy, LEAF, Math.min(6, n1 >> 1), 1.6, 0.6); }
   G.passNew[0] += n0; G.passNew[1] += n1;
 }
 // what one pass of the golden line added to a side's land, shown beside its count: the pay-off of building, once a pass
@@ -2014,7 +2040,8 @@ function updateGame(dt) {
     G.soldiers = G.soldiers.filter((s) => !gone.has(s)); G.kos += gone.size;
   }
   G.fightRate += (fights - G.fightRate) * Math.min(1, dt * 1.2);
-  AU.intensity = clamp(0.15 + G.fightRate / 40 + G.soldiers.length / 900 + (G.timeLeft < 30 ? 0.3 : 0), 0.15, 1);
+  // (bends toward its top instead of hitting it: a full board used to sit at 1 from the first minute to the last)
+  AU.intensity = clamp(0.15 + 0.6 * G.fightRate / (G.fightRate + 30) + G.soldiers.length / 2400 + (G.timeLeft < 30 ? 0.3 : 0), 0.15, 1);
   AU.climax = G.timeLeft < 30; AU.countdown = G.timeLeft < 10;
   // situational cues: first big clash, danger music, lead changes, full ki, minute marks
   if (G.fightRate > 4 && G.time - (G.battleAt || -99) > 25) { G.battleAt = G.time; AU.battleOpen(); }
@@ -3270,6 +3297,9 @@ function drawFrame(dt) {
   for (const k of ['position', 'aColor', 'aAlpha', 'aSize', 'aVel']) pGeo.attributes[k].needsUpdate = true;
   terrainU.uSweepOn.value = G && !G.over && !(G.sweepHold > 0) ? 1 : 0;
   if (!G) { [bodies, outlines, hats, eyes, feet, shadows, spears, tips, links].forEach((m) => { m.count = 0; }); uploadTerritory(); return; }
+  // the board moves with the music: a pulse on every beat, stronger while the hand flows (still, with reduced motion)
+  const bp = CALM ? null : AU.beatPhase(), beatUp = bp === null ? 0 : Math.exp(-bp * 3.2);
+  terrainU.uBeat.value = beatUp; terrainU.uFlow.value += ((CALM ? 0 : AU.flow) - terrainU.uFlow.value) * 0.06;
   terrainU.uSweep.value = toX(G.sweepX || 0); terrainU.uSweepDir.value = G && G.sente ? -1 : 1;
   uploadTerritory();
 
@@ -3278,7 +3308,7 @@ function drawFrame(dt) {
   for (const s of G.soldiers) {
     if (i >= MAXS) break;
     const sc = Math.min(1, s.born * 4) * US, moving = Math.hypot(s.vx, s.vy) > 4;
-    const w = G.time * 13 + s.ph, sq = Math.sin(w) * 0.1, hop = moving ? Math.abs(Math.sin(w * 0.5)) * 0.25 : Math.abs(Math.sin(w * 0.25)) * 0.05;
+    const w = G.time * 13 + s.ph, sq = Math.sin(w) * 0.1, hop = moving ? Math.abs(Math.sin(w * 0.5)) * 0.25 : bp === null ? Math.abs(Math.sin(w * 0.25)) * 0.05 : 0.02 + 0.10 * Math.abs(Math.sin((bp + s.ph * 0.012) * Math.PI)); // at rest they nod in time
     const gy = groundY(s.x, s.y), X = toX(s.x), Z = toZ(s.y);
     q4.setFromEuler(e3.set(s.engaged > 0 ? Math.sin(w) * 0.15 : 0, s.yaw, moving ? Math.sin(w * 0.5) * 0.1 : 0));
     s3.set(sc * (1 + sq), sc * (1 - sq), sc * (1 + sq));
