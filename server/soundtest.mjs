@@ -173,6 +173,17 @@ console.log('flow opens three layers; danger is held for two bars');
   delete AU.loops.climax; flowOn(); AU.climax = true; AU.playStep(128 + 256 + 16, AU.t0); assert.ok(!AU.loopNow, 'the mid-game recording ran on into the climax');
   flowOn(); AU.mystic = true; AU.playStep(128 + 256 + 5, AU.t0); assert.ok(!AU.loopNow, 'the mid-game recording ran on into the other world');
   AU.mystic = false; AU.climax = false;
+  // with the battle recording there, danger brings it at once, each time a phrase further on; it ends with the danger
+  AU.loops.battle = { duration: 38.4 }; AU.intensity = 0.3; AU.phrase = -1; const at = [];
+  for (let n = 0; n < 5; n++) {
+    flowOn(); const s0 = 400 + n * 512; AU.dark = true; AU.darkTill = s0 + 32; AU.turn(s0, AU.t0); assert.equal(AU.loopNow.k, 'battle', 'danger does not bring the battle recording');
+    assert.equal(AU.section(s0).name, '전투 녹음'); assert.equal(AU.chordAt(AU.section(s0), s0), AU.section(s0).chords[(n % 4) * 4]); at.push((s0 - AU.recFrom) / 64);
+    AU.dark = false; AU.turn(s0 + 32, AU.t0); assert.ok(!AU.loopNow, 'the battle recording ran on after the danger');
+  }
+  assert.deepEqual(at, [0, 1, 2, 3, 0]);
+  // a turn that comes in the thick of a fight takes it too, and danger in the middle of that turn changes nothing
+  AU.intensity = 0.7; AU.dark = false; AU.loopNow = null; AU.turn(384, AU.t0); const L = AU.loopNow; assert.equal(L.k, 'battle'); AU.dark = true; AU.turn(400, AU.t0); AU.dark = false; AU.turn(432, AU.t0); assert.equal(AU.loopNow, L, 'danger restarts the recording that is already playing');
+  AU.turn(640, AU.t0); assert.ok(!AU.loopNow); AU.intensity = 0.15; AU.pick = null;
   AU.tension = 0; AU.dark = false; AU.loops = {}; AU.loopNow = null;
 }
 console.log('songs and recording take turns; danger breaks the recording off');

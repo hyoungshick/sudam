@@ -34,3 +34,6 @@ export const MYSTIC = { name: '선계', chords: [Q1, Q2, Q3, Q4, Q1, Q2, Q3, Q1]
 // what is known of the recording that plays in mid-game (assets/music/music-flow.mp3): the chord under each of its sixteen
 // bars, read off the recording, so that seals, land and captures ring with it as they do with the written songs
 export const FLOW = { ...SECTIONS[0], name: '녹음', chords: [Bm7, G9, A4, D, Bm7, G9, G, D, Bm7, Bm7, G, D9, Bm, G, A4, D] };
+// and of the one for danger and hard fighting (assets/music/music-battle.mp3), which is in E minor, the darker mode above
+const Dmaj = [50, 54, 57, 62, 66];
+export const BATTLE = { ...DARK, name: '전투 녹음', chords: [Em, Am, Dmaj, Bmin, Em, Am, G6, Em, Em, Am, Dmaj, Bmin, Em, Am, G6, Em] };

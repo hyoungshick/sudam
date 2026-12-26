@@ -12,6 +12,7 @@ const SCENES = {
   calm: { sec: 40, I: [[0, 0.2]] },
   battle: { sec: 40, I: [[0, 0.7]] },
   danger: { sec: 30, I: [[0, 0.6]], tension: 1 },
+  'battle-turn': { sec: 84, I: [[0, 0.7]] }, // written songs to 0:38, then the battle recording
   mystic: { sec: 40, I: [[0, 0.4]], mystic: true },
   climax: { sec: 32, I: [[0, 0.9]], climax: true },
   'solo-lead': { sec: 40, I: [[0, 0.7]], only: ['daegeum', 'haegeum', 'voiceLead', 'lead'] }, 'solo-rest': { sec: 40, I: [[0, 0.7]], mute: ['lead'] },
