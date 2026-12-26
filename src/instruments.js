@@ -35,14 +35,16 @@ const DRUMS = {
   wood: (d, sr, r) => { modes(d, sr, [[608, 0.13, 1], [1012, 0.08, 0.42], [1655, 0.05, 0.36], [2490, 0.035, 0.2]], 0.05, 0.008); burst(d, sr, r, 0, 0.008, 0.7, 900, 5200); },
   // 꽹과리: the small brass gong, many close partials ringing against each other, a little flat as it settles
   kkwaeng: (d, sr, r) => { const L = []; for (let i = 0; i < 26; i++) { const f = 640 * Math.pow(1.128, i) * (1 + (r() - 0.5) * 0.05), a = (i === 3 || i === 6 ? 1.5 : 1) * Math.exp(-Math.abs(i - 7) * 0.13), q = 0.95 / (1 + i * 0.07); L.push([f, q, a, i > 9 ? 0.004 : 0], [f * (1.004 + r() * 0.006), q * 0.8, a * 0.7]); } modes(d, sr, L, 0.018, 0.05, 1); burst(d, sr, r, 0, 0.012, 3, 2000, 9000); },
+  // 편경: a chime of jade at D5, stone partials far apart, the hum a hair out with itself, a dry click of horn
+  jade: (d, sr, r) => { const f = 587.33; modes(d, sr, [[f, 1.5, 1], [f * 1.0016, 1.2, 0.5], [f * 2.0, 0.9, 0.20], [f * 2.71, 0.55, 0.34], [f * 4.13, 0.30, 0.22], [f * 5.95, 0.16, 0.15]], 0, 0.03); burst(d, sr, r, 0, 0.010, 0.8, 2500, 9500); },
   // 징: the large gong. The low tone comes first, the shimmer swells in behind it, and the pitch leans upward as it opens
   jing: (d, sr, r) => { const R = [1, 1.506, 1.987, 2.41, 2.76, 3.17, 3.62, 4.12, 4.71, 5.38, 6.02, 6.9, 7.8, 9.1]; const L = []; R.forEach((m, i) => { const f = 98 * m * (1 + (r() - 0.5) * 0.008), a = (i === 0 ? 1.1 : i === 2 ? 0.8 : 0.62) / (1 + i * 0.32); L.push([f, 4.6 / (1 + i * 0.22), a, i < 2 ? 0.012 : 0.05 + i * 0.022], [f * (1.0022 + r() * 0.0035), 4.0 / (1 + i * 0.25), a * 0.75, 0.03 + i * 0.025]); }); modes(d, sr, L, -0.022, 0.42); burst(d, sr, r, 0, 0.05, 0.35, 60, 700); }
 };
-const LEN = { buk: 1.3, kung: 0.75, deok: 0.26, deong: 0.75, wood: 0.18, kkwaeng: 1.0, jing: 5.0 };
+const LEN = { buk: 1.3, kung: 0.75, deok: 0.26, deong: 0.75, wood: 0.18, kkwaeng: 1.0, jade: 1.6, jing: 5.0 };
 // two takes of each drum, so a roll does not repeat one identical stroke
 export function buildDrum(ctx, k) {
   const sr = ctx.sampleRate, i = Object.keys(DRUMS).indexOf(k);
-  return (k === 'jing' ? [1] : [1, 2]).map((s) => { const b = ctx.createBuffer(1, Math.floor(LEN[k] * sr), sr), d = b.getChannelData(0); DRUMS[k](d, sr, rng(s * 101 + i * 7)); finish(d, sr); return b; });
+  return (k === 'jing' || k === 'jade' ? [1] : [1, 2]).map((s) => { const b = ctx.createBuffer(1, Math.floor(LEN[k] * sr), sr), d = b.getChannelData(0); DRUMS[k](d, sr, rng(s * 101 + i * 7)); finish(d, sr); return b; });
 }
 
 // 가야금 (and 거문고 below about D3, plucked with a bamboo plectrum that knocks on the soundboard)

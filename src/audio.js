@@ -5,6 +5,7 @@ import { SIXTEENTH, clamp } from './map.js';
 import { getLang } from './i18n.js';
 import { buildDrum, buildString, buildHall } from './instruments.js';
 import { SECTIONS, DARK, MYSTIC } from './tunes.js';
+import { LAND, LAND_NOW } from './landsound.js';
 
 const PENTA_PC = [2, 4, 6, 9, 11]; // D major pentatonic
 const isPenta = (n) => PENTA_PC.includes(((n % 12) + 12) % 12);
@@ -175,7 +176,7 @@ export const AU = {
     notes.sort((a, b) => Math.abs(a - 66) - Math.abs(b - 66)); // the middle of the instrument first
     for (const k of ['wood', 'kung', 'deok', 'buk']) jobs.push(() => { this.drums[k] = buildDrum(ctx, k); });
     for (const n of notes) jobs.push(() => { this.ks[n] = { buf: buildString(ctx, mtof(n), n < 51), rate: 1 }; });
-    for (const k of ['deong', 'kkwaeng', 'jing']) jobs.splice(12, 0, () => { this.drums[k] = buildDrum(ctx, k); });
+    for (const k of ['deong', 'kkwaeng', 'jade', 'jing']) jobs.splice(12, 0, () => { this.drums[k] = buildDrum(ctx, k); });
     const run = () => { const t0 = performance.now(); while (jobs.length && performance.now() - t0 < 6) jobs.shift()(); if (jobs.length) setTimeout(run, 8); };
     run();
   },
@@ -618,27 +619,42 @@ export const AU = {
   // the charge: drums on the beat and the chord struck upward; an order: three steps of the scale, a flam apart
   charge(team, pan) { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.buk(t, 0.35); this.deong(t + SIXTEENTH, 0.3); this.deong(t + SIXTEENTH * 2, 0.3); ch.slice(0, 4).forEach((n, i) => this.voiceAt(team, n + 24, t + i * SIXTEENTH / 3, 0.05, pan)); },
   cmd(team, pan) { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(74); [0, 1, 2].forEach((k) => this.voiceAt(team, this.scn(d + k), t + k * SIXTEENTH / 2.5, 0.035, pan)); },
-  // territory settled by the golden line: the columns it settles within one sixteenth are gathered and played as one
-  // note on the grid, louder and fuller the more land there is, and a sweep through a wide field climbs the scale
-  // step by step (as clearing a long run does in Lumines); the rival's land answers on bells, a little softer
+  // territory settled by the golden line. The columns it settles within one sixteenth are gathered (settle), and a stretch
+  // of land taken without a break is one run: it is heard as it is laid (step) and once more where it closes (end), so a
+  // house has a beginning and an end. What a run sounds like is a style (LAND, src/landsound.js); ?land= picks one to try.
+  // Every style takes its notes from the chord that is playing and its times from the grid
+  land: LAND[new URLSearchParams(globalThis.location ? location.search : '').get('land')] ? new URLSearchParams(location.search).get('land') : LAND_NOW,
   settle(team, y01, pan, n) { const A = this.acc[team] || (this.acc[team] = { n: 0, ys: 0, ps: 0 }); const k = n || 1; A.n += k; A.ys += y01 * k; A.ps += pan * k; },
-  // (the notes are those of the chord that is playing, so land taken anywhere rings with the music)
   playSettle(t, base, ch) {
-    const sc = [], top0 = ch || this.chordNow(); for (const o of [12, 24, 36]) for (const n of top0) if (n + o >= 62 && n + o <= 90 && !sc.includes(n + o)) sc.push(n + o); sc.sort((x, y) => x - y);
-    const top = sc.length - 1;
+    const sc = [], tones = ch || this.chordNow(); for (const o of [12, 24, 36]) for (const n of tones) if (n + o >= 62 && n + o <= 90 && !sc.includes(n + o)) sc.push(n + o); sc.sort((x, y) => x - y);
+    const top = sc.length - 1, L = LAND[this.land], beat = Math.round((t - this.t0) / SIXTEENTH) % 4;
     for (const team of [0, 1]) {
-      const A = this.acc[team]; this.acc[team] = null;
-      if (!A) continue;
-      const prev = this.run[team], R = prev && t - prev.t < SIXTEENTH * 2.6 ? prev : { k: 0, total: 0 }; R.k++; R.total += A.n; R.t = t; this.run[team] = R;
-      const y = A.ys / A.n, pan = A.ps / A.n, i = Math.min(top, Math.round((1 - y) * top * 0.55) + Math.min(R.k - 1, 6));
-      const big = Math.min(1, A.n / 14), a = (base + 0.06 * big) * (this.isFoe(team) ? 0.7 : 1);
-      if (!this.isFoe(team)) this.excite(0.012 + 0.05 * big);
-      if (this.fxRoom(2, 1, t)) this.voiceAt(team, sc[i], t, a, pan);
-      if (!this.isFoe(team) && A.n >= 4 && this.fxRoom(3, 0.7, t)) this.glass(sc[i] + 12, t, 0.018 + 0.02 * big, pan, 0.9, 0.8); // gold on the string
-      if (A.n >= 6 && this.fxRoom(2, 1, t)) this.voiceAt(team, sc[Math.min(top, i + 2)], t + 0.008, a * 0.65, -pan * 0.5);
-      if (A.n >= 14 && this.fxRoom(2, 1, t)) this.voiceAt(team, sc[Math.max(0, i - 3)], t + 0.016, a * 0.55, pan * 0.5);
+      const A = this.acc[team], prev = this.run[team], foe = this.isFoe(team); this.acc[team] = null;
+      if (!A) {
+        if (prev && !prev.done && t - prev.t > SIXTEENTH * 1.9) { prev.done = true; if (L.end) L.end(this, { ...prev, t, team, foe, sc, top, ch: tones, beat, w: Math.min(1, prev.total / 60), a: base * (foe ? 0.55 : L.gain || 1) }); }
+        continue;
+      }
+      const R = prev && !prev.done && t - prev.t < SIXTEENTH * 2.6 ? prev : { k: 0, total: 0 }; R.k++; R.total += A.n; R.t = t; R.pan = A.ps / A.n; this.run[team] = R;
+      R.i = Math.min(top, Math.round((1 - A.ys / A.n) * top * 0.55) + Math.min(R.k - 1, 6)); const big = Math.min(1, A.n / 14);
+      if (!foe) this.excite(0.012 + 0.05 * big);
+      L.step(this, { ...R, n: A.n, t, team, foe, sc, top, ch: tones, beat, big, a: (base + 0.06 * big) * (foe ? 0.55 : L.gain || 1) });
     }
   },
+  // 당: one string of the gayageum pulled hard. The left hand presses it as it sounds, so the note falls into place from
+  // above and then trembles; the soundboard knocks under it, and an octave below gives it a body
+  dang(n, t, a, pan, foe) {
+    if (!this.ks || !this.fxRoom(3, 0.9, t)) return;
+    const c = this.ctx, L = this.string(n), g = c.createGain(), src = c.createBufferSource(); if (!L) return;
+    src.buffer = L.buf; src.playbackRate.setValueAtTime(L.rate * 1.075, t); src.playbackRate.exponentialRampToValueAtTime(L.rate, t + 0.10);
+    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 5.6; lg.gain.setValueAtTime(0, t + 0.12); lg.gain.linearRampToValueAtTime(L.rate * 0.012, t + 0.4); lfo.connect(lg).connect(src.playbackRate); lfo.start(t); lfo.stop(t + 1.6);
+    g.gain.value = a; const p = c.createStereoPanner ? c.createStereoPanner() : null; if (p) p.pan.value = clamp(pan || 0, -0.8, 0.8);
+    src.connect(g); const o = p ? (g.connect(p), p) : g; o.connect(this.sfx); const v = c.createGain(); v.gain.value = 0.8; o.connect(v).connect(this.verb); src.start(t);
+    if (!foe) { this.pluck(n - 12, t, a * 0.45, pan, this.sfx); this.hit('kung', t, a * 0.35, { rate: 1.5, dest: this.sfx }); }
+  },
+  // the recorded string nearest a note, and how fast to play it
+  string(n) { for (let d = 0; d < 4; d++) for (const m of d ? [n - d, n + d] : [n]) if (this.ks[m]) return { buf: this.ks[m].buf, rate: this.ks[m].rate * Math.pow(2, (n - m) / 12) }; return null; },
+  // 편경: an L of jade hung in a frame and struck with a horn mallet. Recorded once at D5
+  jade(n, t, a, pan) { const L = this.drums && this.drums.jade; if (L && this.fxRoom(1, 0.9, t)) { const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : c.createGain(); s.buffer = L[0]; s.playbackRate.value = Math.pow(2, (n - 74) / 12); g.gain.value = a; if (p.pan) p.pan.value = clamp(pan || 0, -0.8, 0.8); s.connect(g).connect(p); p.connect(this.sfx); const v = c.createGain(); v.gain.value = 0.9; p.connect(v).connect(this.verb); s.start(t); } },
   // one pass of the golden line that settled a wide field: a run up the strings (or bells), and a low drum under it
   bloom(team, cells) {
     if (!this.ok() || !this.on) return;
