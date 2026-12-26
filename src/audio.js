@@ -4,7 +4,7 @@
 import { SIXTEENTH, clamp } from './map.js';
 import { getLang } from './i18n.js';
 import { buildDrum, buildString, buildHall } from './instruments.js';
-import { SECTIONS, DARK, MYSTIC, FLOW } from './tunes.js';
+import { SECTIONS, DARK, MYSTIC, FLOW, BATTLE } from './tunes.js';
 import { LAND, LAND_NOW } from './landsound.js';
 import { pickKey } from './own.js';
 
@@ -61,21 +61,21 @@ export const AU = {
     this.loadVoices();
   },
   // recorded loops (assets/music, 100 BPM). Only those in the game's key and tempo are used: calm and evening take turns on
-  // the menus, flow takes turns with the written songs in mid-game, and climax plays under the last 30 seconds
+  // the menus, flow takes turns with the written songs in mid-game, battle is for danger and hard fighting, and climax plays under the last 30 seconds
   loops: {}, loopNow: null, menu: false,
   // how loud each part is, set by measuring the mix (tools/render-music.cjs): a game must grow from its calm opening through
   // battle to the last thirty seconds, and never fall back when the recording takes over
   // MUSIC is all of it together: what the hand does (seals, land, captures) has to stand in front of the music, not under it
-  MUSIC: 0.36, PLAYED: 1.9, LOOP_GAIN: { calm: 0.42, climax: 0.95, evening: 0.94, flow: 1.02 }, LOOP_PHASE: { calm: 0, climax: 0.03, evening: 0, flow: 0 }, LOOP_IN: { calm: 2.2, climax: 0.35, evening: 2.2, flow: 0.25 },
-  LOOP_SEC: { calm: 19.2, climax: 19.2, evening: 38.4, flow: 38.4 }, MENU: { calm: 2, evening: 1 }, // (how many times round before the other takes over)
+  MUSIC: 0.36, PLAYED: 1.9, LOOP_GAIN: { calm: 0.42, climax: 0.95, evening: 0.94, flow: 1.02, battle: 1.12 }, LOOP_PHASE: { calm: 0, climax: 0.03, evening: 0, flow: 0, battle: 0 }, LOOP_IN: { calm: 2.2, climax: 0.35, evening: 2.2, flow: 0.25, battle: 0.15 },
+  LOOP_SEC: { calm: 19.2, climax: 19.2, evening: 38.4, flow: 38.4, battle: 38.4 }, MENU: { calm: 2, evening: 1 }, // (how many times round before the other takes over)
   // the calm recording is in C minor. Played a semitone down it is in B minor, the relative of the game's D: the menus, the
   // sting that ends a game and the music of the next one are then one family of notes
-  LOOP_RATE: { calm: Math.pow(2, -1 / 12), climax: 1, evening: 1, flow: 1 },
+  LOOP_RATE: { calm: Math.pow(2, -1 / 12), climax: 1, evening: 1, flow: 1, battle: 1 },
   loadLoops() {
     for (const k of ['calm', 'climax']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.loops[k] = k === 'calm' ? this.fillBreaths(buf) : buf; if (k === 'calm' && this.menu) this.setMenu(true); }).catch(() => { if (k === 'calm') this.calmFailed = true; });
-    // the two long ones are kept at 32 kHz, which loses nothing they hold and spares a phone a third of the memory
+    // the long ones are kept at 32 kHz, which loses nothing they hold and spares a phone a third of the memory
     const Off = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext, dec = Off ? new Off(2, 1, 32000) : this.ctx;
-    for (const k of ['evening', 'flow']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => dec.decodeAudioData(b)).then((buf) => { this.loops[k] = buf; }).catch(() => {}); // (without them the others simply go on)
+    for (const k of ['evening', 'flow', 'battle']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => dec.decodeAudioData(b)).then((buf) => { this.loops[k] = buf; }).catch(() => {}); // (without them the others simply go on)
   },
   fillBreaths(buf) {
     const sr = buf.sampleRate, lag = Math.round(1.2 * sr);
@@ -93,13 +93,13 @@ export const AU = {
     }
     return buf;
   },
-  playLoop(k, at) {
+  playLoop(k, at, from = 0) { // from: seconds into the recording
     const buf = this.loops[k]; if (!buf || (this.loopNow && this.loopNow.k === k)) return;
     this.stopLoop(1.2);
     const src = this.ctx.createBufferSource(), g = this.ctx.createGain(), ph = this.LOOP_PHASE[k] || 0;
     src.buffer = buf; src.loop = true; src.loopStart = ph; src.loopEnd = ph + this.LOOP_SEC[k]; src.playbackRate.value = this.LOOP_RATE[k];
     g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(this.LOOP_GAIN[k], at + this.LOOP_IN[k]);
-    src.connect(g).connect(this.bus); src.start(at, ph);
+    src.connect(g).connect(this.bus); src.start(at, ph + from);
     this.loopNow = { k, src, g, at };
   },
   stopLoop(fade) {
@@ -226,7 +226,7 @@ export const AU = {
   // a season opens with its own piece: 평조 in spring, 굿거리 in summer, 중모리 in autumn, 엇모리 in winter
   season: 'spring', OPEN: { spring: 0, summer: 1, autumn: 3, winter: 5 },
   setSeason(k) { this.season = k; this.airAt = 0; },
-  shuffleMusic() { const first = this.OPEN[this.season] || 0, rest = [0, 1, 2, 3, 4, 5].filter((v) => v !== first); for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; } this.order = [first].concat(rest); this.dark = false; this.darkTill = 0; this.flow = 0; this.from = Math.ceil(this.step / 128) * 128; },
+  shuffleMusic() { const first = this.OPEN[this.season] || 0, rest = [0, 1, 2, 3, 4, 5].filter((v) => v !== first); for (let i = rest.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [rest[i], rest[j]] = [rest[j], rest[i]]; } this.order = [first].concat(rest); this.dark = false; this.darkTill = 0; this.flow = 0; this.pick = null; this.from = Math.ceil(this.step / 128) * 128; },
   secIndex(step) { const k = Math.floor(step / 128); return { k, i: this.order[k % this.order.length], round: Math.floor(k / this.order.length) }; },
   mystic: false, dark: false, darkTill: 0,
   mood(s) { if (this.tension > 0.5) { this.dark = true; this.darkTill = s + 32; } else if (s >= this.darkTill) this.dark = false; },
@@ -236,14 +236,23 @@ export const AU = {
   flow: 0, excite(x) { this.flow = Math.min(1, this.flow + x * (1.15 - this.flow)); },
   // where the music is within its beat, 0 to 1, for whatever on the board moves with it; null while no music runs
   beatPhase() { if (!this.running()) return null; const b = this.clockTime() / (SIXTEENTH * 4); return b < 0 ? 0 : b - Math.floor(b); },
-  chordAt(sec, s) { return sec.chords[Math.floor((sec === FLOW ? s - this.recFrom : s) / 16) % sec.chords.length]; },
-  // mid-game the music goes by turns, two sections (sixteen bars) each: written songs, then the recording, and so on from
-  // the start of the game (from). Danger to the king breaks the recording off, for the darker mode has to be heard at once
-  from: 0, recFrom: 0,
+  chordAt(sec, s) { return sec.chords[Math.floor((sec === FLOW || sec === BATTLE ? s - this.recFrom : s) / 16) % sec.chords.length]; },
+  // mid-game the music goes by turns, two sections (sixteen bars) each: written songs, then a recording, and so on from the
+  // start of the game (from). The recording is the battle one if the board is fighting as its turn comes. Danger does not wait
+  // for a turn: it brings the battle recording at once, each time a phrase (four bars) further on, for danger comes often and
+  // the same opening would wear thin. All of it is decided here: what should be playing now, and then the change to it
+  from: 0, recFrom: 0, pick: null, phrase: -1, REC: { flow: FLOW, battle: BATTLE },
+  recNow() { const L = this.loopNow; return L && this.REC[L.k] ? L.k : null; },
   turn(s, t) {
-    const k = s - this.from, on = this.loopNow && this.loopNow.k === 'flow';
-    if (on && (this.dark || this.climax || k % 256 === 0)) { this.stopLoop(0.5); return; }
-    if (!on && !this.loopNow && !this.dark && !this.climax && this.loops.flow && k > 0 && k % 256 === 0 && (k / 256) % 2 === 1) { this.playLoop('flow', t); this.recFrom = s; }
+    const k = s - this.from, now = this.recNow();
+    if (k % 256 === 0) this.pick = k > 0 && (k / 256) % 2 === 1 && !this.dark ? (this.intensity > 0.5 && this.loops.battle ? 'battle' : 'flow') : null;
+    if (this.dark && this.pick === 'flow') this.pick = null; // broken off, it does not come back half way
+    let want = this.climax ? null : this.dark ? 'battle' : this.pick; if (want && !this.loops[want]) want = null;
+    if (want === now) return;
+    if (now) this.stopLoop(0.5);
+    if (!want || this.loopNow) return;
+    const bars = this.dark ? 4 * (this.phrase = (this.phrase + 1) % 4) : 0;
+    this.recFrom = s - bars * 16; this.playLoop(want, t, bars * 16 * SIXTEENTH);
   },
   setMystic(on) {
     this.mystic = on; if (!this.amb) return; const t = this.ctx.currentTime;
@@ -251,7 +260,7 @@ export const AU = {
     this.amb.air.g.gain.setTargetAtTime(on ? 0.006 : 0, t, 1.5);
   },
   section(step) { if (this.mystic) return this.MYSTIC; if (this.loopNow && this.loopNow.k === 'climax') return this.SECTIONS[0]; // under the recording everything stays in its key, D
-    if (this.loopNow && this.loopNow.k === 'flow') return FLOW;
+    if (this.recNow()) return this.REC[this.recNow()];
     return this.dark ? this.DARK : this.SECTIONS[this.secIndex(step === undefined ? this.step : step).i]; },
   get CHORDS() { return this.section().chords; },
   get PENTA() { return this.section().scale; },
@@ -265,13 +274,13 @@ export const AU = {
   schedule() { this.turnMenu(); while (this.nextTime < this.ctx.currentTime + 0.12) { this.flow *= 0.984; this.playStep(this.step, this.nextTime); this.step++; this.nextTime += SIXTEENTH; } },
   playStep(s, t) {
     if (this.menu && (this.loops.calm || !this.calmFailed)) return; // the menus belong to the calm loop (the game's own music only if it could not be loaded)
-    if (this.mystic) { if (this.loopNow && this.loopNow.k === 'flow') this.stopLoop(0.8); this.playMystic(s, t); return; }
+    if (this.mystic) { if (this.recNow()) this.stopLoop(0.8); this.playMystic(s, t); return; }
     // the last 30 seconds: the recorded climax joins on a bar line and takes over the melody and drums
     if (this.climax && !(this.loopNow && this.loopNow.k === 'climax') && this.loops.climax && s % 16 === 0) this.playLoop('climax', t);
     if (!this.climax && this.loopNow && this.loopNow.k === 'climax') this.stopLoop(1.5);
     if (this.loopNow && this.loopNow.k === 'climax') { this.playRecorded(s, t); return; }
     const st = s % 16; if (st === 0) { this.mood(s); this.turn(s, t); }
-    if (this.loopNow && this.loopNow.k === 'flow') { this.playRecorded(s, t); return; }
+    if (this.recNow()) { this.playRecorded(s, t); return; }
     const bar = Math.floor(s / 16) % 8, sec = this.section(s), ch = this.chordAt(sec, s);
     // the piece breathes even when the battle does not: a section opens lightly and fills out, and every third one lets the
     // drums rest, or the ear tires of a full board long before the game is over
@@ -316,7 +325,7 @@ export const AU = {
   // under a recording only what belongs to the game itself plays: territory notes, the countdown, the effects, and in
   // mid-game the layers that flow opens, all in D
   playRecorded(s, t) {
-    const st = s % 16, ch = this.chordAt(this.section(s), s); if (this.loopNow.k === 'flow') this.groove(ch, s, t);
+    const st = s % 16, ch = this.chordAt(this.section(s), s); if (this.recNow()) this.groove(ch, s, t);
     if (this.countdown && st % 4 === 0) this.woodblock(t, 0.12);
     this.playSettle(t, 0.07, ch);
     this.playFx(t, ch);
