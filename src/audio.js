@@ -627,11 +627,11 @@ export const AU = {
   // of land taken without a break is one run: it is heard as it is laid (step) and once more where it closes (end), so a
   // house has a beginning and an end. What a run sounds like is a style (LAND, src/landsound.js); ?land= picks one to try.
   // Every style takes its notes from the chord that is playing and its times from the grid
-  land: LAND[new URLSearchParams(globalThis.location ? location.search : '').get('land')] ? new URLSearchParams(location.search).get('land') : LAND_NOW,
+  land: (() => { const q = globalThis.location ? new URLSearchParams(location.search).get('land') : ''; return q && Object.hasOwn(LAND, q) ? q : LAND_NOW; })(),
   settle(team, y01, pan, n) { const A = this.acc[team] || (this.acc[team] = { n: 0, ys: 0, ps: 0 }); const k = n || 1; A.n += k; A.ys += y01 * k; A.ps += pan * k; },
   playSettle(t, base, ch) {
     const sc = [], tones = ch || this.chordNow(); for (const o of [12, 24, 36]) for (const n of tones) if (n + o >= 62 && n + o <= 90 && !sc.includes(n + o)) sc.push(n + o); sc.sort((x, y) => x - y);
-    const top = sc.length - 1, L = LAND[this.land], beat = Math.round((t - this.t0) / SIXTEENTH) % 4;
+    const top = sc.length - 1, L = Object.hasOwn(LAND, this.land) ? LAND[this.land] : LAND[LAND_NOW], beat = Math.round((t - this.t0) / SIXTEENTH) % 4;
     for (const team of [0, 1]) {
       const A = this.acc[team], prev = this.run[team], foe = this.isFoe(team); this.acc[team] = null;
       if (!A) {

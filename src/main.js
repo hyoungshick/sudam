@@ -10,7 +10,7 @@ import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
 import { Scope, ENDED, isStale } from './life.js';
-import { put, putJSON, onStoreFail, probeStore } from './store.js';
+import { put, putJSON, onStoreFail, probeStore, storeFailed } from './store.js';
 import { SEASONS, SEASON_KEYS, seasonNow, DEPTH, bakeGround, paperOf, paintTrees, treeKind, treeMaterial, farRange, makeAir, makeGeese, makeMarks, makeImpacts, SOAK, WAVE, BURST } from './scenery.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
 const tr = t; // for functions that use t as a local name
@@ -3466,7 +3466,7 @@ function fitCamera() {
 // ===================================================================== HUD, menu, input
 let toastT = null;
 function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => { el.style.opacity = 0; }, Math.min(4200, 1400 + Math.max(0, String(msg).length - 16) * 70)); } // a longer reason stays long enough to read
-onStoreFail(() => setTimeout(() => toast(t('store.off')), 600)); probeStore();
+onStoreFail(() => { if (window.__rtsBooted) setTimeout(() => toast(t('store.off')), 600); }); probeStore();
 // PC: a small card of the five mouse controls during play (click to fold)
 const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
 let pcKeysLang = '';
@@ -4889,6 +4889,7 @@ async function boot() {
   };
   requestAnimationFrame(frame);
   window.__rtsBooted = true;
+  if (storeFailed()) setTimeout(() => toast(t('store.off')), 600);
   runIdent(() => { if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); if (PENDING_ROOM && ONLINE_API) openOnline(); });
 }
 boot();
