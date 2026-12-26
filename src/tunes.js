@@ -30,3 +30,7 @@ export const DARK = { name: '계면', chords: [Em, Am, G6, Bmin, Em, Am, Bmin, E
 const Q1 = [38, 45, 50, 57, 64], Q2 = [41, 48, 53, 60, 67], Q3 = [36, 43, 50, 57, 62], Q4 = [40, 47, 52, 59, 64];
 export const MYSTIC = { name: '선계', chords: [Q1, Q2, Q3, Q4, Q1, Q2, Q3, Q1], scale: [62, 65, 67, 69, 72, 74, 77, 79, 81, 84, 86], lead: 'daegeum', jang: '................', arp: [0, 3, 5, 7, 6, 4, 2, 1],
   tune: song('A4.12 C5.4 | C5.14 -.2 | D5.10 C5.6 | G4.12 -.4 | D5.12 F5.4 | F5.8 C5.8 | D5.8 C5.8 | A4.12 -.4') };
+
+// what is known of the recording that plays in mid-game (assets/music/music-flow.mp3): the chord under each of its sixteen
+// bars, read off the recording, so that seals, land and captures ring with it as they do with the written songs
+export const FLOW = { ...SECTIONS[0], name: '녹음', chords: [Bm7, G9, A4, D, Bm7, G9, G, D, Bm7, Bm7, G, D9, Bm, G, A4, D] };
