@@ -670,11 +670,20 @@ let mapVar = Q.has('seed') ? +Q.get('seed') : (Math.random() * 1e9) | 0;
 const rerollMap = () => { if (!Q.has('seed')) mapVar = (Math.random() * 1e9) | 0; };
 const mapKey = () => { const c = mapForce || mapChoice; return c ? 'spec:' + (c.id || c.name || '') + ':' + JSON.stringify(c).length + (c.id ? ':' + mapVar : '') : 'seed:' + mapSeed; };
 function makeMap() { const c = mapForce || mapChoice; const m = c ? buildMap(c.id ? varySpec(c, mapVar) : c) : genMap(mapSeed); m.key = mapKey(); return m; }
-async function loadMapChoice(id) {
+// Maps are optional startup resources. The shared boot scope limits both
+// response headers and body reads, even when the connection never completes.
+async function fetchMapJSON(url, scope) {
+  if (!scope.alive) return null;
+  try {
+    const r = await scope.wait(fetch(url, { signal: scope.signal() }));
+    return r.ok ? await scope.wait(r.json()) : null;
+  } catch (_) { return null; }
+}
+async function loadMapChoice(id, scope) {
   try {
     let spec;
     if (id === 'draft') spec = JSON.parse(localStorage.getItem('sudam.mapdraft') || 'null');
-    else { const r = await fetch(`./maps/${encodeURIComponent(id)}.json`); if (!r.ok) return null; spec = await r.json(); }
+    else spec = await fetchMapJSON(`./maps/${encodeURIComponent(id)}.json`, scope);
     return playableMapSpec(spec) ? spec : null;
   } catch (_) { return null; }
 }
@@ -4087,17 +4096,18 @@ let MAPS = [], MAPSPEC = Object.create(null);
 // Every localized catalog string uses the validated Korean value as its fallback.
 const mapLabel = field => { const v = field[getLang()]; return typeof v === 'string' && v ? v : field.ko; };
 const mapName = e => e ? mapLabel(e.name) : '';
-async function loadMaps() {
+async function loadMaps(scope, getSpec) {
   const entry = e => e && typeof e.id === 'string' && /^[a-z0-9-]+$/.test(e.id) &&
     typeof e.name?.ko === 'string' && typeof e.about?.ko === 'string';
-  try {
-    const r = await fetch('./maps/index.json'), catalog = r.ok ? await r.json() : null;
-    MAPS = Array.isArray(catalog) ? catalog.filter(entry) : [];
-  } catch (_) { MAPS = []; }
-  // One validation/fallback path for the list, lessons, rivals and URL/draft.
-  const load = async id => { const spec = await loadMapChoice(id); if (spec) MAPSPEC[id] = { ...spec, id }; };
-  const ids = new Set([...MAPS.map(e => e.id), ...SCENARIOS.map(sc => sc.map), ...OPPONENTS.map(o => o.map)].filter(Boolean));
-  await Promise.all([...ids].map(load));
+  // The lesson/rival maps are known without the catalog. Start those
+  // requests immediately so a stalled catalog cannot starve their load.
+  const load = async id => { const spec = await getSpec(id); if (spec) MAPSPEC[id] = { ...spec, id }; };
+  const known = new Set([...SCENARIOS.map(sc => sc.map), ...OPPONENTS.map(o => o.map)].filter(Boolean));
+  const required = [...known].map(load);
+  const catalog = await fetchMapJSON('./maps/index.json', scope);
+  MAPS = Array.isArray(catalog) ? catalog.filter(entry) : [];
+  const listed = [...new Set(MAPS.map(e => e.id))].filter(id => !known.has(id));
+  await Promise.all([...required, ...listed.map(load)]);
   MAPS = MAPS.filter(e => MAPSPEC[e.id]);
   let id = null; try { id = localStorage.getItem('sudam.map'); } catch (_) { /* ignore */ }
   const e = MAPS.find((x) => x.id === id) || MAPS[0];
@@ -4873,8 +4883,20 @@ async function boot() {
   TREES = paintTrees(SEASON); TREES.userData.season = ''; FAR = farRange(SEASON); MIST = mistTex(); BLOT = blotTex(); pMat.uniforms.map.value = BLOT;
   buildTeamTextures();
   window.addEventListener('resize', fitCamera);
-  await loadMaps();
-  if (Q.get('map')) { mapChoice = await loadMapChoice(Q.get('map')); if (!mapChoice) toast('map not found: ' + Q.get('map')); }
+  // The whole map phase has one deadline, not one deadline per serial
+  // request. Reuse in-flight requests for URL, catalog and required maps.
+  const maps = new Scope('boot maps'), requests = new Map();
+  maps.later(() => maps.end(), 8000);
+  const getSpec = id => {
+    if (!requests.has(id)) requests.set(id, loadMapChoice(id, maps));
+    return requests.get(id);
+  };
+  const selected = Q.get('map');
+  try {
+    const explicit = selected ? getSpec(selected) : Promise.resolve(null);
+    await loadMaps(maps, getSpec);
+    if (selected) { mapChoice = await explicit; if (!mapChoice) toast('map not found: ' + selected); }
+  } finally { maps.end(); }
   MAP = makeMap(); buildWorld(); fitCamera(); uploadTerritory();
   let last = performance.now();
   const frame = (now) => {
@@ -4892,6 +4914,9 @@ async function boot() {
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+  // The startup watchdog may have shown its retry cover while a slow load
+  // was still in progress. Successful boot retires that cover and its button.
+  $('fail')?.remove();
   window.__rtsBooted = true;
   runIdent(() => { onStage = true; sayStoreOff(); if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); if (PENDING_ROOM && ONLINE_API) openOnline(); });
 }
