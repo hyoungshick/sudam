@@ -33,7 +33,7 @@ export const AU = {
     this.muf = ctx.createBiquadFilter(); this.muf.type = 'lowpass'; this.muf.frequency.value = Math.min(20000, ctx.sampleRate * 0.45); this.muf.Q.value = 0.5; this.muf.connect(comp);
     this.musicUser.disconnect(); this.musicUser.connect(this.muf); this.sfxUser.disconnect(); this.sfxUser.connect(this.muf);
     this.pumpG = ctx.createGain(); this.pumpG.connect(this.musicUser);
-    this.bus = ctx.createGain(); this.bus.gain.value = 0.55; this.bus.connect(this.pumpG); // all music, played and recorded; duck() moves it
+    this.bus = ctx.createGain(); this.bus.gain.value = this.MUSIC; this.bus.connect(this.pumpG); // all music, played and recorded; duck() moves it
     // the played music on its way there: nothing below what a phone can sound, less mud under the strings, and air on top.
     // (the recordings were mastered already and go to the bus directly)
     this.music = ctx.createGain(); this.music.gain.value = this.PLAYED;
@@ -64,7 +64,8 @@ export const AU = {
   loops: {}, loopNow: null, menu: false,
   // how loud each part is, set by measuring the mix (tools/render-music.cjs): a game must grow from its calm opening through
   // battle to the last thirty seconds, and never fall back when the recording takes over
-  PLAYED: 1.9, LOOP_GAIN: { calm: 0.42, climax: 0.95 }, LOOP_PHASE: { calm: 0, climax: 0.03 }, LOOP_IN: { calm: 2.2, climax: 0.35 },
+  // MUSIC is all of it together: what the hand does (seals, land, captures) has to stand in front of the music, not under it
+  MUSIC: 0.36, PLAYED: 1.9, LOOP_GAIN: { calm: 0.42, climax: 0.95 }, LOOP_PHASE: { calm: 0, climax: 0.03 }, LOOP_IN: { calm: 2.2, climax: 0.35 },
   // the calm recording is in C minor. Played a semitone down it is in B minor, the relative of the game's D: the menus, the
   // sting that ends a game and the music of the next one are then one family of notes
   LOOP_RATE: { calm: Math.pow(2, -1 / 12), climax: 1 },
@@ -127,7 +128,7 @@ export const AU = {
   // the music steps back while someone speaks
   duck(sec, at) {
     if (!this.ctx) return; const now = this.ctx.currentTime, t = Math.max(now, at || now), g = this.bus.gain;
-    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(0.17, t, 0.08); g.setTargetAtTime(0.55, t + sec + 0.1, 0.35);
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.setTargetAtTime(this.MUSIC * 0.3, t, 0.08); g.setTargetAtTime(this.MUSIC, t + sec + 0.1, 0.35);
   },
   // a big moment on the board: the music dips on the beat and swells back over half a bar (sidechain pumping)
   pump(t, depth) {

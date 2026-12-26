@@ -31,4 +31,4 @@ export const LAND = {
     end(AU, e) { if (!e.foe && e.total >= 14) doong(AU, e, e.ch[0], 1.2 + 0.5 * e.w); }
   }
 };
-export const LAND_NOW = 'flow';
+export const LAND_NOW = 'both';

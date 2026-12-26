@@ -18,6 +18,9 @@ const SCENES = {
   wind: { sec: 12, I: [[0, 0.35]], mute: ['lead', 'pad', 'arpeggio', 'hit', 'pluck', 'groove', 'outdoors'] },
   voice: { sec: 30, I: [[0, 0.7]], voice: [6, 12, 18, 24] },
   ...Object.fromEntries(['flow', 'doong', 'both'].flatMap((k) => [['land-' + k, { sec: 20, I: [[0, 0.35]], land: k }], ['only-' + k, { sec: 20, I: [[0, 0.35]], land: k, solo: true }]])), // each voice of the land (src/landsound.js), over the music and alone
+  // the same hand of play split into its parts, to judge the music against the effects and the voice
+  'part-music': { sec: 70, I: [[0, 0.2], [20, 0.45], [40, 0.7]] }, 'part-fx': { sec: 70, I: [[0, 0.2], [20, 0.45], [40, 0.7]], events: true, countAt: 999, noMusic: true },
+  'part-voice': { sec: 30, I: [[0, 0.7]], voice: [4, 10, 16, 22], noMusic: true }, 'part-ducked': { sec: 30, I: [[0, 0.7]], voice: [4, 10, 16, 22], muteVoice: true },
   play: { sec: 100, I: [[0, 0.18], [20, 0.3], [32, 0.45], [45, 0.65], [62, 0.8], [74, 0.9]], climaxAt: 70, countAt: 90, events: true },
 };
 (async () => {
@@ -63,6 +66,9 @@ const SCENES = {
           // four passes of the line over a small, a middling and a wide field
           for (let p = 0; p < 4; p++) for (const [x0, x1, n] of [[8, 14, 5], [26, 44, 6], [55, 84, 9]]) for (let c = x0; c < x1; c++) ev.push([0.1 + p * 4.8 + c / 90 * 4.8, () => AU.settle(0, 0.4 + 0.2 * Math.sin(c), c / 45 - 1, n)]);
         }
+        if (S.noMusic) for (const k of ['lead', 'pad', 'arpeggio', 'groove', 'outdoors']) AU[k] = () => {};
+        if (S.noMusic) { AU.music.disconnect(); AU.drumIn.disconnect(); AU.bus.disconnect(); const ps = AU.playStep; AU.playStep = function (s, t) { this.playSettle(t, 0.085, this.chordNow()); this.playFx(t, this.chordNow()); }; }
+        if (S.muteVoice) { const sv = AU.sfx; AU.sfx = AU.ctx.createGain(); }
         const tick = () => {
           const now = off.currentTime; if (S.I) for (const [t, v] of S.I) if (now >= t) AU.intensity = v;
           if (S.climaxAt && now >= S.climaxAt) AU.climax = true; if (S.countAt && now >= S.countAt) AU.countdown = true;
