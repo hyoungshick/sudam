@@ -7,7 +7,8 @@ const ROOT = path.resolve(__dirname, '..');
 const TYPES = { '.js': 'text/javascript', '.html': 'text/html', '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.json': 'application/json' };
 // intensity over time as [second, value] steps; events are a plausible hand of play over it
 const SCENES = {
-  menu: { sec: 40, menu: true },
+  menu: { sec: 90, menu: true },
+  flow: { sec: 84, I: [[0, 0.45]] }, // written songs to 0:38, then the recording
   calm: { sec: 40, I: [[0, 0.2]] },
   battle: { sec: 40, I: [[0, 0.7]] },
   danger: { sec: 30, I: [[0, 0.6]], tension: 1 },
@@ -48,7 +49,7 @@ const SCENES = {
         if (S.only) { const pl = AU.pluck; AU.pluck = function (n, t, a, pan, dest, long) { if (a > 0.125) pl.call(this, n, t, a, pan, dest, long); }; }
         await new Promise((r) => setTimeout(r, 6000)); // the instruments and the recordings
         if (S.menu) { AU.loopNow = null; AU.setMenu(true); }
-        AU.t0 = 0.1; AU.step = 0; AU.nextTime = 0.1; AU.timer = 1;
+        AU.t0 = 0.1; AU.step = 0; AU.from = 0; AU.nextTime = 0.1; AU.timer = 1;
         const ev = [];
         if (S.events) {
           const R = Math.random;

@@ -161,5 +161,21 @@ AU.flow = 0; for (let i = 0; i < 40; i++) AU.excite(0.1); assert.ok(AU.flow <= 1
 AU.dark = false; AU.darkTill = 0; AU.tension = 1; AU.mood(160); AU.tension = 0; AU.mood(176); assert.ok(AU.dark, 'the danger mode flickers off after one bar'); AU.mood(192); assert.ok(!AU.dark);
 console.log('flow opens three layers; danger is held for two bars');
 
+// mid-game: written songs and the recording by turns, sixteen bars each, from the start of the game; danger breaks it off
+{
+  AU.loops = { flow: { duration: 38.4 } }; AU.loopNow = null; AU.dark = false; AU.darkTill = 0; AU.tension = 0; AU.climax = false; AU.from = 128;
+  const heard = []; for (let s = 128; s < 128 + 1024; s += 16) { AU.mood(s); AU.turn(s, AU.t0); heard.push(AU.loopNow ? 1 : 0); if (AU.loopNow) assert.equal(AU.chordAt(AU.section(s), s), AU.section(s).chords[(s - AU.recFrom) / 16], 'the effects are not on the chord of the recording'); }
+  assert.equal(heard.join(''), ('0'.repeat(16) + '1'.repeat(16)).repeat(2));
+  AU.loopNow = null; AU.mood(128 + 256); AU.turn(128 + 256, AU.t0); assert.ok(AU.loopNow, 'the recording did not start'); AU.tension = 1; AU.mood(400); AU.turn(400, AU.t0); assert.ok(!AU.loopNow && AU.section(400) === AU.DARK, 'danger is not heard under the recording');
+  // the last thirty seconds and the other world do not wait for the recording to come round
+  const flowOn = () => { AU.tension = 0; AU.dark = false; AU.darkTill = 0; AU.climax = false; AU.mystic = false; AU.loopNow = null; AU.turn(128 + 256, AU.t0); assert.equal(AU.loopNow.k, 'flow'); };
+  AU.loops.climax = { duration: 19.2 }; flowOn(); AU.climax = true; AU.playStep(128 + 256 + 16, AU.t0); assert.equal(AU.loopNow.k, 'climax', 'the climax waited behind the mid-game recording');
+  delete AU.loops.climax; flowOn(); AU.climax = true; AU.playStep(128 + 256 + 16, AU.t0); assert.ok(!AU.loopNow, 'the mid-game recording ran on into the climax');
+  flowOn(); AU.mystic = true; AU.playStep(128 + 256 + 5, AU.t0); assert.ok(!AU.loopNow, 'the mid-game recording ran on into the other world');
+  AU.mystic = false; AU.climax = false;
+  AU.tension = 0; AU.dark = false; AU.loops = {}; AU.loopNow = null;
+}
+console.log('songs and recording take turns; danger breaks the recording off');
+
 console.log('voice duck on the audio clock, pump and muffle ok');
 process.exit(0);
