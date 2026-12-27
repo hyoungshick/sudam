@@ -8,6 +8,7 @@ const ms = (performance.now() - t0) / n, ok = !!G.over && G.time >= 20 && G.scor
 console.log(JSON.stringify({ ok, over: G.over, time: Math.round(G.time), score: G.score, soldiers: G.soldiers.length, msPerStep: +ms.toFixed(2) }));
 if (ok) {
   await import('./replaytest.mjs');
+  await import('./swtest.mjs');
   await import('./inputtest.mjs');
   await import('./lessontest.mjs');
   await import('./progresstest.mjs');

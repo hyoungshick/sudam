@@ -229,4 +229,27 @@ try {
 }
 console.log('actual API: account snapshot ordering, export, and renewal ok');
 
+// Google's button: nothing that comes after its scope ended reaches the screen, and a script stuck on the way does not hold up the next visit
+{
+  const { googleButton } = await import('../src/account.js'), { Scope, isStale } = await import('../src/life.js');
+  const prevWin = globalThis.window, prevDoc = globalThis.document, tick = () => new Promise((r) => setTimeout(r, 0));
+  // a wait that fails after its scope ended is stale too; before that the failure is the caller's
+  { const s = new Scope('w'); let no; const p = s.wait(new Promise((_, r) => { no = r; })); s.end(); no(new Error('late')); assert.ok(isStale(await p.catch((e) => e)));
+    assert.equal((await new Scope('w2').wait(Promise.reject(new Error('now'))).catch((e) => e)).message, 'now'); }
+  try {
+    const scripts = []; let asked = 0, gsiCb = null, drawn = 0;
+    globalThis.window = {};
+    globalThis.document = { head: { appendChild(s) { asked++; scripts.push(s); } }, createElement: () => ({ remove() { const i = scripts.indexOf(this); if (i >= 0) scripts.splice(i, 1); } }) };
+    const google = { accounts: { id: { initialize(o) { gsiCb = o.callback; }, renderButton() { drawn++; } } } };
+    const open = (name) => { const v = { scope: new Scope(name), tok: 0, fail: 0 }; googleButton({ textContent: '' }, 'cid', name, () => v.tok++, () => v.fail++, 'G', v.scope); return v; };
+    // a failure is told to the visit that waits for it, never to one that has closed
+    const a = open('a'), b = open('b'); assert.equal(asked, 2); a.scope.end(); const [sa, sb] = scripts.slice(); sa.onerror(); sb.onerror(); await tick(); assert.deepEqual([a.fail, b.fail, scripts.length], [0, 1, 0]);
+    // arrives without what it should bring: said so, and taken away
+    const c = open('c'); scripts[0].onload(); await tick(); assert.deepEqual([c.fail, scripts.length], [1, 0]);
+    // the first is stuck; the next visit is drawn by its own, and the late one changes nothing
+    const d = open('d'); d.scope.end(); const e = open('e'), [sd, se] = scripts.slice(); window.google = google; se.onload(); await tick(); assert.equal(drawn, 1); sd.onload(); await tick(); assert.equal(drawn, 1);
+    gsiCb({ credential: 'x' }); assert.deepEqual([d.tok, e.tok], [0, 1]); e.scope.end(); gsiCb({ credential: 'late' }); assert.equal(e.tok, 1);
+  } finally { globalThis.window = prevWin; globalThis.document = prevDoc; }
+}
+
 await import('./renewaltest.mjs');
