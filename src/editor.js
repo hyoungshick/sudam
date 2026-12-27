@@ -140,7 +140,7 @@ $('random').onclick = () => { snapshot(); fromSeed(+$('seed').value || 1); };
 $('clear').onclick = () => { snapshot(); spec.mountains = []; spec.forests = []; spec.stones = []; rebuild(); };
 $('undo').onclick = () => { if (!undo.length) return; redo.push(JSON.stringify(spec)); spec = JSON.parse(undo.pop()); syncSliders(); rebuild(); };
 $('redo').onclick = () => { if (!redo.length) return; undo.push(JSON.stringify(spec)); spec = JSON.parse(redo.pop()); syncSliders(); rebuild(); };
-addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); (e.shiftKey ? $('redo') : $('undo')).click(); } });
+addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyZ' || e.key.toLowerCase() === 'z')) { e.preventDefault(); (e.shiftKey ? $('redo') : $('undo')).click(); } });
 const slug = () => (spec.name || 'map').trim().replace(/[^\w가-힣-]+/g, '-').replace(/^-|-$/g, '') || 'map';
 $('save').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(spec, null, 1)], { type: 'application/json' }));

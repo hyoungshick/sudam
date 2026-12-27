@@ -212,13 +212,17 @@ console.log('songs and recording take turns; danger breaks the recording off');
   AU.loops = { battle: { duration: 38.4 } }; AU.loopNow = null; AU.menu = false;
   AU.playLoop('battle', AU.t0); assert.equal(AU.loopNow.k, 'battle');
   AU.setMenu(true); assert.equal(AU.loopNow, null, 'in-game loop kept playing on menu without calm');
-  // autumn retries evening if its initial load failed
-  let fetched = 0;
-  AU.fetchLong = async () => { fetched++; return { duration: 38.4 }; };
-  AU.loops = {}; AU.flowFile = null; AU.eveningLoading = false;
-  AU.setSeason('autumn'); await new Promise((r) => setTimeout(r, 10));
-  assert.equal(fetched, 1, 'autumn did not retry evening'); assert.ok(AU.loops.evening && AU.loops.flow === AU.loops.evening);
-  AU.loops = {}; AU.loopNow = null; AU.flowFile = null; AU.setSeason('spring'); AU.setMenu(false);
+  // a recording that did not come is asked for again at the next game, every one of them, and never twice at once
+  const calls = [], tick = () => new Promise((r) => setTimeout(r, 5)); let up = false;
+  AU.fetchLoop = (f) => { calls.push(f); return up ? Promise.resolve({ duration: 38.4, f }) : Promise.reject(new Error(f)); };
+  AU.loops = {}; AU.loading = {}; AU.flowFile = null; AU.setSeason('autumn'); AU.setSeason('autumn');
+  assert.deepEqual(calls.slice().sort(), ['battle', 'calm', 'climax', 'evening'], 'asked twice at once'); await tick(); assert.ok(AU.calmFailed && !AU.loops.flow);
+  up = true; calls.length = 0; AU.setSeason('autumn'); await tick(); assert.equal(calls.length, 4); assert.ok(!AU.calmFailed);
+  for (const f of AU.ALWAYS) assert.equal(AU.loops[f].f, f, f + ' is never asked for again'); assert.equal(AU.loops.flow, AU.loops.evening);
+  // only the season's own is fetched after that; one that comes late does not take the place of the next season's
+  calls.length = 0; let late; const quick = AU.fetchLoop; AU.fetchLoop = (f) => new Promise((r) => { late = () => r({ f }); }); AU.setSeason('summer'); assert.equal(AU.loops.flow, null);
+  AU.fetchLoop = quick; AU.setSeason('winter'); await tick(); late(); await tick(); assert.deepEqual(calls, ['winter']); assert.equal(AU.loops.flow.f, 'winter');
+  AU.fetchLoop = null; AU.loops = {}; AU.loopNow = null; AU.flowFile = null; AU.setSeason('spring'); AU.setMenu(false);
 }
 console.log('voice duck on the audio clock, pump and muffle ok');
 process.exit(0);
