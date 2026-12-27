@@ -4,7 +4,8 @@
 // node boardtest.mjs [rival rival seed] plays one other game
 import assert from 'node:assert/strict';
 import { loadGame } from './host.mjs';
-import { W, H, T, cellIndex } from '../src/map.js';
+import { W, H, T, cellIndex, isMapSpec } from '../src/map.js';
+import { squadSlot } from '../src/squads.js';
 
 const [a = 'guksu', b = 'dongi', seed = '203'] = process.argv.slice(2);
 const R = await loadGame(`?notitle&nosw&norender&noscene&autoplay&opp0=${a}&opp1=${b}&seed=${seed}`), C = R.CFG;
@@ -34,5 +35,16 @@ while (!G.over && n++ < 30 * 200) {
 assert.ok(G.over, 'the game ends');
 for (const t of [0, 1]) assert.equal(G.score[t], G.terr[t] + G.prisoners[t] + G.komi[t], 'the score is land and prisoners');
 if (G.over.how === 'score') assert.equal(G.over.winner, G.score[0] === G.score[1] ? -1 : G.score[0] > G.score[1] ? 0 : 1, 'the higher score wins');
+// a stationary squad with a plan still spreads its soldiers out rather than piling them on one point
+{
+  const sq = { id: 1, team: 0, x: 500, y: 400, vx: 0, vy: 0, n: 10, cx: 500, cy: 400, plan: { kind: 'rally', x: 520, y: 400 }, near: false };
+  const pts = [0, 1, 2, 3, 4].map((k) => squadSlot({ k, team: 0, x: 500, y: 400 }, sq));
+  const minGap = Math.min(...pts.flatMap((p, i) => pts.slice(i + 1).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1]))));
+  assert.ok(minGap > 3, `stationary squad soldiers piled onto one point (${minGap.toFixed(1)})`);
+}
+// empty terrain blobs are rejected before varySpec can divide by zero
+assert.equal(isMapSpec({ ...R.MAP.spec, mountains: [[]] }), false, 'empty mountain blob accepted');
+assert.equal(isMapSpec({ ...R.MAP.spec, forests: [[]] }), false, 'empty forest blob accepted');
+assert.equal(isMapSpec({ ...R.MAP.spec, stones: [[]] }), false, 'empty stone blob accepted');
 console.log(`boardtest: ${a} v ${b}, ${Math.round(G.time)} s, ${G.score.join(' to ')}, every step in order`);
 process.exit(0);

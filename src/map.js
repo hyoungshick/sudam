@@ -121,7 +121,7 @@ export function isMapSpec(s) {
   const coordinate = n => bounded(n, 2 * span);
   const xy = p => p && coordinate(p.x) && coordinate(p.y);
   const point = p => Array.isArray(p) && p.length === 2 && p.every(coordinate);
-  const blobs = (a, mountain) => Array.isArray(a) && a.every(b => Array.isArray(b) &&
+  const blobs = (a, mountain) => Array.isArray(a) && a.every(b => Array.isArray(b) && b.length > 0 &&
     b.every(p => xy(p) && bounded(p.r) && p.r > 0 && (!mountain || bounded(p.peak))));
   const stream = st => st && bounded(st.w) && st.w > 0 &&
     Array.isArray(st.pts) && st.pts.length >= 2 && st.pts.every(point) &&
