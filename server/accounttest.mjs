@@ -229,7 +229,7 @@ try {
 }
 console.log('actual API: account snapshot ordering, export, and renewal ok');
 
-// Google's button: nothing that comes after its scope ended reaches the screen, and its script is asked for once at a time
+// Google's button: nothing that comes after its scope ended reaches the screen, and a script stuck on the way does not hold up the next visit
 {
   const { googleButton } = await import('../src/account.js'), { Scope, isStale } = await import('../src/life.js');
   const prevWin = globalThis.window, prevDoc = globalThis.document, tick = () => new Promise((r) => setTimeout(r, 0));
@@ -242,12 +242,12 @@ console.log('actual API: account snapshot ordering, export, and renewal ok');
     globalThis.document = { head: { appendChild(s) { asked++; scripts.push(s); } }, createElement: () => ({ remove() { const i = scripts.indexOf(this); if (i >= 0) scripts.splice(i, 1); } }) };
     const google = { accounts: { id: { initialize(o) { gsiCb = o.callback; }, renderButton() { drawn++; } } } };
     const open = (name) => { const v = { scope: new Scope(name), tok: 0, fail: 0 }; googleButton({ textContent: '' }, 'cid', name, () => v.tok++, () => v.fail++, 'G', v.scope); return v; };
-    // fails while two visits wait: only the living one hears of it, and the next visit asks again
-    const a = open('a'), b = open('b'); assert.equal(asked, 1, 'the script is asked for twice'); a.scope.end(); scripts[0].onerror(); await tick(); assert.deepEqual([a.fail, b.fail, scripts.length], [0, 1, 0]);
-    // arrives without what it should bring: said so, and asked for again
-    const c = open('c'); assert.equal(asked, 2); scripts[0].onload(); await tick(); assert.deepEqual([c.fail, scripts.length], [1, 0]);
-    // arrives: drawn for the living visit only; a token after the lobby closed is dropped
-    const d = open('d'), e = open('e'); assert.equal(asked, 3); d.scope.end(); window.google = google; scripts[0].onload(); await tick(); assert.equal(drawn, 1);
+    // a failure is told to the visit that waits for it, never to one that has closed
+    const a = open('a'), b = open('b'); assert.equal(asked, 2); a.scope.end(); const [sa, sb] = scripts.slice(); sa.onerror(); sb.onerror(); await tick(); assert.deepEqual([a.fail, b.fail, scripts.length], [0, 1, 0]);
+    // arrives without what it should bring: said so, and taken away
+    const c = open('c'); scripts[0].onload(); await tick(); assert.deepEqual([c.fail, scripts.length], [1, 0]);
+    // the first is stuck; the next visit is drawn by its own, and the late one changes nothing
+    const d = open('d'); d.scope.end(); const e = open('e'), [sd, se] = scripts.slice(); window.google = google; se.onload(); await tick(); assert.equal(drawn, 1); sd.onload(); await tick(); assert.equal(drawn, 1);
     gsiCb({ credential: 'x' }); assert.deepEqual([d.tok, e.tok], [0, 1]); e.scope.end(); gsiCb({ credential: 'late' }); assert.equal(e.tok, 1);
   } finally { globalThis.window = prevWin; globalThis.document = prevDoc; }
 }

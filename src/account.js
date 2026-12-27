@@ -120,15 +120,14 @@ export function makeAccount(api) {
   A.ws = () => api.replace(/^http/, 'ws') + '/play';
   return A;
 }
-// Google's own script: one request however many times the lobby is opened, and a new one after any failure, also when it
-// arrives but does not bring what it should
+// Google's own script. Every lobby visit asks for it anew until it is there: were a visit to share the request of the one before,
+// a script stuck on the way would keep this one waiting too. Arriving without what it should bring is a failure like any other
 const gsiReady = () => !!(window.google && window.google.accounts);
-let gsi = null;
-const loadGsi = () => gsi || (gsi = new Promise((ok, no) => {
-  const s = document.createElement('script'), bad = () => { s.remove(); gsi = null; no(new Error('gsi')); };
+const loadGsi = () => new Promise((ok, no) => {
+  const s = document.createElement('script'), bad = () => { s.remove(); no(new Error('gsi')); };
   s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
   s.onload = () => (gsiReady() ? ok() : bad()); s.onerror = bad; document.head.appendChild(s);
-}));
+});
 // Google's own button on the web (the apps will use the system's account picker through a plugin, once their keys exist).
 // The nonce comes from our server and comes back inside the token, so a token made for another request is refused.
 export function googleButton(el, clientId, nonce, onToken, onFail, label, scope) {
