@@ -168,6 +168,7 @@ export function squadSlot(s, sq) {
   if (sq.near && P.kind === 'raid') { const r2 = 13 * Math.sqrt(k + 0.5); return [P.x + Math.cos(ga) * r2, P.y + Math.sin(ga) * r2, false]; }
   // travelling: a loose blob around the leader point, slightly stretched along the way
   const fx = sq.vx || 0, fy = sq.vy || 0, ox = Math.cos(ga) * rr, oy = Math.sin(ga) * rr;
+  if (!fx && !fy) return [sq.x + ox, sq.y + oy, dist(s.x, s.y, sq.x, sq.y) > 110];
   const along = ox * fx + oy * fy, side = -ox * fy + oy * fx;
   return [sq.x + fx * along * 1.25 - fy * side * 0.8, sq.y + fy * along * 1.25 + fx * side * 0.8, dist(s.x, s.y, sq.x, sq.y) > 110];
 }
