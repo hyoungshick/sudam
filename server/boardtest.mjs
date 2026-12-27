@@ -42,6 +42,18 @@ if (G.over.how === 'score') assert.equal(G.over.winner, G.score[0] === G.score[1
   const minGap = Math.min(...pts.flatMap((p, i) => pts.slice(i + 1).map((q) => Math.hypot(p[0] - q[0], p[1] - q[1]))));
   assert.ok(minGap > 3, `stationary squad soldiers piled onto one point (${minGap.toFixed(1)})`);
 }
+// soldiers on both banks sent at the king: their middle is in the river, and the squad must leave from ground all the same
+{
+  const { riverX, cellIndex: at, walkableT, CFG } = await import('../src/map.js');
+  const S = await loadGame('?notitle&nosw&norender&noscene&autoplay&opp0=dongi&opp1=dongi&seed=5'), g = S.G;
+  while (g.soldiers.filter((s) => s.team === 0).length < 24) S.step(1 / 30);
+  let y = 0; for (let v = 80; v < H - 80 && !y; v += 10) if (!walkableT(S.MAP.grid[at(riverX(S.MAP, v), v)])) y = v; assert.ok(y, 'no water found');
+  const men = g.soldiers.filter((s) => s.team === 0).slice(0, 24), mid = riverX(S.MAP, y), K = g.sides[1].king, far = (o) => Math.hypot(o.x - K.x, o.y - K.y);
+  men.forEach((s, i) => { s.x = mid + (i % 2 ? 1 : -1) * (CFG.riverHalf + 26 + (i >> 2) * 3); s.y = y + (i % 3) * 6; });
+  S.chargeKing(0, men); const sq = g.squads.at(-1); assert.equal(sq.force, 'king');
+  let wet = 0; const d0 = far(sq); for (let i = 0; i < 30 * 12 && (sq.n > 0 || i < 2); i++) { S.step(1 / 30); if (!walkableT(S.MAP.grid[at(sq.x, sq.y)])) wet++; }
+  assert.equal(wet, 0, 'the squad is led from the middle of the river'); assert.ok(far(sq) < d0 - 60, `the squad sent at the king does not get away from the river (${Math.round(d0)} to ${Math.round(far(sq))})`);
+}
 // empty terrain blobs are rejected before varySpec can divide by zero
 assert.equal(isMapSpec({ ...R.MAP.spec, mountains: [[]] }), false, 'empty mountain blob accepted');
 assert.equal(isMapSpec({ ...R.MAP.spec, forests: [[]] }), false, 'empty forest blob accepted');

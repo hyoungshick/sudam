@@ -122,7 +122,13 @@ export function updateSquads(dt) {
     sq.think -= dt;
     if (sq.force) { if (!sq.plan) { sq.plan = { kind: sq.force, x: 0, y: 0 }; sq.planT = G.time; } } // a direct order is kept
     else if (sq.think <= 0 && !(sq.pending > 0)) { sq.think = 0.9 + Math.random() * 0.4; decide(sq, sq.mem); }
-    const P = sq.plan; if (!P) { sq.x = sq.cx; sq.y = sq.cy; continue; }
+    // where the body of the squad is: its middle, or, if that is no ground to stand on (soldiers on both banks have theirs in
+    // the river), the soldier nearest to it. The leader point goes only from ground to ground, or it would stay in the water
+    // and hold the whole squad there
+    let bx = sq.cx, by = sq.cy;
+    if (!ctx.walkable(bx, by)) { let bd = 1e18; for (const s of sq.mem) { const d = (s.x - sq.cx) ** 2 + (s.y - sq.cy) ** 2; if (d < bd) { bd = d; bx = s.x; by = s.y; } } }
+    if (!ctx.walkable(sq.x, sq.y)) { sq.x = bx; sq.y = by; }
+    const P = sq.plan; if (!P) { sq.x = bx; sq.y = by; continue; }
     if (P.kind === 'join') {
       const o = byId.get(P.ref);
       if (o && dist(sq.cx, sq.cy, o.cx, o.cy) < 70) { for (const s of sq.mem) s.sq = o.id; sq.n = 0; continue; }
@@ -136,14 +142,17 @@ export function updateSquads(dt) {
     if (P.kind === 'king') { const K = G.sides[1 - sq.team].king; P.x = K.x; P.y = K.y; }
     sq.field = fieldTo(sq.team, P.x, P.y) || sq.field;
     // the leader point walks the path but never runs far ahead of the body of the squad
-    const dTarget = dist(sq.x, sq.y, P.x, P.y), lag = dist(sq.x, sq.y, sq.cx, sq.cy);
+    const dTarget = dist(sq.x, sq.y, P.x, P.y), lag = dist(sq.x, sq.y, bx, by);
     if (dTarget > 30 && lag < 70 && sq.field) {
       // the leader keeps the pace of a marched order (a squad sent at the king goes as fast as a band sent anywhere, no
       // faster) and slows on the ground it is crossing as its soldiers do, so a ford holds up a charge as it holds up a march
       const [ux, uy] = flowDir(sq.field, sq.x, sq.y), v = CFG.speed * (SPEED[ctx.MAP.grid[cellIndex(sq.x, sq.y)]] || 1) * (sq.force ? CFG.run * 1.12 : 0.82) * dt; // a step ahead of its soldiers, who then go at full march
       const nx = sq.x + ux * v, ny = sq.y + uy * v;
       if (ctx.walkable(nx, ny)) { sq.x = nx; sq.y = ny; sq.vx = ux; sq.vy = uy; }
-    } else if (lag >= 70) { sq.x += (sq.cx - sq.x) * Math.min(1, dt * 0.8); sq.y += (sq.cy - sq.y) * Math.min(1, dt * 0.8); }
+    } else if (lag >= 70) {
+      const nx = sq.x + (bx - sq.x) * Math.min(1, dt * 0.8), ny = sq.y + (by - sq.y) * Math.min(1, dt * 0.8), ok = ctx.walkable(nx, ny);
+      sq.x = ok ? nx : bx; sq.y = ok ? ny : by;
+    }
     sq.near = dTarget < 220;
   }
 }
