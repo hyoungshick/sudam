@@ -71,19 +71,30 @@ export const AU = {
   // the calm recording is in C minor. Played a semitone down it is in B minor, the relative of the game's D: the menus, the
   // sting that ends a game and the music of the next one are then one family of notes
   LOOP_RATE: { calm: Math.pow(2, -1 / 12), climax: 1, evening: 1, flow: 1, battle: 1 },
+  // every recording is asked for in one way (need): once at a time, and again at the next game or menu if it did not come. So a
+  // moment without a network costs one game its recording, never the whole visit; meanwhile the written songs simply go on
+  ALWAYS: ['calm', 'climax', 'evening', 'battle'], loading: {}, fetchLoop: null, flowFile: null,
   loadLoops() {
-    for (const k of ['calm', 'climax']) fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => this.ctx.decodeAudioData(b)).then((buf) => { this.loops[k] = k === 'calm' ? this.fillBreaths(buf) : buf; if (k === 'calm' && this.menu) this.setMenu(true); }).catch(() => { if (k === 'calm') this.calmFailed = true; });
     // the long ones are kept at 32 kHz, which loses nothing they hold and spares a phone a third of the memory
-    const Off = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext, dec = Off ? new Off(2, 1, 32000) : this.ctx;
-    this.fetchLong = (k) => fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => dec.decodeAudioData(b));
-    for (const k of ['evening', 'battle']) this.fetchLong(k).then((buf) => { this.loops[k] = buf; if (k === this.seasonRec().file) this.loops.flow = buf; }).catch(() => {}); // (without them the others simply go on)
-    this.loadSeason();
+    const Off = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext, low = Off ? new Off(2, 1, 32000) : this.ctx;
+    this.fetchLoop = (f) => fetch(`./assets/music/music-${f}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(f)))
+      .then((b) => (f === 'calm' || f === 'climax' ? this.ctx : low).decodeAudioData(b)).then((buf) => f === 'calm' ? this.fillBreaths(buf) : buf);
+    this.needLoops();
   },
-  // only the season being played is kept in memory; it has the first two songs of the game (38 s) to arrive
+  need(f) {
+    if (!this.fetchLoop || this.loading[f]) return; this.loading[f] = true;
+    this.fetchLoop(f).then((buf) => {
+      if (this.ALWAYS.includes(f)) this.loops[f] = buf;
+      if (f === this.flowFile) this.loops.flow = buf;
+      if (f === 'calm') { this.calmFailed = false; if (this.menu) this.setMenu(true); }
+    }).catch(() => { if (f === 'calm') this.calmFailed = true; }).finally(() => { delete this.loading[f]; });
+  },
+  // of the seasons' recordings only the one being played is kept in memory; it has the first two songs (38 s) to arrive
   seasonRec() { return SEASON_MUSIC[this.season].rec; },
-  loadSeason() {
-    const f = this.seasonRec().file; if (!this.fetchLong || this.flowFile === f) return; this.flowFile = f; this.loops.flow = this.loops[f] || null;
-    if (!this.loops.flow && f !== 'evening') this.fetchLong(f).then((buf) => { if (this.flowFile === f) this.loops.flow = buf; }).catch(() => { if (this.flowFile === f) this.flowFile = null; });
+  needLoops() {
+    for (const f of this.ALWAYS) if (!this.loops[f]) this.need(f);
+    const f = this.seasonRec().file; if (this.flowFile !== f) { this.flowFile = f; this.loops.flow = this.loops[f] && this.ALWAYS.includes(f) ? this.loops[f] : null; }
+    if (!this.loops.flow) this.need(f);
   },
   fillBreaths(buf) {
     const sr = buf.sampleRate, lag = Math.round(1.2 * sr);
@@ -119,8 +130,11 @@ export const AU = {
     if (this.menu && !on) this.shuffleMusic();
     this.menu = on; if (!this.ctx) return;
     if (this.amb && !this.mystic) this.amb.wind.g.gain.setTargetAtTime(on ? 0 : 0.022, this.ctx.currentTime, 0.8);
-    if (on && this.loops.calm && !(this.loopNow && this.MENU[this.loopNow.k])) this.playLoop('calm', this.ctx.currentTime + 0.05);
-    else if (!on && this.loopNow && this.MENU[this.loopNow.k]) this.stopLoop(1.0);
+    if (on && !this.loops.calm) this.need('calm');
+    if (on && !(this.loopNow && this.MENU[this.loopNow.k])) {
+      if (this.loops.calm) this.playLoop('calm', this.ctx.currentTime + 0.05);
+      else if (this.loopNow) this.stopLoop(1.0);
+    } else if (!on && this.loopNow && this.MENU[this.loopNow.k]) this.stopLoop(1.0);
   },
   // the menu's two recordings hand over to each other where one comes round
   turnMenu() {
@@ -233,7 +247,7 @@ export const AU = {
   order: [0, 4, 1], LEADS: ['daegeum', 'gayageum', 'haegeum'],
   // a season plays its own songs in any order, and guests that suit it up to three (tunes.js)
   season: 'spring',
-  setSeason(k) { this.season = pickKey(SEASON_MUSIC, k) || 'spring'; this.airAt = 0; this.loadSeason(); },
+  setSeason(k) { this.season = pickKey(SEASON_MUSIC, k) || 'spring'; this.airAt = 0; this.needLoops(); },
   shuffleMusic() {
     const M = SEASON_MUSIC[this.season], mix = (l) => { const o = l.slice(); for (let i = o.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [o[i], o[j]] = [o[j], o[i]]; } return o; };
     this.order = mix(M.songs).concat(mix(M.guests || [])).slice(0, 3).map((n) => SECTIONS.findIndex((x) => x.name === n));

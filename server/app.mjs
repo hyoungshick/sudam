@@ -63,7 +63,7 @@ export function startApp(env = process.env, deps = {}) {
     const ip = ipOf(req);
     const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...SAFE, ...(okOrigin(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) }); res.end(JSON.stringify(body)); };
     const html = (code, body) => { res.writeHead(code, { ...PAGE_HEADERS, ...(prod ? { 'strict-transport-security': 'max-age=31536000' } : {}) }); res.end(body); };
-    const readBody = async () => { let raw = ''; for await (const c of req) { raw += c; if (raw.length > 8192) throw new Error('big'); } return raw; };
+    const readBody = async () => { const chunks = []; let len = 0; for await (const c of req) { const b = Buffer.isBuffer(c) ? c : Buffer.from(c); len += b.length; if (len > 8192) throw new Error('big'); chunks.push(b); } return Buffer.concat(chunks).toString('utf8'); };
     try {
       if (over('all', ip, 300)) return send(429, { error: 'slow' });
       // ---- pages a guardian (or anyone) opens in a browser

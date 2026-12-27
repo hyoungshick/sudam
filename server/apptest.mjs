@@ -59,6 +59,14 @@ const bb = await join('user-b');
 assert.equal((await call('POST', '/me/nick', { nick: '초단기사' }, bb.access)).error, 'taken'); assert.equal((await call('POST', '/me/nick', { nick: 'x' }, bb.access)).error, 'length');
 assert.equal((await call('POST', '/me/nick', { nick: 'Stone9' }, bb.access)).player.nick, 'Stone9'); assert.equal((await call('POST', '/me/nick', { nick: 'stone9' }, a.access)).error, 'taken');
 assert.equal((await call('POST', '/me/nick', { nick: '이단기사' }, a.access)).player.nick, '이단기사'); // one change at once
+// a name whose letters are cut in two by the network arrives whole, and the limit on a body counts bytes
+{
+  const { request } = await import('node:http');
+  const pieces = (token, buf, cut) => new Promise((ok, no) => { clock += 4000; const r = request(base + '/me/nick', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token, origin: 'https://site.example', 'content-length': buf.length } }, (res) => { let t = ''; res.setEncoding('utf8'); res.on('data', (c) => { t += c; }); res.on('end', () => ok({ status: res.statusCode, ...JSON.parse(t) })); }); r.on('error', no); r.setNoDelay(true); r.write(buf.subarray(0, cut)); setTimeout(() => r.end(buf.subarray(cut)), 60); });
+  const c = await join('split-letters'), buf = Buffer.from(JSON.stringify({ nick: '한글이름' })), cut = buf.indexOf(Buffer.from('글')) + 1;
+  assert.equal((await pieces(c.access, buf, cut)).player?.nick, '한글이름');
+  assert.equal((await call('POST', '/me/nick', { nick: '가'.repeat(3000) }, c.access)).error, 'form'); // 9,000 bytes in 3,000 letters
+}
 assert.equal((await call('POST', '/me/nick', { nick: '삼단기사' }, a.access)).error, 'soon');
 
 // ---- session keys: the short one runs out, the long one buys a new pair and is itself replaced
