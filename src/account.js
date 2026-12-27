@@ -2,7 +2,7 @@
 // Signing in gives two keys: a short one sent with every call (kept in memory only) and a long one that buys the next
 // pair and is replaced each time (kept on this device). No e-mail, name or picture of the player is asked for.
 import { putJSON } from './store.js';
-import { Scope, ENDED } from './life.js';
+import { Scope, ENDED, isStale } from './life.js';
 const KEY = 'sudam.session', OPEN = /^\/(auth\/(google|apple|dev|refresh|nonce)|config)$/;
 // Only these responses carry an authoritative live profile; /me/export is an archive.
 const PROFILE_WRITES = new Set(['POST /me/consent', 'POST /me/guardian/resend', 'POST /me/nick', 'DELETE /me', 'POST /me/restore']);
@@ -134,19 +134,23 @@ export function googleButton(el, clientId, nonce, onToken, onFail, label, scope)
         if (!googleButton.ready) { await scope.wait(SL.initialize({ google: { webClientId: clientId } })); googleButton.ready = true; }
         const r = await scope.wait(SL.login({ provider: 'google', options: { nonce } })), tok = r && r.result && r.result.idToken;
         if (tok) onToken(tok); else { b.disabled = false; if (onFail) onFail('no token'); }
-      } catch (e) { b.disabled = false; const why = String((e && (e.message || e.code)) || e); if (!/cancel/i.test(why) && onFail) onFail(why); }
+      } catch (e) { if (isStale(e)) return; b.disabled = false; const why = String((e && (e.message || e.code)) || e); if (!/cancel/i.test(why) && onFail) onFail(why); }
     });
     el.appendChild(b); return;
   }
+  const fail = scope.bind(() => { if (onFail) onFail(); });
   const draw = scope.bind(() => {
     try {
       el.textContent = '';
-      window.google.accounts.id.initialize({ client_id: clientId, nonce, callback: (r) => onToken(r.credential), ux_mode: 'popup' });
+      window.google.accounts.id.initialize({ client_id: clientId, nonce, callback: scope.bind((r) => onToken(r.credential)), ux_mode: 'popup' });
       window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill' });
-    } catch (_) { if (onFail) onFail(); }
+    } catch (_) { fail(); }
   });
   if (window.google && window.google.accounts) { draw(); return; }
-  const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = draw; s.onerror = () => { s.remove(); if (onFail) onFail(); }; document.head.appendChild(s);
+  const src = 'https://accounts.google.com/gsi/client';
+  let s = document.querySelector && document.querySelector(`script[src="${src}"]`);
+  if (!s) { s = document.createElement('script'); s.src = src; s.async = true; s.addEventListener('error', () => s.remove(), { once: true }); document.head.appendChild(s); }
+  s.addEventListener('load', draw, { once: true }); s.addEventListener('error', fail, { once: true });
 }
 // a rating as the 급 and 단 of 바둑: under 1100 is 18급, then a 급 every 50 points up to 1급 (1900-1949), then 초단 from
 // 1950 and a 단 every 75 points up to 9단 (2550 and over). While the rating is still settling (RD over 110) a ? follows

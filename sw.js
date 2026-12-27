@@ -1,7 +1,7 @@
 // SUDAM service worker: plays offline, and always takes fresh code when online.
 // Code and the page are fetched from the network first (revalidating past the HTTP cache) and fall back to
 // the saved copy; fonts, three.js, voices and icons are served from the saved copy first.
-const CACHE = 'sudam-v141';
+const CACHE = 'sudam-v142';
 const CORE = [
   './',
   './index.html',
@@ -431,10 +431,10 @@ const fresh = (url) => url.pathname.endsWith('/') || /\.(html|js|css|webmanifest
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  const save = (r) => { if (r.status === 200) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)).catch(() => {}); } return r; };
   if (fresh(url)) {
-    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); } return r; })
-      .catch(() => saved(e.request)));
+    e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(save).catch(() => saved(e.request)));
   } else {
-    e.respondWith(saved(e.request).then((hit) => hit || fetch(e.request).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)); } return r; })));
+    e.respondWith(saved(e.request).then((hit) => hit || fetch(e.request).then(save)));
   }
 });

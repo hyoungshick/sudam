@@ -229,4 +229,53 @@ try {
 }
 console.log('actual API: account snapshot ordering, export, and renewal ok');
 
+// googleButton drops late GSI callbacks/errors after its scope ends and reuses an in-flight GSI script
+{
+  const { googleButton } = await import('../src/account.js');
+  const { Scope } = await import('../src/life.js');
+  const prevWin = globalThis.window, prevDoc = globalThis.document;
+  try {
+    const scripts = [];
+    const makeScript = () => {
+      const ls = { load: [], error: [] };
+      return {
+        src: '', async: false,
+        addEventListener(k, fn) { ls[k].push(fn); },
+        fire(k) { for (const fn of ls[k].splice(0)) fn(); },
+        remove() { const i = scripts.indexOf(this); if (i >= 0) scripts.splice(i, 1); },
+      };
+    };
+    let gsiCb = null;
+    globalThis.window = {};
+    globalThis.document = {
+      head: { appendChild(s) { scripts.push(s); } },
+      createElement: () => makeScript(),
+      querySelector: (sel) => scripts.find((s) => sel.includes(s.src)) || null,
+    };
+    const el = { textContent: '' };
+    const s1 = new Scope('visit1'), s2 = new Scope('visit2');
+    let tok1 = 0, fail1 = 0, tok2 = 0, fail2 = 0;
+    googleButton(el, 'cid', 'n1', () => tok1++, () => fail1++, 'G', s1);
+    googleButton(el, 'cid', 'n2', () => tok2++, () => fail2++, 'G', s2);
+    assert.equal(scripts.length, 1, 'duplicate GSI script appended');
+    s1.end();
+    globalThis.window.google = { accounts: { id: { initialize(o) { gsiCb = o.callback; }, renderButton() {} } } };
+    scripts[0].fire('load');
+    assert.ok(gsiCb);
+    s2.end();
+    gsiCb({ credential: 'late-tok' });
+    assert.equal(tok1, 0); assert.equal(tok2, 0);
+    // Error arriving after scope ended must not call onFail
+    delete globalThis.window.google;
+    scripts.length = 0;
+    const s3 = new Scope('visit3'); let fail3 = 0;
+    googleButton(el, 'cid', 'n3', () => {}, () => fail3++, 'G', s3);
+    s3.end();
+    scripts[0].fire('error');
+    assert.equal(fail3, 0, 'late GSI error called onFail on ended scope');
+  } finally {
+    globalThis.window = prevWin; globalThis.document = prevDoc;
+  }
+}
+
 await import('./renewaltest.mjs');
