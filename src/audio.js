@@ -76,14 +76,15 @@ export const AU = {
     // the long ones are kept at 32 kHz, which loses nothing they hold and spares a phone a third of the memory
     const Off = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext, dec = Off ? new Off(2, 1, 32000) : this.ctx;
     this.fetchLong = (k) => fetch(`./assets/music/music-${k}.mp3`).then((r) => r.ok ? r.arrayBuffer() : Promise.reject(new Error(k))).then((b) => dec.decodeAudioData(b));
-    for (const k of ['evening', 'battle']) this.fetchLong(k).then((buf) => { this.loops[k] = buf; if (k === this.seasonRec().file) this.loops.flow = buf; }).catch(() => {}); // (without them the others simply go on)
+    this.eveningLoading = true;
+    for (const k of ['evening', 'battle']) this.fetchLong(k).then((buf) => { this.loops[k] = buf; if (k === this.seasonRec().file) this.loops.flow = buf; }).catch(() => { if (k === 'evening' && this.flowFile === 'evening') this.flowFile = null; }).finally(() => { if (k === 'evening') this.eveningLoading = false; }); // (without them the others simply go on)
     this.loadSeason();
   },
   // only the season being played is kept in memory; it has the first two songs of the game (38 s) to arrive
   seasonRec() { return SEASON_MUSIC[this.season].rec; },
   loadSeason() {
     const f = this.seasonRec().file; if (!this.fetchLong || this.flowFile === f) return; this.flowFile = f; this.loops.flow = this.loops[f] || null;
-    if (!this.loops.flow && f !== 'evening') this.fetchLong(f).then((buf) => { if (this.flowFile === f) this.loops.flow = buf; }).catch(() => { if (this.flowFile === f) this.flowFile = null; });
+    if (!this.loops.flow && !(f === 'evening' && this.eveningLoading)) this.fetchLong(f).then((buf) => { if (f === 'evening') this.loops.evening = buf; if (this.flowFile === f) this.loops.flow = buf; }).catch(() => { if (this.flowFile === f) this.flowFile = null; });
   },
   fillBreaths(buf) {
     const sr = buf.sampleRate, lag = Math.round(1.2 * sr);
@@ -119,8 +120,10 @@ export const AU = {
     if (this.menu && !on) this.shuffleMusic();
     this.menu = on; if (!this.ctx) return;
     if (this.amb && !this.mystic) this.amb.wind.g.gain.setTargetAtTime(on ? 0 : 0.022, this.ctx.currentTime, 0.8);
-    if (on && this.loops.calm && !(this.loopNow && this.MENU[this.loopNow.k])) this.playLoop('calm', this.ctx.currentTime + 0.05);
-    else if (!on && this.loopNow && this.MENU[this.loopNow.k]) this.stopLoop(1.0);
+    if (on && !(this.loopNow && this.MENU[this.loopNow.k])) {
+      if (this.loops.calm) this.playLoop('calm', this.ctx.currentTime + 0.05);
+      else if (this.loopNow) this.stopLoop(1.0);
+    } else if (!on && this.loopNow && this.MENU[this.loopNow.k]) this.stopLoop(1.0);
   },
   // the menu's two recordings hand over to each other where one comes round
   turnMenu() {

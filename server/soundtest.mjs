@@ -207,5 +207,18 @@ console.log('flow opens three layers; danger is held for two bars');
 }
 console.log('songs and recording take turns; danger breaks the recording off');
 
+// returning to the menu stops any in-game loop even when the calm menu loop is unavailable
+{
+  AU.loops = { battle: { duration: 38.4 } }; AU.loopNow = null; AU.menu = false;
+  AU.playLoop('battle', AU.t0); assert.equal(AU.loopNow.k, 'battle');
+  AU.setMenu(true); assert.equal(AU.loopNow, null, 'in-game loop kept playing on menu without calm');
+  // autumn retries evening if its initial load failed
+  let fetched = 0;
+  AU.fetchLong = async () => { fetched++; return { duration: 38.4 }; };
+  AU.loops = {}; AU.flowFile = null; AU.eveningLoading = false;
+  AU.setSeason('autumn'); await new Promise((r) => setTimeout(r, 10));
+  assert.equal(fetched, 1, 'autumn did not retry evening'); assert.ok(AU.loops.evening && AU.loops.flow === AU.loops.evening);
+  AU.loops = {}; AU.loopNow = null; AU.flowFile = null; AU.setSeason('spring'); AU.setMenu(false);
+}
 console.log('voice duck on the audio clock, pump and muffle ok');
 process.exit(0);
