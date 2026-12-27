@@ -229,53 +229,27 @@ try {
 }
 console.log('actual API: account snapshot ordering, export, and renewal ok');
 
-// googleButton drops late GSI callbacks/errors after its scope ends and reuses an in-flight GSI script
+// Google's button: nothing that comes after its scope ended reaches the screen, and its script is asked for once at a time
 {
-  const { googleButton } = await import('../src/account.js');
-  const { Scope } = await import('../src/life.js');
-  const prevWin = globalThis.window, prevDoc = globalThis.document;
+  const { googleButton } = await import('../src/account.js'), { Scope, isStale } = await import('../src/life.js');
+  const prevWin = globalThis.window, prevDoc = globalThis.document, tick = () => new Promise((r) => setTimeout(r, 0));
+  // a wait that fails after its scope ended is stale too; before that the failure is the caller's
+  { const s = new Scope('w'); let no; const p = s.wait(new Promise((_, r) => { no = r; })); s.end(); no(new Error('late')); assert.ok(isStale(await p.catch((e) => e)));
+    assert.equal((await new Scope('w2').wait(Promise.reject(new Error('now'))).catch((e) => e)).message, 'now'); }
   try {
-    const scripts = [];
-    const makeScript = () => {
-      const ls = { load: [], error: [] };
-      return {
-        src: '', async: false,
-        addEventListener(k, fn) { ls[k].push(fn); },
-        fire(k) { for (const fn of ls[k].splice(0)) fn(); },
-        remove() { const i = scripts.indexOf(this); if (i >= 0) scripts.splice(i, 1); },
-      };
-    };
-    let gsiCb = null;
+    const scripts = []; let asked = 0, gsiCb = null, drawn = 0;
     globalThis.window = {};
-    globalThis.document = {
-      head: { appendChild(s) { scripts.push(s); } },
-      createElement: () => makeScript(),
-      querySelector: (sel) => scripts.find((s) => sel.includes(s.src)) || null,
-    };
-    const el = { textContent: '' };
-    const s1 = new Scope('visit1'), s2 = new Scope('visit2');
-    let tok1 = 0, fail1 = 0, tok2 = 0, fail2 = 0;
-    googleButton(el, 'cid', 'n1', () => tok1++, () => fail1++, 'G', s1);
-    googleButton(el, 'cid', 'n2', () => tok2++, () => fail2++, 'G', s2);
-    assert.equal(scripts.length, 1, 'duplicate GSI script appended');
-    s1.end();
-    globalThis.window.google = { accounts: { id: { initialize(o) { gsiCb = o.callback; }, renderButton() {} } } };
-    scripts[0].fire('load');
-    assert.ok(gsiCb);
-    s2.end();
-    gsiCb({ credential: 'late-tok' });
-    assert.equal(tok1, 0); assert.equal(tok2, 0);
-    // Error arriving after scope ended must not call onFail
-    delete globalThis.window.google;
-    scripts.length = 0;
-    const s3 = new Scope('visit3'); let fail3 = 0;
-    googleButton(el, 'cid', 'n3', () => {}, () => fail3++, 'G', s3);
-    s3.end();
-    scripts[0].fire('error');
-    assert.equal(fail3, 0, 'late GSI error called onFail on ended scope');
-  } finally {
-    globalThis.window = prevWin; globalThis.document = prevDoc;
-  }
+    globalThis.document = { head: { appendChild(s) { asked++; scripts.push(s); } }, createElement: () => ({ remove() { const i = scripts.indexOf(this); if (i >= 0) scripts.splice(i, 1); } }) };
+    const google = { accounts: { id: { initialize(o) { gsiCb = o.callback; }, renderButton() { drawn++; } } } };
+    const open = (name) => { const v = { scope: new Scope(name), tok: 0, fail: 0 }; googleButton({ textContent: '' }, 'cid', name, () => v.tok++, () => v.fail++, 'G', v.scope); return v; };
+    // fails while two visits wait: only the living one hears of it, and the next visit asks again
+    const a = open('a'), b = open('b'); assert.equal(asked, 1, 'the script is asked for twice'); a.scope.end(); scripts[0].onerror(); await tick(); assert.deepEqual([a.fail, b.fail, scripts.length], [0, 1, 0]);
+    // arrives without what it should bring: said so, and asked for again
+    const c = open('c'); assert.equal(asked, 2); scripts[0].onload(); await tick(); assert.deepEqual([c.fail, scripts.length], [1, 0]);
+    // arrives: drawn for the living visit only; a token after the lobby closed is dropped
+    const d = open('d'), e = open('e'); assert.equal(asked, 3); d.scope.end(); window.google = google; scripts[0].onload(); await tick(); assert.equal(drawn, 1);
+    gsiCb({ credential: 'x' }); assert.deepEqual([d.tok, e.tok], [0, 1]); e.scope.end(); gsiCb({ credential: 'late' }); assert.equal(e.tok, 1);
+  } finally { globalThis.window = prevWin; globalThis.document = prevDoc; }
 }
 
 await import('./renewaltest.mjs');

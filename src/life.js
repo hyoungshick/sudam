@@ -29,9 +29,10 @@ export class Scope {
   cancel(id) { clearTimeout(id); clearInterval(id); this.timers.delete(id); }
   // a function that does nothing once the scope has ended (promise callbacks, listeners)
   bind(fn) { return (...a) => (this.alive ? fn(...a) : undefined); }
-  // the result of p, or a rejection with STALE if the scope ended while waiting
+  // the result of p, or a rejection with STALE if the scope ended while waiting, whether p itself came through or failed:
+  // a failure that comes too late belongs to nobody either
   async wait(p) {
-    const v = await p;
+    let v; try { v = await p; } catch (e) { throw this.alive ? e : STALE; }
     if (!this.alive) throw STALE;
     return v;
   }

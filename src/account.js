@@ -120,6 +120,15 @@ export function makeAccount(api) {
   A.ws = () => api.replace(/^http/, 'ws') + '/play';
   return A;
 }
+// Google's own script: one request however many times the lobby is opened, and a new one after any failure, also when it
+// arrives but does not bring what it should
+const gsiReady = () => !!(window.google && window.google.accounts);
+let gsi = null;
+const loadGsi = () => gsi || (gsi = new Promise((ok, no) => {
+  const s = document.createElement('script'), bad = () => { s.remove(); gsi = null; no(new Error('gsi')); };
+  s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+  s.onload = () => (gsiReady() ? ok() : bad()); s.onerror = bad; document.head.appendChild(s);
+}));
 // Google's own button on the web (the apps will use the system's account picker through a plugin, once their keys exist).
 // The nonce comes from our server and comes back inside the token, so a token made for another request is refused.
 export function googleButton(el, clientId, nonce, onToken, onFail, label, scope) {
@@ -146,11 +155,8 @@ export function googleButton(el, clientId, nonce, onToken, onFail, label, scope)
       window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', shape: 'pill' });
     } catch (_) { fail(); }
   });
-  if (window.google && window.google.accounts) { draw(); return; }
-  const src = 'https://accounts.google.com/gsi/client';
-  let s = document.querySelector && document.querySelector(`script[src="${src}"]`);
-  if (!s) { s = document.createElement('script'); s.src = src; s.async = true; s.addEventListener('error', () => s.remove(), { once: true }); document.head.appendChild(s); }
-  s.addEventListener('load', draw, { once: true }); s.addEventListener('error', fail, { once: true });
+  if (gsiReady()) { draw(); return; }
+  scope.wait(loadGsi()).then(draw, fail);
 }
 // a rating as the 급 and 단 of 바둑: under 1100 is 18급, then a 급 every 50 points up to 1급 (1900-1949), then 초단 from
 // 1950 and a 단 every 75 points up to 9단 (2550 and over). While the rating is still settling (RD over 110) a ? follows

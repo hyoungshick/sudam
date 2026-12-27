@@ -431,7 +431,8 @@ const fresh = (url) => url.pathname.endsWith('/') || /\.(html|js|css|webmanifest
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  const save = (r) => { if (r.status === 200) { const cp = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, cp)).catch(() => {}); } return r; };
+  // only a whole answer is kept (a 206 is a piece and cannot be), and a full disk costs the copy, not the answer
+  const save = (r) => { if (r.status === 200) { const cp = r.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, cp)).catch(() => {})); } return r; };
   if (fresh(url)) {
     e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(save).catch(() => saved(e.request)));
   } else {
