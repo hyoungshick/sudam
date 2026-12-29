@@ -1,7 +1,7 @@
 // 둘이서: the player's account on the server, the same on the web, in the Android app and in the iOS app.
 // Signing in gives two keys: a short one sent with every call (kept in memory only) and a long one that buys the next
 // pair and is replaced each time (kept on this device). No e-mail, name or picture of the player is asked for.
-import { putJSON } from './store.js';
+import { putJSON, drop } from './store.js';
 import { Scope, ENDED, isStale } from './life.js';
 const KEY = 'sudam.session', OPEN = /^\/(auth\/(google|apple|dev|refresh|nonce)|config)$/;
 // Only these responses carry an authoritative live profile; /me/export is an archive.
@@ -9,8 +9,15 @@ const PROFILE_WRITES = new Set(['POST /me/consent', 'POST /me/guardian/resend', 
 export const PLATFORM = (() => { try { const c = window.Capacitor; return c && c.isNativePlatform && c.isNativePlatform() ? c.getPlatform() : 'web'; } catch (_) { return 'web'; } })();
 export function makeAccount(api) {
   const A = { api, access: null, refresh: null, player: null, config: null };
-  try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); if (j && j.refresh) A.refresh = j.refresh; } catch (_) { /* no storage, or the older form */ }
-  const keep = () => { if (A.refresh) putJSON(KEY, { refresh: A.refresh }); else try { localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
+  // The sign-in belongs to the device, not to one window: every window uses the pair of keys turned last. id says whose it is,
+  // so a window never goes on as somebody else after another one changed the player.
+  const kept = () => { try { const j = JSON.parse(localStorage.getItem(KEY) || 'null'); return j && j.refresh ? j : null; } catch (_) { return null; } /* no storage, or the older form */ };
+  const mine = (j) => !!j && (!A.player || j.id === undefined || j.id === A.player.id);
+  A.refresh = kept()?.refresh || null;
+  const keep = () => putJSON(KEY, { refresh: A.refresh, id: A.player?.id });
+  // the short key is told to the other windows as well (it is not stored): turning the pair ends the one they hold
+  let wire = null; try { wire = new BroadcastChannel('sudam.session'); wire.unref?.(); } catch (_) { /* each window then turns the pair for itself */ }
+  if (wire) wire.onmessage = ({ data: m }) => { if (m && m.api === api && A.player && m.id === A.player.id && A.refresh && m.access && m.refresh === kept()?.refresh) { A.access = m.access; A.refresh = m.refresh; } };
   // Requests started by the lobby can outlive logout and another login.
   let generation = 0;
   const current = (g) => { if (g !== generation) throw new Error('session changed'); };
@@ -22,7 +29,10 @@ export function makeAccount(api) {
   const startRead = () => { profileRead.end(); return profileRead = new Scope('profile read'); };
   const publish = (player) => { profileRead.end(); A.player = player; };
   const publishRead = (read, r) => { if (r.status < 400 && r.player) read.bind(() => { A.player = r.player; })(); };
-  const clear = () => { generation++; A.access = null; A.refresh = null; publish(null); keep(); };
+  const clear = () => {
+    const j = kept(), ours = !j || j.refresh === A.refresh || !!A.player && j.id === A.player.id; // (what another window has since signed in with stays)
+    generation++; A.access = null; A.refresh = null; publish(null); if (ours) drop(KEY);
+  };
   const raw = async (method, path, body) => {
     // The deadline covers headers AND the body: either can stall and hang the screen.
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 10000);
@@ -37,7 +47,7 @@ export function makeAccount(api) {
       return { ...(j && typeof j === 'object' && !Array.isArray(j) ? j : {}), status: r.status };
     } finally { clearTimeout(timer); }
   };
-  const took = (r, read) => { if (r.access) { A.access = r.access; A.refresh = r.refresh; if (read) publishRead(read, r); else publish(r.player); keep(); } return r; };
+  const took = (r, read) => { if (r.access) { A.access = r.access; A.refresh = r.refresh; if (read) publishRead(read, r); else publish(r.player); if (!read || !kept() || mine(kept())) keep(); if (A.player) wire?.postMessage({ api, id: A.player.id, access: A.access, refresh: A.refresh }); } return r; };
   // Share a renewal only within the same login. An old renewal must not
   // write keys (or clear the new renewal) after the player changes.
   let turning = null;
@@ -49,8 +59,12 @@ export function makeAccount(api) {
     attempt.promise = (async () => {
       try {
         const read = startRead();
-        const r = await raw('POST', '/auth/refresh', { refresh: A.refresh });
-        current(g);
+        let r, sent;
+        do { // refused: another window may have turned the pair in the meantime, and its key is the good one
+          const j = kept(); if (mine(j)) A.refresh = j.refresh;
+          sent = A.refresh; r = await raw('POST', '/auth/refresh', { refresh: sent });
+          current(g);
+        } while (r.status === 401 && mine(kept()) && kept().refresh !== sent);
         if (r.status === 401) { clear(); return 'expired'; }
         return !!took(r, read).access;
       } catch (_) { return false; }

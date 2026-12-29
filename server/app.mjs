@@ -14,7 +14,7 @@
 //   PORT               default 8787
 import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync, unlinkSync, existsSync, renameSync } from 'node:fs';
 import { openDb, backupTo, DB_VERSION } from './db.mjs';
 import { accounts, googleVerifier, appleVerifier, keyring } from './auth.mjs';
 import { makeMailer } from './mail.mjs';
@@ -58,7 +58,7 @@ export function startApp(env = process.env, deps = {}) {
   const okOrigin = (o) => !!o && (origins.includes(o) || dev && /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(o));
   const SAFE = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...(prod ? { 'strict-transport-security': 'max-age=31536000' } : {}) };
   const server = http.createServer(async (req, res) => {
-    const origin = req.headers.origin || '', url = new URL(req.url, 'http://x'), path = url.pathname;
+    const origin = req.headers.origin || '', url = URL.parse(req.url, 'http://x') || new URL('http://x/none'), path = url.pathname; // (an address such as '//' is no address)
     // behind Fly's proxy the caller's address comes in a header only the proxy can set
     const ip = ipOf(req);
     const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...SAFE, ...(okOrigin(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) }); res.end(JSON.stringify(body)); };
@@ -126,14 +126,23 @@ export function startApp(env = process.env, deps = {}) {
     } catch (e) { console.error(e); return send(500, { error: 'server' }); }
   });
   const ipOf = (req) => (env.FLY_APP_NAME || env.TRUST_PROXY === 'fly') && req.headers['fly-client-ip'] || req.socket.remoteAddress || '';
-  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, ratingOf: (id) => acc.rating(id), onStart: (kind, a, b) => acc.gameStart(kind, a, b), onEnd: (id, result, how, extra) => acc.gameEnd(id, result, how, extra), suspect: (id) => acc.suspect(id), nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
+  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, ratingOf: (id) => acc.rating(id), now, onStart: (kind, a, b, at) => acc.gameStart(kind, a, b, at), onEnd: (id, result, how, extra) => acc.gameEnd(id, result, how, extra), suspect: (id) => acc.suspect(id), nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
   // housekeeping once a minute; a copy of the database once a day
-  let lastBackup = '';
+  let lastBackup = '', backupAt = 0;
   const backup = () => {
-    const dir = env.BACKUP_DIR; if (!dir || !env.SUDAM_DB) return; const day = new Date(now()).toISOString().slice(0, 10); if (day === lastBackup) return; lastBackup = day;
-    try { mkdirSync(dir, { recursive: true }); const f = dir + '/sudam-' + day + '.db'; if (!existsSync(f)) backupTo(db, f); const old = readdirSync(dir).filter((n) => /^sudam-\d{4}-\d\d-\d\d\.db$/.test(n)).sort().slice(0, -7); for (const n of old) unlinkSync(dir + '/' + n); } catch (e) { console.error('backup', e.message); }
+    const dir = env.BACKUP_DIR, day = new Date(now()).toISOString().slice(0, 10); if (!dir || !env.SUDAM_DB || day === lastBackup || now() < backupAt) return;
+    // written beside its place and moved there whole: a copy cut short (the disk full, the server stopped) is never taken
+    // for a good one, does not push a good one out, and is made again a little later the same day
+    const f = dir + '/sudam-' + day + '.db', part = f + '.part';
+    try {
+      mkdirSync(dir, { recursive: true });
+      for (const n of readdirSync(dir)) if (n.endsWith('.part')) unlinkSync(dir + '/' + n);
+      if (!existsSync(f)) { backupTo(db, part); renameSync(part, f); }
+      const old = readdirSync(dir).filter((n) => /^sudam-\d{4}-\d\d-\d\d\.db$/.test(n)).sort().slice(0, -7); for (const n of old) unlinkSync(dir + '/' + n);
+      lastBackup = day;
+    } catch (e) { console.error('backup', e.message); backupAt = now() + 10 * 60000; try { unlinkSync(part); } catch (_) { /* none */ } }
   };
-  const tick = () => { try { acc.sweep(); backup(); } catch (e) { console.error('sweep', e); } };
+  const tick = () => { try { acc.sweep(); } catch (e) { console.error('sweep', e); } backup(); }; // (the one failing must not keep the other from its turn)
   const timer = setInterval(tick, 60000); timer.unref();
   return { server, relay, db, acc, mail, tick, listen: (port) => new Promise((r) => server.listen(port, () => r(server.address().port))), close: () => new Promise((r) => { clearInterval(timer); for (const c of relay.clients) c.terminate(); relay.close(); server.close(() => r()); server.closeAllConnections(); }) };
 }

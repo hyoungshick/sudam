@@ -64,6 +64,8 @@ const STEPS = [
      season INTEGER NOT NULL DEFAULT 0
    );
    CREATE INDEX games_a ON games(a, ended_at); CREATE INDEX games_b ON games(b, ended_at);`,
+  // 4: whether the pair of keys given out last has been used, so one whose reply was lost can be asked for again
+  `ALTER TABLE sessions ADD COLUMN used INTEGER NOT NULL DEFAULT 1;`,
 ];
 export const DB_VERSION = STEPS.length;
 

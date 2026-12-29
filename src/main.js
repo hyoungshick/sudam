@@ -10,7 +10,7 @@ import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
 import { Scope, ENDED, isStale } from './life.js';
-import { put, putJSON, onStoreFail, probeStore, storeFailed } from './store.js';
+import { put, putJSON, onStoreFail, probeStore, storeFailed, loadRecord, saveRecord, shareRecord, eraseRecord, onStoreChange } from './store.js';
 import { own, pickKey } from './own.js';
 import { SEASONS, SEASON_KEYS, seasonNow, DEPTH, bakeGround, paperOf, paintTrees, treeKind, treeMaterial, farRange, makeAir, makeGeese, makeMarks, makeImpacts, SOAK, WAVE, BURST } from './scenery.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
@@ -3491,6 +3491,7 @@ function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opac
 let onStage = false;
 const sayStoreOff = () => { if (onStage && storeFailed()) setTimeout(() => toast(t('store.off')), 600); };
 onStoreFail(sayStoreOff); probeStore();
+onStoreChange((k) => { if (curScreen === 'title') refreshTitle(); if (!k || k === 'sudam.opts') applyOpts(); }); // played in another window
 // PC: a small card of the five mouse controls during play (click to fold)
 const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
 let pcKeysLang = '';
@@ -3571,7 +3572,7 @@ function captureFx(cap, n, x, y, d0, d1) {
   if (n >= 20) {
     const me = two ? cap : ME, sign = me === 0 ? 1 : -1, a = d0 * sign, b = d1 * sign, word = (v) => v > 0 ? t('lead.ahead', { n: v }) : v < 0 ? t('lead.behind', { n: -v }) : t('lead.even');
     let best = false;
-    if (mine && !two && !G.replay) { const B = loadRecord('sudam.best'); if (n > (B.cap || 0)) { best = (B.cap || 0) > 0; B.cap = n; saveJSON('sudam.best', B); } }
+    if (mine && !two && !G.replay) { const B = loadRecord('sudam.best'); if (n > (B.cap || 0)) { best = (B.cap || 0) > 0; B.cap = n; saveRecord('sudam.best', B); } }
     $('bcTitle').textContent = mine && !two ? t('cap.huge') : t('cap.hugeOf', { team: TEAMS[cap].name });
     $('bcLine').textContent = t(mine ? 'cap.took' : 'cap.lost', { n });
     $('bcSwing').textContent = OPTS.lead && !NET.role && a !== b ? word(a) + ' → ' + word(b) : ''; // the count only where it is shown (updateLead)
@@ -3696,28 +3697,7 @@ const isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // this session) stays. A key in neither list fails the storage test, so a new record cannot be forgotten.
 const PLAYER_DATA = ['sudam.scen', 'sudam.opp', 'sudam.fails', 'sudam.skip', 'sudam.learn', 'sudam.mind', 'sudam.best', 'sudam.hints', 'sudam.scenes', 'sudam.prologue'];
 const DEVICE_DATA = ['sudam.lang', 'sudam.opts', 'sudam.colors2', 'sudam.map', 'sudam.mapdraft', 'sudam.pckeys', 'sudam.devid', 'sudam.session', 'sudam.ident'];
-// the records read from storage, by key: erasing a key empties the copies the game still holds in memory as well (held
-// weakly, so a record read once for a moment is not kept alive by this list)
-const LOADED = new Map();
-function loadRecord(k) {
-  let rec = {};
-  try {
-    const v = JSON.parse(localStorage.getItem(k));
-    if (isRecord(v)) rec = v;
-  } catch (_) { /* invalid JSON or storage unavailable */ }
-  if (!LOADED.has(k)) LOADED.set(k, new Set());
-  const refs = LOADED.get(k); for (const ref of refs) if (!ref.deref()) refs.delete(ref);
-  refs.add(new WeakRef(rec));
-  return rec;
-}
-function erasePlayerData() {
-  for (const k of PLAYER_DATA) {
-    try { localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
-    const refs = LOADED.get(k) || new Set();
-    for (const ref of refs) { const rec = ref.deref(); if (rec) for (const f of Object.keys(rec)) delete rec[f]; else refs.delete(ref); }
-  }
-}
-const saveJSON = putJSON;
+function erasePlayerData() { for (const k of PLAYER_DATA) eraseRecord(k); }
 // Progress counters were written as numbers. Accept a recoverable decimal
 // string too, but never let an invalid value hide a win or poison arithmetic.
 function loadCounts(k) {
@@ -3742,17 +3722,17 @@ for (const { id } of OPPONENTS) {
   r.s = Math.min(3, savedCount(r.s));
 }
 const HINTS = loadCounts('sudam.hints');
-function saveScen() { saveJSON('sudam.scen', SCEN); }
+function saveScen() { saveRecord('sudam.scen', SCEN); }
 // misses per step (after two, the next try shows the hint from the start; after three, the step may be skipped) and skipped steps
 const FAILS = loadCounts('sudam.fails'), SKIP = loadRecord('sudam.skip');
 // gestures the hand has shown it knows: after three good ones the word under the mark ("꾹 눌렀다 떼기") is left out, and a
 // tap that misses a seal brings it back
 const LEARN = loadCounts('sudam.learn'), LEARNED = 3;
-function learn(k, n) { if (G.mode === '2p') return; LEARN[k] = n === 0 ? 0 : Math.min(9, (LEARN[k] || 0) + 1); saveJSON('sudam.learn', LEARN); }
-function saveFails() { saveJSON('sudam.fails', FAILS); saveJSON('sudam.skip', SKIP); }
-function saveOpp() { saveJSON('sudam.opp', OPP); }
+function learn(k, n) { if (G.mode === '2p') return; LEARN[k] = n === 0 ? 0 : Math.min(9, (LEARN[k] || 0) + 1); saveRecord('sudam.learn', LEARN); }
+function saveFails() { saveRecord('sudam.fails', FAILS); saveRecord('sudam.skip', SKIP); }
+function saveOpp() { saveRecord('sudam.opp', OPP); }
 // (not in a drill, where 박 훈장 is teaching that very gesture: the count is kept for a later game)
-function hintOnce(key, text, times) { if (G && G.scen && G.scen.drill) return; if ((HINTS[key] || 0) >= (times || 1)) return; HINTS[key] = (HINTS[key] || 0) + 1; saveJSON('sudam.hints', HINTS); toast(text); }
+function hintOnce(key, text, times) { if (G && G.scen && G.scen.drill) return; if ((HINTS[key] || 0) >= (times || 1)) return; HINTS[key] = (HINTS[key] || 0) + 1; saveRecord('sudam.hints', HINTS); toast(text); }
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
@@ -3872,8 +3852,9 @@ const OPTS = { sound: true, music: 100, sfx: 100, vib: true, lead: false };
   const saved = loadRecord('sudam.opts');
   for (const key of ['sound', 'vib', 'lead']) if (typeof saved[key] === 'boolean') OPTS[key] = saved[key];
   for (const key of ['music', 'sfx']) if (Number.isFinite(saved[key])) OPTS[key] = clamp(saved[key], 0, 100);
+  shareRecord('sudam.opts', OPTS, saved);
 }
-function saveOpts() { saveJSON('sudam.opts', OPTS); }
+function saveOpts() { saveRecord('sudam.opts', OPTS); }
 function applyOpts() {
   AU.on = OPTS.sound; if (AU.ctx) AU.setOn(OPTS.sound); AU.setVolumes(OPTS.music / 100, OPTS.sfx / 100);
   $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on'));
@@ -4242,7 +4223,7 @@ function showScene(sc, then) {
 function showPrologue(then, quick) {
   showScene({ slow: !quick, day: sn(SCENARIOS.find((s) => s.prologue) || SCENARIOS[0], 'day'), cast: ['hunjang', 'dongi'], go: t('pro.go'),
     lines: [{ text: t('pro.1') }, { text: t('pro.2') }, { who: 'hunjang', text: t('pro.3'), voice: ['tutor', `pro-3-${getLang()}.mp3`] }] },
-  () => { saveJSON('sudam.prologue', 1); then(); });
+  () => { putJSON('sudam.prologue', 1); then(); });
 }
 // each day opens with its scene whenever it is started from the list or after the day before (not when it is played
 // again from the result or pause screen); the first day's is the prologue, slower the first time (?noscene skips them)
@@ -4255,7 +4236,7 @@ function dayScene(sc) {
 // the end of 익히기: 박 훈장 lets the player go, and the peak behind the school is still in its mist
 // out of the school and on to 혼자서. The rivals' list goes back to the title: going back to the screen it was opened from
 // showed the graduation scene again, stuck (its button had already been used), or the results of a game already cleared
-function toSolo() { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); back.roster = 'title'; showScreen('roster'); }
+function toSolo() { SEEN.grad = 1; saveRecord('sudam.scenes', SEEN); renderRoster(); back.roster = 'title'; showScreen('roster'); }
 function showGraduation(then) {
   showScene({ day: t('grad.day'), cast: ['hunjang'], go: t('learn.toSolo'),
     lines: [{ text: t('grad.1') }, { who: 'hunjang', text: tutorText('grad.1'), voice: ['tutor', `grad-1-${getLang()}.mp3`] }, { text: t('grad.2') }] }, then);
@@ -4264,7 +4245,7 @@ function startScenario(i, again) {
   // A retry can bypass the menus and their audio cleanup.
   AU.hush();
   if (!again && !Q.has('noscene')) {
-    const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i, true); };
+    const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveRecord('sudam.scenes', SEEN); startScenario(i, true); };
     if (sc0.prologue) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
     if (sc0.scene1 && !sc0.noScene) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), seen); return; } // one scene opens each day
   }
@@ -4911,6 +4892,7 @@ async function boot() {
   MAP = makeMap(); buildWorld(); fitCamera(); uploadTerritory();
   let last = performance.now();
   const frame = (now) => {
+    requestAnimationFrame(frame); // asked for first: an error in one frame must not be the last frame of the game
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a0 = performance.now();
     if (G && G.slowTo && G.slow !== G.slowTo) G.slow = G.slow < G.slowTo ? Math.min(G.slowTo, G.slow + dt * 0.8) : G.slowTo; // a slow lesson board eases back to speed
@@ -4922,7 +4904,6 @@ async function boot() {
     const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
     const b = camera.userData.base; if (b) { const tt = now / 1000; camera.position.set(b.x + Math.sin(tt * 0.11) * 1.0, b.y + Math.sin(tt * 0.17) * 0.35, b.z); camera.lookAt(camTarget); if (jolt > 0.01) { camera.position.x += Math.sin(tt * 61) * jolt; camera.position.y += Math.sin(tt * 47 + 1) * jolt * 0.7; jolt *= Math.exp(-dt * 7); } }
     renderFrame(); drawGuide(now);
-    requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
   // The startup watchdog may have shown its retry cover while a slow load
