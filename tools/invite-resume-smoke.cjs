@@ -57,4 +57,4 @@ async function inviteResume(browser, seed=1) {
   assert.deepEqual(failures,[],'invitation did not resume exactly once when account became playable');
 }
 module.exports=inviteResume;
-if(require.main===module){const {chromium}=require('playwright-core');(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await inviteResume(b,Number(process.argv[2]||1));console.log('invite resume: 8 cases ok');}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});}
+require('./alone.cjs')(module, async (browser) => { await inviteResume(browser,Number(process.argv[2]||1)); console.log('invite resume: 8 cases ok'); });

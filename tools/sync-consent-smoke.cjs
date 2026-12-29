@@ -23,4 +23,4 @@ async function syncConsent(browser) {
   } finally { await page.close(); }
 }
 module.exports = syncConsent;
-if (require.main === module) { const { chromium } = require('playwright-core'); (async () => { const b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); try { await syncConsent(b); console.log('sync consent ok'); } finally { await b.close(); } })().catch((e) => { console.error(e); process.exitCode = 1; }); }
+require('./alone.cjs')(module, async (browser) => { await syncConsent(browser); console.log('sync consent ok'); });

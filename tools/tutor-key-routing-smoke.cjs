@@ -53,10 +53,4 @@ module.exports = async function tutorKeyRouting(browser, seed = 109) {
     assert.ok(cases.every(c => c.ok), 'focused control or tutorial shortcut routed incorrectly');
   } finally { await page.close(); }
 };
-if (require.main === module) {
-  const { chromium } = require('playwright-core');
-  (async () => {
-    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
-    try { await module.exports(browser); } finally { await browser.close(); }
-  })().catch(e => { console.error(e); process.exitCode = 1; });
-}
+require('./alone.cjs')(module, module.exports);
