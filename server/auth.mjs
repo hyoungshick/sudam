@@ -79,7 +79,7 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
     setNick: P('UPDATE players SET nick = ?, nick_at = ?, rename = 0 WHERE id = ?'), set: (col) => P('UPDATE players SET ' + col + ' = ? WHERE id = ?'),
     addS: P('INSERT INTO sessions (player, refresh, access, access_until, expires_at, created_at, seen_at, device, platform) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     byAccess: P('SELECT * FROM sessions WHERE access = ?'), byRefresh: P('SELECT * FROM sessions WHERE refresh = ?'), byPrev: P('SELECT * FROM sessions WHERE prev = ?'),
-    turn: P('UPDATE sessions SET refresh = ?, prev = ?, prev_at = ?, access = ?, access_until = ?, expires_at = ?, seen_at = ? WHERE id = ?'),
+    turn: P('UPDATE sessions SET refresh = ?, prev = ?, prev_at = ?, access = ?, access_until = ?, expires_at = ?, seen_at = ?, used = 0 WHERE id = ?'), used: P('UPDATE sessions SET used = 1 WHERE id = ?'), again: P('UPDATE sessions SET access_until = ?, seen_at = ? WHERE id = ?'),
     delS: P('DELETE FROM sessions WHERE id = ?'), delSOf: P('DELETE FROM sessions WHERE id = ? AND player = ?'), delAllS: P('DELETE FROM sessions WHERE player = ?'), delOtherS: P('DELETE FROM sessions WHERE player = ? AND id <> ?'),
     listS: P('SELECT id, device, platform, created_at, seen_at FROM sessions WHERE player = ? ORDER BY seen_at DESC'), oldS: P('DELETE FROM sessions WHERE expires_at < ? OR created_at < ?'),
     addC: P('INSERT INTO consents (player, kind, version, at) VALUES (?, ?, ?, ?)'), listC: P('SELECT kind, version, at FROM consents WHERE player = ? ORDER BY id'), delC: P('DELETE FROM consents WHERE player = ?'),
@@ -97,6 +97,8 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
                 FROM games WHERE (a = ? OR b = ?) AND ended_at IS NOT NULL AND rated >= ?`),
     myGames: P(`SELECT g.*, pa.nick an, pb.nick bn FROM games g LEFT JOIN players pa ON pa.id = g.a LEFT JOIN players pb ON pb.id = g.b
                 WHERE (g.a = ? OR g.b = ?) AND g.ended_at IS NOT NULL ORDER BY g.ended_at DESC LIMIT ?`),
+    prog: P('SELECT * FROM progress WHERE player = ?'), addProg: P("INSERT OR IGNORE INTO progress (player, g, v, data, saves, at) VALUES (?, ?, ?, '{}', '[]', ?)"), setProg: P('UPDATE progress SET v = ?, data = ?, saves = ?, at = ? WHERE player = ?'), delProg: P('DELETE FROM progress WHERE player = ?'),
+    strayProg: P('DELETE FROM progress WHERE player IN (SELECT id FROM players WHERE deleted_at IS NOT NULL)'),
     log: P('INSERT INTO audit (at, player, what, detail, ip) VALUES (?, ?, ?, ?, ?)'), logOf: P('SELECT at, what, detail FROM audit WHERE player = ? ORDER BY id'), oldLog: P('DELETE FROM audit WHERE at < ?'),
   };
   const ipHash = (ip) => (ip ? createHmac('sha256', keys.cur.key).update('ip:' + ip).digest('hex').slice(0, 24) : null);
@@ -104,7 +106,7 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
   const state = (p) => (p.status === 'new' ? 'consent' : p.status === 'pending' ? 'guardian' : p.delete_at ? 'leaving' : p.suspended_until > now() ? 'suspended' : !p.nick ? 'nick' : 'ok');
   const view = (p) => {
     if (!p) return null;
-    const s = state(p), a = aged({ r: p.rating, rd: p.rd, at: p.rated_at }, now()), v = { id: p.id, nick: p.nick, since: p.created_at, state: s, minor: !!p.minor, nickFree: !p.nick || !p.nick_at || now() - p.nick_at >= T.nick, rating: { r: Math.round(a.r), rd: Math.round(a.rd), games: p.rated_games } };
+    const s = state(p), a = aged({ r: p.rating, rd: p.rd, at: p.rated_at }, now()), v = { id: p.id, nick: p.nick, since: p.created_at, state: s, minor: !!p.minor, nickFree: !p.nick || !p.nick_at || now() - p.nick_at >= T.nick, rating: { r: Math.round(a.r), rd: Math.round(a.rd), games: p.rated_games }, progress: !!q.prog.get(p.id) };
     if (s === 'leaving') v.deleteAt = p.delete_at;
     if (s === 'suspended') { v.until = p.suspended_until; v.why = p.suspend_why || ''; }
     if (s === 'nick' && p.rename) v.renamed = true;
@@ -123,7 +125,7 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
     const p = q.byId.get(id); if (!p) return;
     const until = wait === Infinity ? 8e15 : wait ? Math.max(now() + wait, p.suspended_until || 0) : 0;
     if (until) for (const i of q.idns.all(id)) q.addTomb.run(i.hash, until, wait === Infinity ? 'ban' : 'left');
-    q.delIdns.run(id); q.delAllS.run(id); q.delC.run(id); q.delG.run(id); q.forget.run(now(), id); log(id, 'purge', why);
+    q.delIdns.run(id); q.delAllS.run(id); q.delC.run(id); q.delG.run(id); q.delProg.run(id); q.forget.run(now(), id); log(id, 'purge', why);
   });
   const guardianLink = (kind, token) => publicUrl + '/guardian' + (kind === 'withdraw' ? '/withdraw' : '') + '?t=' + token;
   const sendGuardian = async (id, first) => {
@@ -160,17 +162,19 @@ A child under 14 asked to join online play in SUDAM and gave this address as a p
       log(p.id, 'signin', (meta.platform || 'web') + ' ' + provider, meta.ip);
       return { ...issue(p.id, meta), player: view(p) };
     },
-    who(access) { if (!access) return null; const s = q.byAccess.get(sha(String(access))); if (!s || s.access_until < now()) return null; const p = view(q.byId.get(s.player)); return p && { ...p, sid: s.id }; },
+    who(access) { if (!access) return null; const s = q.byAccess.get(sha(String(access))); if (!s || s.access_until < now()) return null; if (!s.used) try { q.used.run(s.id); } catch (_) { /* noted at the next call */ } const p = view(q.byId.get(s.player)); return p && { ...p, sid: s.id }; },
     // the long key buys a new pair. The new pair is worked out from the old key, so a device whose reply was lost on the
-    // way (a phone going through a tunnel) asks again and gets the very same pair. A long key seen again later than that
-    // would explain was copied: that device is signed out
+    // way (a phone going through a tunnel, an app closed at that moment) asks again and gets the very same pair, however
+    // late, as long as nobody has used that pair yet. A long key seen again after its successor was used, and later than a
+    // moment would explain, was copied: that device is signed out
     refresh(refreshKey, ip) {
       const h = sha(String(refreshKey || '')), t = now(); let s = q.byRefresh.get(h), again = false;
       if (!s) { s = q.byPrev.get(h); if (!s) return { error: 'login' }; again = true; }
       const next = (kind) => createHmac('sha256', keys.cur.key).update('turn:' + kind + ':' + h).digest('base64url'), access = next('a'), refresh = next('r');
-      if (again && (t - s.prev_at > T.grace || s.refresh !== sha(refresh))) { q.delS.run(s.id); log(s.player, 'session.reuse', s.device, ip); return { error: 'login' }; }
+      if (again && (s.used && t - s.prev_at > T.grace || s.refresh !== sha(refresh))) { q.delS.run(s.id); log(s.player, 'session.reuse', s.device, ip); return { error: 'login' }; }
       if (s.expires_at < t || t - s.created_at > T.sessionMax) { q.delS.run(s.id); return { error: 'login' }; }
       const p = q.byId.get(s.player); if (!p) { q.delS.run(s.id); return { error: 'login' }; }
+      if (again && !s.used) { q.again.run(t + T.access, t, s.id); s.access_until = t + T.access; }
       if (!again) q.turn.run(sha(refresh), h, t, sha(access), t + T.access, t + T.refresh, t, s.id);
       return { access, refresh, accessFor: Math.round((again ? Math.max(0, s.access_until - t) : T.access) / 1000), player: view(p) };
     },
@@ -238,21 +242,38 @@ Your consent was recorded. You can take it back at any time at the link above; t
     export(id) {
       const p = q.byId.get(id); if (!p) return null; const g = q.guard.get(id); log(id, 'export');
       return { player: { id: p.id, nick: p.nick, joined: p.created_at, nickChanged: p.nick_at, under14AtSignUp: !!p.minor, leavingAt: p.delete_at, suspendedUntil: p.suspended_until, suspendedWhy: p.suspend_why },
-        signIn: q.idns.all(id).map((i) => i.provider), consents: q.listC.all(id), rating: view(p).rating, games: A.games(id, 1000), devices: A.sessions(id, 0).map(({ here, ...s }) => s),
+        signIn: q.idns.all(id).map((i) => i.provider), consents: q.listC.all(id), progress: q.prog.get(id) ? JSON.parse(q.prog.get(id).data) : null, rating: view(p).rating, games: A.games(id, 1000), devices: A.sessions(id, 0).map(({ here, ...s }) => s),
         guardian: g ? { email: keys.open(g.email), name: g.name ? keys.open(g.name) : null, consentedAt: g.consented_at } : null, log: q.logOf.all(id) };
+    },
+    // ---- the progress of 익히기 and 혼자서, kept only for a player who turned it on (src/progress.js)
+    progressOn(id) { tx(db, () => { const t = now(); if (q.addProg.run(id, randomBytes(6).readUIntBE(0, 6), t, t).changes) q.addC.run(id, 'progress', legal.privacy, t); }); return { player: view(q.byId.get(id)) }; },
+    progressOff(id) { tx(db, () => { if (q.delProg.run(id).changes) q.addC.run(id, 'progress.off', legal.privacy, now()); }); return { player: view(q.byId.get(id)) }; },
+    progress(id, v, g) { const r = q.prog.get(id); return !r ? { error: 'off' } : r.v === v && r.g === g ? { v: r.v, g: r.g } : { v: r.v, g: r.g, data: JSON.parse(r.data) }; },
+    // b: { save (the mark of this write), g and v (the copy and version it was made from), data }. A write made from an older version is not
+    // taken: the device gets the newer copy, puts the two together and writes again. One already taken is not taken twice
+    saveProgress(id, b) {
+      const d = b.data; if (!d || typeof d !== 'object' || Array.isArray(d) || !/^[a-z0-9]{8,40}$/.test(b.save || '') || !Object.entries(d).every(([k, v]) => /^sudam\.[a-z]{2,12}$/.test(k) && v && typeof v === 'object' && !Array.isArray(v))) return { error: 'form' };
+      const text = JSON.stringify(d); if (text.length > 24000) return { error: 'big' };
+      return tx(db, () => {
+        const r = q.prog.get(id); if (!r) return { error: 'off' };
+        const saves = JSON.parse(r.saves); if (saves.includes(b.save)) return { v: r.v, g: r.g, data: JSON.parse(r.data), took: true };
+        if (r.v !== b.v || r.g !== b.g) return { v: r.v, g: r.g, data: JSON.parse(r.data), took: false };
+        const v = Math.max(now(), r.v + 1); q.setProg.run(v, text, JSON.stringify([...saves, b.save].slice(-30)), now(), id); return { v, g: r.g, took: true };
+      });
     },
     // ---- games and ratings
     rating(id) { const p = q.byId.get(id); return p ? aged({ r: p.rating, rd: p.rd, vol: p.vol, at: p.rated_at }, now()) : null; },
-    gameStart(kind, a, b) { return Number(q.newGame.run(kind, a || null, b || null, now()).lastInsertRowid); },
+    gameStart(kind, a, b, at = now()) { return Number(q.newGame.run(kind, a || null, b || null, at).lastInsertRowid); },
     // a player whose games often end in impossible boards or disagreeing reports is not trusted: such a player is never
     // made the 판주 against a trusted one, and wins the argument in no dispute
     suspect(id) { const p = q.byId.get(id); return !!p && (p.host_flags >= 2 || p.disputes >= 3 || p.flags_raised >= 3); },
     // result: 'a' | 'b' | 'draw' | 'void' | 'disputed'; extra: { reports: { a, b } (what each device said), flags: [...] (what
     // the drawing device b found impossible) }. A quick game counts for the rating unless it was void or disputed, was
     // flagged, ended within ten seconds, or the same two have already played five rated games today
-    gameEnd(id, result, how, extra = {}) {
+    // (in one piece: a game that cannot be written down leaves no trace, so it can be tried again)
+    gameEnd(id, result, how, extra = {}) { return tx(db, () => {
       const g = q.game.get(id); if (!g || g.ended_at) return null;
-      const t = now(), pa = g.a && q.byId.get(g.a), pb = g.b && q.byId.get(g.b), flags = (extra.flags || []).slice(0, 8), rp = extra.reports || {};
+      const t = extra.at || now(), pa = g.a && q.byId.get(g.a), pb = g.b && q.byId.get(g.b), flags = (extra.flags || []).slice(0, 8), rp = extra.reports || {};
       const susA = !!pa && (pa.host_flags >= 2 || pa.disputes >= 3 || pa.flags_raised >= 3), susB = !!pb && (pb.host_flags >= 2 || pb.disputes >= 3 || pb.flags_raised >= 3);
       // two reports that disagree: if just one of the two is untrusted, the other one's report stands
       if (result === 'disputed' && susA !== susB && (susA ? rp.b : rp.a)) { result = susA ? rp.b : rp.a; how = 'trusted'; }
@@ -264,15 +285,15 @@ Your consent was recorded. You can take it back at any time at the link above; t
       let rated = g.kind === 'quick' && pa && pb && ['a', 'b', 'draw'].includes(result) && !flagged && t - g.started_at >= 10000;
       if (rated && q.pairToday.get(t - DAY, g.a, g.b, g.b, g.a).n >= 5) rated = false;
       if (!rated) { q.endGame.run(t, result, how || null, 0, null, null, null, null, flags.join(',') || null, id); return { rated: false, result, flagged }; }
-      return tx(db, () => {
+      {
         const ra = aged({ r: pa.rating, rd: pa.rd, vol: pa.vol, at: pa.rated_at }, t), rb = aged({ r: pb.rating, rd: pb.rd, vol: pb.vol, at: pb.rated_at }, t);
         const sa = result === 'a' ? 1 : result === 'b' ? 0 : 0.5;
         const na = rate(ra, [{ opp: rb, score: sa }]), nb = rate(rb, [{ opp: ra, score: 1 - sa }]);
         q.setRating.run(na.r, na.rd, na.vol, t, g.a); q.setRating.run(nb.r, nb.rd, nb.vol, t, g.b);
         q.endGame.run(t, result, how || null, 1, ra.r, na.r, rb.r, nb.r, flags.join(',') || null, id);
         return { rated: true, result, a: { before: Math.round(ra.r), after: Math.round(na.r), rd: Math.round(na.rd) }, b: { before: Math.round(rb.r), after: Math.round(nb.r), rd: Math.round(nb.rd) } };
-      });
-    },
+      }
+    }); },
     games(id, n = 20) {
       return q.myGames.all(id, id, n).map((g) => { const me = g.a === id ? 'a' : 'b', other = me === 'a' ? 'b' : 'a';
         return { at: g.ended_at, kind: g.kind, opp: g[other + 'n'] || null, result: g.result === me ? 'win' : g.result === other ? 'loss' : g.result, how: g.how, rated: !!g.rated,
@@ -291,7 +312,7 @@ Your consent was recorded. You can take it back at any time at the link above; t
     // ---- housekeeping, once a minute
     sweep() {
       const t = now();
-      q.oldS.run(t, t - T.sessionMax); q.oldTomb.run(t); q.oldLog.run(t - T.audit); q.unsusp.run(t);
+      q.oldS.run(t, t - T.sessionMax); q.oldTomb.run(t); q.oldLog.run(t - T.audit); q.unsusp.run(t); q.strayProg.run();
       for (const r of q.leaving.all(t)) purge(r.id, 'left', T.rejoin);
       for (const r of q.lateG.all(t)) purge(r.player, 'guardian.timeout');
     },

@@ -10,7 +10,9 @@ import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
 import { Scope, ENDED, isStale } from './life.js';
-import { put, putJSON, onStoreFail, probeStore, storeFailed } from './store.js';
+import { put, putJSON, stash, drop, read, onStoreFail, probeStore, storeFailed, loadRecord, saveRecord, shareRecord, eraseRecord, onStoreChange } from './store.js';
+import { pack, unpack } from './pack.js';
+import { makeSync, syncKnown } from './progress.js';
 import { own, pickKey } from './own.js';
 import { SEASONS, SEASON_KEYS, seasonNow, DEPTH, bakeGround, paperOf, paintTrees, treeKind, treeMaterial, farRange, makeAir, makeGeese, makeMarks, makeImpacts, SOAK, WAVE, BURST } from './scenery.js';
 import { initMind, mindStart, mindSample, mindStyle, mindNotice, mindY, mindThink, mindEnd, mindReview } from './mind.js';
@@ -643,7 +645,7 @@ function netPeer(m) {
     NET.peerGone = false; NET.again = null;
     if (G?.over) resultOnline();
   }
-  if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else { netRequestFull(true); netRetryResign(); } }
+  if (m.s === 'rejoined') { NET.epoch = (NET.epoch || 0) + 1; if (G && !G.over) netDropHolds(1); NET.state = 'playing'; NET.gotAt = performance.now(); toast(t('net.back')); if (NET.role === 'host') NET.full = true; else { netRequestFull(true); netRetryResign(); } keepSeat(); }
   else if (m.s === 'away') { if (G && !G.over) { toast(t('net.away')); netDropHolds(1); } }
   else if (m.s === 'back') {
     if (G && !G.over) { toast(t('net.peerBack')); netDropHolds(1); }
@@ -2130,10 +2132,10 @@ function cloneVal(v, memo, keep) {
   const pr = Object.getPrototypeOf(v); if (pr !== Object.prototype && pr !== null) return v;
   c = {}; memo.set(v, c); for (const k of Object.keys(v)) c[k] = cloneVal(v[k], memo, keep); return c;
 }
-function takeSnap() {
-  G.snapT = G.time;
+// the board as it stands, as a copy that lives on its own (skip: what is left out)
+function copyBoard(skip = SNAP_SKIP) {
   const keep = new Set([G.opp]); for (const a of G.ai) { keep.add(a.sty); if (a.mind) keep.add(a.mind); }
-  const src = {}; for (const k of Object.keys(G)) if (!SNAP_SKIP.has(k)) src[k] = G[k];
+  const src = {}; for (const k of Object.keys(G)) if (!skip.has(k)) src[k] = G[k];
   const st = cloneVal(src, new Map(), keep);
   // The hand and its Three.js rings do not travel back with the board. Return only the
   // uncommitted cost to the copy. Queued soldiers still belong to their barracks.
@@ -2142,6 +2144,10 @@ function takeSnap() {
     s.sel = false;
     if (s.mode === 'cmd') { s.mode = 'hold'; s.ax = s.x; s.ay = s.y; s.march = false; s.mf = null; }
   }
+  return st;
+}
+function takeSnap() {
+  G.snapT = G.time; const st = copyBoard();
   SNAPS.push({ t: G.time, left: G.timeLeft, diff: G.score[0] - G.score[1], khp: G.sides[0].king.hp, st });
   if (SNAPS.length > 60) SNAPS.shift();
 }
@@ -2181,7 +2187,13 @@ function turnText(T) {
 function playTurn(T) {
   const opts = lastStart && !lastStart.opts.scenario ? lastStart.opts : G && G.opp ? { opp: G.opp } : null; if (!opts) return;
   AU.init(); newGame('ai', true, Object.assign({}, opts, { replay: true }));
-  const S = cloneVal(T.snap.st, new Map(), new Set([G.opp])), sides = G.sides; // a copy, so the same moment can be played again
+  putBoard(cloneVal(T.snap.st, new Map(), new Set([G.opp]))); // a copy, so the same moment can be played again
+  G.replay = { t: T.snap.t };
+  toast(t('dm.start', { t: fmtTime(Math.max(0, T.left)) }));
+}
+// lay a copied board over the one just begun, and make its 3D objects anew
+function putBoard(S) {
+  const sides = G.sides;
   for (const k of Object.keys(S)) if (k !== 'sides') G[k] = S[k];
   S.sides.forEach((sd, tm) => { const { mesh, ring, ...kRest } = sd.king, { king, ...rest } = sd; Object.assign(sides[tm].king, kRest); Object.assign(sides[tm], rest); });
   G.holds = new Map(); G.cmds = [null, null]; G.groups = []; G.ataris = []; G.fieldCache = new Map();
@@ -2195,9 +2207,8 @@ function playTurn(T) {
     }
   }
   for (const f of G.flags) { f.mesh = makeBanner(f.team, 5.5); f.mesh.position.set(toX(f.x), groundY(f.x, f.y), toZ(f.y)); scene.add(f.mesh); }
-  G.over = null; G.replay = { t: T.snap.t }; G.fieldT = 0; G.threatT = 0; G.readyAt = performance.now();
+  G.over = null; G.fieldT = 0; G.threatT = 0; G.readyAt = performance.now();
   rebuildDensity(); refreshField(0); refreshField(1); rebuildThreat(); uploadTerritory(); updateHud();
-  toast(t('dm.start', { t: fmtTime(Math.max(0, T.left)) }));
 }
 // ===================================================================== 둘이서: one device runs the game, the other draws it
 // The relay (server/relay.mjs) pairs two devices and names one the 판주. The 판주 plays an ordinary game with no computer
@@ -2221,7 +2232,7 @@ function netJoin(code, seat, ticket, how) {
         return;
       }
       if (m.s === 'joined') { NET.state = 'waiting'; NET.seat = m.seat; if (m.code) NET.code = m.code; toast(t('net.wait')); onlineShow(); }
-      else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; NET.peerName = m.peer || ''; netStart(m.role, m.seed); if (m.peer) G.life.later(() => { if (!G.over) toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')); }, 1600); }
+      else if (m.s === 'ready') { if (G && G.over) { AU.hush(); clearGame(); showScreen(null); } NET.again = null; NET.peerGone = false; NET.kind = m.kind; NET.rating = null; NET.ratingTxt = ''; NET.peerName = m.peer || ''; netStart(m.role, m.seed); NET.startAt = Date.now(); keepSeat(); if (m.peer) G.life.later(() => { if (!G.over) toast(t('n.peer', { nick: m.peer + (m.peerRating ? ' · ' + rankOf(m.peerRating.r, m.peerRating.rd, t) : '') }) + (m.kind === 'quick' ? ' · ' + t('n.ratedGame') : '')); }, 1600); }
       else if (m.s === 'moved') NET.code = m.code;
       else if (m.s === 'rating') netRating(m);
       else if (m.s === 'rejoined' || m.s === 'away' || m.s === 'back') netPeer(m);
@@ -2287,6 +2298,42 @@ function netStart(role, seed) {
     $('liGoal').textContent = t(ME === 0 ? 'net.sideL' : 'net.sideR'); $('liGoal').style.display = ''; $('liGoal').style.color = 'var(--ink)';
     el.classList.remove('go'); void el.offsetWidth; el.classList.add('go', 'long');
   }
+}
+// ---- coming back after the page itself went away (reloaded, or the app closed by the phone)
+// The server keeps a seat for half a minute, and this device keeps what it needs to sit down again: the seat's key, and on
+// the 판주's device the whole board, written every few seconds and once more as the page goes away. boot() looks for it.
+// A game open in another window is not taken over: the window that plays holds a lock for as long as it lives.
+const SEAT_EVERY = 3, SEAT_LATE = 120000, SEAT_LOCK = 'sudam.seat';
+const BOARD_SKIP = new Set([...SNAP_SKIP, 'ai', 'mind', 'infl', 'fresh', 'actAt', 'lastMark', 'askedDeny', 'whySpoke', 'whyAt', 'deniedAt', 'leadAt', 'tutorNextAt', 'snapT']); // (times of this page mean nothing on the next one)
+let seatT = 0, seatFree = null;
+const holdSeat = () => { if (seatFree || !navigator.locks) return; let go; const until = new Promise((f) => { go = f; }); seatFree = go; navigator.locks.request(SEAT_LOCK, () => until).catch(() => {}); };
+function keepSeat() {
+  if (!NET.role || !NET.seat || !G || G.over || !NET.state || NET.state === 'left' || NET.state === 'error') return;
+  seatT = 0; holdSeat();
+  if (NET.role === 'host' && !stash('sudam.board', pack({ g: NET.match, n: NET.n, st: copyBoard(BOARD_SKIP) }))) { drop('sudam.seat'); return; } // (no room for the board: a 판주 cannot come back without it)
+  stash('sudam.seat', JSON.stringify({ at: Date.now(), from: NET.startAt, base: NET.base || null, code: NET.code, key: NET.seat, role: NET.role, seed: NET.match, kind: NET.kind, peer: NET.peerName, epoch: NET.epoch || 0, rs: NET.resignPending ? 1 : 0 }));
+}
+function dropSeat() { drop('sudam.seat'); drop('sudam.board'); seatFree?.(); seatFree = null; }
+function seatTick(dt) { if (NET.role && G && !G.over && (seatT += dt) >= SEAT_EVERY) keepSeat(); }
+// the seat this device left behind, or null
+async function seatLeft() {
+  let s = null; try { s = JSON.parse(read('sudam.seat') || 'null'); } catch (_) { /* cut short */ }
+  if (!s || !s.key || !s.code || !['host', 'guest'].includes(s.role)) return null;
+  if (!(Date.now() - s.at < SEAT_LATE)) { dropSeat(); return null; }
+  for (let i = 0; navigator.locks; i++) { // (the page before this one may be a moment in letting go)
+    if (await navigator.locks.request(SEAT_LOCK, { ifAvailable: true }, (l) => !!l).catch(() => true)) break;
+    if (i >= 8) return null; await new Promise((f) => setTimeout(f, 200));
+  }
+  if (s.role === 'host') { try { s.board = unpack(read('sudam.board')); } catch (_) { /* none */ } if (!s.board || s.board.g !== s.seed) { dropSeat(); return null; } }
+  return s;
+}
+function sitAgain(s) {
+  NET.base = s.base; NET.seat = s.key; NET.kind = s.kind; NET.peerName = s.peer || ''; NET.rating = null; NET.ratingTxt = ''; NET.again = null; NET.peerGone = false;
+  netStart(s.role, s.seed); $('learnIntro').classList.remove('go');
+  NET.startAt = s.from; NET.epoch = s.epoch; NET.resignPending = !!s.rs;
+  NET.q = Math.max(0, Date.now() - s.from); // past any number the last page can have used, so the 판주 takes what this one sends
+  if (s.board) { putBoard(s.board.st); computeTerritory(); NET.n = s.board.n + 10000; NET.full = true; } // (and past any board the other device has seen)
+  NET.reAt = performance.now(); NET.state = 're'; toast(t('net.retry')); netJoin(s.code, s.key);
 }
 // ---- the 판주
 function netHostTick(dt) {
@@ -2464,14 +2511,14 @@ function netSounds() {
 function netResign() {
   showScreen(null);
   if (NET.role === 'guest') {
-    NET.resignPending = true;
+    NET.resignPending = true; keepSeat();
     if (!NET.link?.open || NET.state !== 'playing') toast(t('net.retry'));
     netRetryResign();
     return;
   }
   endGame(1 - ME, 'resign'); netHostTick(1);
 }
-function netLeave() { LOBBY.join?.end(); LOBBY.room?.end(); NET.resignPending = false; NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
+function netLeave() { if (NET.role) dropSeat(); LOBBY.join?.end(); LOBBY.room?.end(); NET.resignPending = false; NET.base = null; const l = NET.link; NET.link = null; NET.state = null; if (l) l.close(); NET.role = null; NET.seat = null; NET.tries = 0; ME = 0; netClear(); }
 
 function netGuestTick(dt) {
   G.time += dt; if (G.over) return;
@@ -2500,6 +2547,19 @@ const DEFAULT_API = PLATFORM === 'web' && location.hostname === 'hyoungshick.git
 const ONLINE_API = Q.get('api') === 'off' ? '' : (Q.get('api') || DEFAULT_API).replace(/\/$/, '');
 let ACC = null, delArmed = null, acctOpen = false, profOpen = false, HIST = null, PENDING_ROOM = String(Q.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const N_BOXES = ['nProf', 'nDown', 'nSign', 'nConsent', 'nGuard', 'nLeaving', 'nSusp', 'nNick', 'nLobby'];
+// the progress kept with the account, for a player who turned it on (progress.js): the board shows what the other devices did
+let SYNC = null, syncFor = null, syncArmed = null;
+function syncUp() {
+  if (HEADLESS || !ACC) return; if (!SYNC) SYNC = makeSync(ACC);
+  const p = ACC.player && ACC.player.progress ? ACC.player.id : null; if (p === syncFor) return; syncFor = p; if (p) SYNC.now();
+}
+// a device that kept its progress with the account meets the server as the game opens, and whenever it is looked at again
+async function syncBack() {
+  if (HEADLESS || !ONLINE_API || !syncKnown()) return;
+  try { if (!ACC) ACC = makeAccount(ONLINE_API); if (!ACC.refresh) return; if (!ACC.player) await ACC.me(); syncFor = null; syncUp(); } catch (_) { /* no network: next time */ }
+}
+window.addEventListener('online', () => { syncBack(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncBack(); });
 const nDate = (ms) => new Date(ms).toLocaleDateString(getLang(), { year: 'numeric', month: 'long', day: 'numeric' });
 // what the server said no to, in the player's words
 const nErr = (r) => { if (r.error === 'wait') return t('n.err.wait', { date: nDate(r.until) }); if (r.error === 'banned' && r.status === 403) return t('n.err.barred'); if (r.status === 429) return t('n.err.slow'); if (r.error === 'guardian_off') return t('n.guardOff'); if (r.status >= 500 || !r.error && r.status >= 400) return t('n.err.fail'); if (!r.error) return ''; const k = 'n.err.' + r.error, s = t(k); return s === k ? t('n.err.fail') : s; };
@@ -2510,9 +2570,11 @@ let historyPlayer = null, historyRequest = 0;
 // Once the rename has been used, a stale editor cannot block the lobby.
 const editingNick = () => LOBBY.alive && !!ACC?.player?.nickFree && LOBBY.nickEditFor === ACC.player.id;
 function onlineShow(msg) {
+  syncUp();
   if (curScreen !== 'online') return;
   // If the warning is no longer on screen, the next press must ask again.
   if (msg !== t('n.deleteAsk')) delArmed = null;
+  if (msg !== t('n.syncAsk')) syncArmed = null;
   const p = ACC && ACC.player, cfg = ACC && ACC.config, down = !cfg || cfg.status, old = !down && cfg.net && cfg.net.min > NET_VERSION;
   // A player can switch accounts without leaving this screen.
   if (historyPlayer !== p?.id) {
@@ -2530,6 +2592,7 @@ function onlineShow(msg) {
   $('nCode').placeholder = t('n.code');
   $('nMsg').textContent = msg !== undefined ? msg : !cfg ? t('n.loading') : down ? nDownMsg() : old ? t('n.err.version') : box === 'nNick' && p.renamed ? t('n.renamed') : '';
   if (p) {
+    $('nSync').style.display = p.progress || (cfg && cfg.progress) ? '' : 'none'; $('nSync').textContent = t(p.progress ? 'n.syncOff' : 'n.syncOn');
     $('nWho').textContent = p.nick || ''; $('nRename').style.display = p.nickFree ? '' : 'none';
     const rt = p.rating || { r: 1500, rd: 350, games: 0 }; $('nRank').textContent = rankOf(rt.r, rt.rd, t);
     const rec = HIST && HIST.record.rated; $('nRec').textContent = rec ? t('n.recShort', { w: rec.w, l: rec.l }) : '';
@@ -2819,6 +2882,12 @@ $('nRename').onclick = () => { LOBBY.nickEditFor = ACC.player.id; $('nNickIn').v
 $('nOut').onclick = $('nOut2').onclick = $('nOut3').onclick = nDo(async (report, visit) => { await accountExit(() => ACC.signOut()); visit.nickEditFor = null; report(undefined, true); });
 $('nOthers').onclick = nDo(async (report) => { const r = await ACC.signOutOthers(); report(r.ok ? t('n.othersDone') : nErr(r), !ACC.player); });
 $('nExport').onclick = nDo(async (report) => { const r = await ACC.export(); if (!r.player) { report(nErr(r), !ACC.player); return; } delete r.status; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: 'application/json' })); a.download = 'sudam-my-data.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
+$('nSync').onclick = nDo(async (report) => {
+  const p = ACC?.player; if (curScreen !== 'online' || !p || p.state !== 'ok' || !acctOpen) return;
+  if (!p.progress && (!syncArmed || syncArmed.player !== p.id || performance.now() - syncArmed.at > 15000)) { onlineShow(t('n.syncAsk')); syncArmed = { player: p.id, at: performance.now() }; return; } // what it does is said first; the second press agrees
+  syncArmed = null; const on = !p.progress, r = await (on ? ACC.progressOn() : ACC.progressOff());
+  report(nBad(r) ? nErr(r) : t(on ? 'n.syncIsOn' : 'n.syncIsOff'), !!r.player || !ACC.player);
+});
 $('nDelete').onclick = nDo(async (report) => {
   const p = ACC?.player, cfg = ACC?.config;
   // A queued click must not act on an account panel which is no longer visible.
@@ -2840,6 +2909,7 @@ function endGame(winner, how) {
   const recorded = how === 'recorded' || how === 'recordedVoid';
   if (NET.role === 'guest' && NET.link && !NET.overSent && !recorded && !['left', 'lost', 'void', 'cut'].includes(how)) { NET.overSent = true; NET.link.send({ s: 'over', w: winner, how }); }
   G.over = { winner, how };
+  if (NET.role) dropSeat();
   NET.resignPending = false;
   // A host can finish a match while browsing pause, rules or settings.
   // Retire those controls before the result animation and final board.
@@ -3491,6 +3561,7 @@ function toast(msg) { const el = $('toast'); el.textContent = msg; el.style.opac
 let onStage = false;
 const sayStoreOff = () => { if (onStage && storeFailed()) setTimeout(() => toast(t('store.off')), 600); };
 onStoreFail(sayStoreOff); probeStore();
+onStoreChange((k) => { if (curScreen === 'title') refreshTitle(); if (!k || k === 'sudam.opts') applyOpts(); }); // played in another window
 // PC: a small card of the five mouse controls during play (click to fold)
 const MOUSE_SVG = (r) => `<svg viewBox="0 0 14 18"><rect x="1" y="1" width="12" height="16" rx="6" fill="none" stroke="#201f23" stroke-width="1.2"/><path d="M7 1 V7 M1 7 H13" stroke="#201f23" stroke-width="1"/>${r === 'l' ? '<path d="M7 1.6 V7 H1.6 A6 6 0 0 1 7 1.6Z" fill="#b3352a"/>' : r === 'r' ? '<path d="M7 1.6 V7 H12.4 A6 6 0 0 0 7 1.6Z" fill="#b3352a"/>' : ''}</svg>`;
 let pcKeysLang = '';
@@ -3571,7 +3642,7 @@ function captureFx(cap, n, x, y, d0, d1) {
   if (n >= 20) {
     const me = two ? cap : ME, sign = me === 0 ? 1 : -1, a = d0 * sign, b = d1 * sign, word = (v) => v > 0 ? t('lead.ahead', { n: v }) : v < 0 ? t('lead.behind', { n: -v }) : t('lead.even');
     let best = false;
-    if (mine && !two && !G.replay) { const B = loadRecord('sudam.best'); if (n > (B.cap || 0)) { best = (B.cap || 0) > 0; B.cap = n; saveJSON('sudam.best', B); } }
+    if (mine && !two && !G.replay) { const B = loadRecord('sudam.best'); if (n > (B.cap || 0)) { best = (B.cap || 0) > 0; B.cap = n; saveRecord('sudam.best', B); } }
     $('bcTitle').textContent = mine && !two ? t('cap.huge') : t('cap.hugeOf', { team: TEAMS[cap].name });
     $('bcLine').textContent = t(mine ? 'cap.took' : 'cap.lost', { n });
     $('bcSwing').textContent = OPTS.lead && !NET.role && a !== b ? word(a) + ' → ' + word(b) : ''; // the count only where it is shown (updateLead)
@@ -3695,29 +3766,8 @@ const isRecord = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // device (language, options, team colours, the chosen and drafted board, the PC key help, the test id, the sign-in, the maker's mark
 // this session) stays. A key in neither list fails the storage test, so a new record cannot be forgotten.
 const PLAYER_DATA = ['sudam.scen', 'sudam.opp', 'sudam.fails', 'sudam.skip', 'sudam.learn', 'sudam.mind', 'sudam.best', 'sudam.hints', 'sudam.scenes', 'sudam.prologue'];
-const DEVICE_DATA = ['sudam.lang', 'sudam.opts', 'sudam.colors2', 'sudam.map', 'sudam.mapdraft', 'sudam.pckeys', 'sudam.devid', 'sudam.session', 'sudam.ident'];
-// the records read from storage, by key: erasing a key empties the copies the game still holds in memory as well (held
-// weakly, so a record read once for a moment is not kept alive by this list)
-const LOADED = new Map();
-function loadRecord(k) {
-  let rec = {};
-  try {
-    const v = JSON.parse(localStorage.getItem(k));
-    if (isRecord(v)) rec = v;
-  } catch (_) { /* invalid JSON or storage unavailable */ }
-  if (!LOADED.has(k)) LOADED.set(k, new Set());
-  const refs = LOADED.get(k); for (const ref of refs) if (!ref.deref()) refs.delete(ref);
-  refs.add(new WeakRef(rec));
-  return rec;
-}
-function erasePlayerData() {
-  for (const k of PLAYER_DATA) {
-    try { localStorage.removeItem(k); } catch (_) { /* storage unavailable */ }
-    const refs = LOADED.get(k) || new Set();
-    for (const ref of refs) { const rec = ref.deref(); if (rec) for (const f of Object.keys(rec)) delete rec[f]; else refs.delete(ref); }
-  }
-}
-const saveJSON = putJSON;
+const DEVICE_DATA = ['sudam.lang', 'sudam.opts', 'sudam.colors2', 'sudam.map', 'sudam.mapdraft', 'sudam.pckeys', 'sudam.devid', 'sudam.session', 'sudam.ident', 'sudam.seat', 'sudam.board', 'sudam.sync'];
+function erasePlayerData() { for (const k of PLAYER_DATA) eraseRecord(k); }
 // Progress counters were written as numbers. Accept a recoverable decimal
 // string too, but never let an invalid value hide a win or poison arithmetic.
 function loadCounts(k) {
@@ -3742,17 +3792,17 @@ for (const { id } of OPPONENTS) {
   r.s = Math.min(3, savedCount(r.s));
 }
 const HINTS = loadCounts('sudam.hints');
-function saveScen() { saveJSON('sudam.scen', SCEN); }
+function saveScen() { saveRecord('sudam.scen', SCEN); }
 // misses per step (after two, the next try shows the hint from the start; after three, the step may be skipped) and skipped steps
 const FAILS = loadCounts('sudam.fails'), SKIP = loadRecord('sudam.skip');
 // gestures the hand has shown it knows: after three good ones the word under the mark ("꾹 눌렀다 떼기") is left out, and a
 // tap that misses a seal brings it back
 const LEARN = loadCounts('sudam.learn'), LEARNED = 3;
-function learn(k, n) { if (G.mode === '2p') return; LEARN[k] = n === 0 ? 0 : Math.min(9, (LEARN[k] || 0) + 1); saveJSON('sudam.learn', LEARN); }
-function saveFails() { saveJSON('sudam.fails', FAILS); saveJSON('sudam.skip', SKIP); }
-function saveOpp() { saveJSON('sudam.opp', OPP); }
+function learn(k, n) { if (G.mode === '2p') return; LEARN[k] = n === 0 ? 0 : Math.min(9, (LEARN[k] || 0) + 1); saveRecord('sudam.learn', LEARN); }
+function saveFails() { saveRecord('sudam.fails', FAILS); saveRecord('sudam.skip', SKIP); }
+function saveOpp() { saveRecord('sudam.opp', OPP); }
 // (not in a drill, where 박 훈장 is teaching that very gesture: the count is kept for a later game)
-function hintOnce(key, text, times) { if (G && G.scen && G.scen.drill) return; if ((HINTS[key] || 0) >= (times || 1)) return; HINTS[key] = (HINTS[key] || 0) + 1; saveJSON('sudam.hints', HINTS); toast(text); }
+function hintOnce(key, text, times) { if (G && G.scen && G.scen.drill) return; if ((HINTS[key] || 0) >= (times || 1)) return; HINTS[key] = (HINTS[key] || 0) + 1; saveRecord('sudam.hints', HINTS); toast(text); }
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
@@ -3872,8 +3922,9 @@ const OPTS = { sound: true, music: 100, sfx: 100, vib: true, lead: false };
   const saved = loadRecord('sudam.opts');
   for (const key of ['sound', 'vib', 'lead']) if (typeof saved[key] === 'boolean') OPTS[key] = saved[key];
   for (const key of ['music', 'sfx']) if (Number.isFinite(saved[key])) OPTS[key] = clamp(saved[key], 0, 100);
+  shareRecord('sudam.opts', OPTS, saved);
 }
-function saveOpts() { saveJSON('sudam.opts', OPTS); }
+function saveOpts() { saveRecord('sudam.opts', OPTS); }
 function applyOpts() {
   AU.on = OPTS.sound; if (AU.ctx) AU.setOn(OPTS.sound); AU.setVolumes(OPTS.music / 100, OPTS.sfx / 100);
   $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on'));
@@ -3905,7 +3956,9 @@ function openOpts() {
 }
 
 // leaving the app (home button, another app, screen off): the game stops on the pause screen and the sound goes quiet
+window.addEventListener('pagehide', keepSeat);
 document.addEventListener('visibilitychange', () => {
+  if (document.hidden) keepSeat();
   if (document.hidden) { if (G && !G.over && curScreen === null && !AUTOPLAY) go('pause'); if (AU.ctx && AU.ctx.state === 'running') AU.ctx.suspend(); }
   else if (AU.ctx && AU.on && AU.ctx.state === 'suspended') AU.ctx.resume();
 });
@@ -4242,7 +4295,7 @@ function showScene(sc, then) {
 function showPrologue(then, quick) {
   showScene({ slow: !quick, day: sn(SCENARIOS.find((s) => s.prologue) || SCENARIOS[0], 'day'), cast: ['hunjang', 'dongi'], go: t('pro.go'),
     lines: [{ text: t('pro.1') }, { text: t('pro.2') }, { who: 'hunjang', text: t('pro.3'), voice: ['tutor', `pro-3-${getLang()}.mp3`] }] },
-  () => { saveJSON('sudam.prologue', 1); then(); });
+  () => { putJSON('sudam.prologue', 1); then(); });
 }
 // each day opens with its scene whenever it is started from the list or after the day before (not when it is played
 // again from the result or pause screen); the first day's is the prologue, slower the first time (?noscene skips them)
@@ -4255,7 +4308,7 @@ function dayScene(sc) {
 // the end of 익히기: 박 훈장 lets the player go, and the peak behind the school is still in its mist
 // out of the school and on to 혼자서. The rivals' list goes back to the title: going back to the screen it was opened from
 // showed the graduation scene again, stuck (its button had already been used), or the results of a game already cleared
-function toSolo() { SEEN.grad = 1; saveJSON('sudam.scenes', SEEN); renderRoster(); back.roster = 'title'; showScreen('roster'); }
+function toSolo() { SEEN.grad = 1; saveRecord('sudam.scenes', SEEN); renderRoster(); back.roster = 'title'; showScreen('roster'); }
 function showGraduation(then) {
   showScene({ day: t('grad.day'), cast: ['hunjang'], go: t('learn.toSolo'),
     lines: [{ text: t('grad.1') }, { who: 'hunjang', text: tutorText('grad.1'), voice: ['tutor', `grad-1-${getLang()}.mp3`] }, { text: t('grad.2') }] }, then);
@@ -4264,7 +4317,7 @@ function startScenario(i, again) {
   // A retry can bypass the menus and their audio cleanup.
   AU.hush();
   if (!again && !Q.has('noscene')) {
-    const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveJSON('sudam.scenes', SEEN); startScenario(i, true); };
+    const sc0 = SCENARIOS[i], seen = () => { SEEN[sc0.id] = 1; saveRecord('sudam.scenes', SEEN); startScenario(i, true); };
     if (sc0.prologue) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
     if (sc0.scene1 && !sc0.noScene) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), seen); return; } // one scene opens each day
   }
@@ -4911,27 +4964,30 @@ async function boot() {
   MAP = makeMap(); buildWorld(); fitCamera(); uploadTerritory();
   let last = performance.now();
   const frame = (now) => {
+    requestAnimationFrame(frame); // asked for first: an error in one frame must not be the last frame of the game
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const a0 = performance.now();
     if (G && G.slowTo && G.slow !== G.slowTo) G.slow = G.slow < G.slowTo ? Math.min(G.slowTo, G.slow + dt * 0.8) : G.slowTo; // a slow lesson board eases back to speed
     if (G && (!uiOpen() || (NET.role && !G.over)) && !G.frozen) for (let k = 0; k < SPEEDUP * (G.over ? 1 : G.fast || 1); k++) update(dt * (G.slow || 1)); // G.fast: a puzzle with nothing left to do is watched at double speed
     else if (G && G.frozen && !uiOpen()) updateHud(); // a puzzle being studied still shows its clock and goal
     if (G && NET.role === 'host') netHostTick(dt);
+    seatTick(dt);
     const a1 = performance.now();
     drawFrame(dt);
     const a2 = performance.now(); PERF.u += (a1 - a0) / SPEEDUP; PERF.d += a2 - a1; PERF.n++;
     const b = camera.userData.base; if (b) { const tt = now / 1000; camera.position.set(b.x + Math.sin(tt * 0.11) * 1.0, b.y + Math.sin(tt * 0.17) * 0.35, b.z); camera.lookAt(camTarget); if (jolt > 0.01) { camera.position.x += Math.sin(tt * 61) * jolt; camera.position.y += Math.sin(tt * 47 + 1) * jolt * 0.7; jolt *= Math.exp(-dt * 7); } }
     renderFrame(); drawGuide(now);
-    requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
   // The startup watchdog may have shown its retry cover while a slow load
   // was still in progress. Successful boot retires that cover and its button.
   $('fail')?.remove();
-  window.__rtsBooted = true;
+  const left = AUTOPLAY || Q.get('online') ? null : await seatLeft();
+  window.__rtsBooted = true; setTimeout(syncBack, 1500);
+  if (left) { $('ident')?.remove(); onStage = true; sayStoreOff(); try { sitAgain(left); return; } catch (e) { console.error(e); netLeave(); dropSeat(); } } // straight back to the board
   runIdent(() => { onStage = true; sayStoreOff(); if (AUTOPLAY) { newGame('ai', true); return; } AU.startMusic(); showScreen('title'); if (Q.get('online')) netJoin(Q.get('online')); if (PENDING_ROOM && ONLINE_API) openOnline(); });
 }
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { chargeKing, NET, captureFx, ui: { go, showScreen, renderRoster, renderScen, openBrief, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, lineAnchors, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { chargeKing, NET, captureFx, ui: { go, showScreen, renderRoster, renderScen, openBrief, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, keepSeat, seatLeft, sitAgain, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, lineAnchors, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };

@@ -65,6 +65,14 @@ const STEPS = [
    );
    CREATE INDEX games_a ON games(a, ended_at); CREATE INDEX games_b ON games(b, ended_at);`,
 ];
+// What only adds to the records needs no new version: an older server opens the file as before and does not see it, so a bad
+// new server can be taken back. (A step above is for what an older server could not live with.)
+const ADDED = [
+  // whether the pair of keys given out last has been used, so one whose reply was lost can be asked for again
+  ['sessions', 'used', 'ALTER TABLE sessions ADD COLUMN used INTEGER NOT NULL DEFAULT 1'],
+  // the progress of a player who turned that on: g which copy, v its version, saves the marks of the last writes
+  ['progress', 'player', 'CREATE TABLE progress (player INTEGER PRIMARY KEY, g INTEGER NOT NULL, v INTEGER NOT NULL, data TEXT NOT NULL, saves TEXT NOT NULL, at INTEGER NOT NULL)'],
+];
 export const DB_VERSION = STEPS.length;
 
 export function openDb(file = process.env.SUDAM_DB || ':memory:') {
@@ -76,6 +84,7 @@ export function openDb(file = process.env.SUDAM_DB || ':memory:') {
     db.exec('BEGIN');
     try { db.exec(STEPS[i]); db.exec('PRAGMA user_version = ' + (i + 1)); db.exec('COMMIT'); } catch (e) { db.exec('ROLLBACK'); throw e; }
   }
+  for (const [table, col, sql] of ADDED) if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(table, col)) db.exec(sql);
   return db;
 }
 // run f inside a transaction

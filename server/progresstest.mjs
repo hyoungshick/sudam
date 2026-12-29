@@ -16,6 +16,7 @@ const idx = saved.SCENARIOS.findIndex(s => s.id === puzzle.id);
 saved.startScenario(idx, true);
 const hintOnFirstTry = saved.G.hinted;
 saved.endGame(1, 'scenario');
+const kept = (k) => { const v = JSON.parse(localStorage.getItem(k)); delete v._w; return v; }; // (without the marks of the store)
 const failed = JSON.parse(localStorage.getItem('sudam.fails'));
 saved.startScenario(idx, true);
 saved.endGame(0, 'scenario');
@@ -33,6 +34,6 @@ assert.equal(saved.pressAt(1, x, y, false, ...saved.scr(x, y), 1000), 'hold');
 for (let i = 0; i < 15; i++) saved.step(1 / 30);
 saved.releaseAt(1, false, 1500);
 assert.equal(saved.G.stats.dark, 1);
-assert.deepEqual(JSON.parse(localStorage.getItem('sudam.learn')), { press: 2, tap2: 2 });
-assert.deepEqual(JSON.parse(localStorage.getItem('sudam.hints')), { dark: 2, pick: 1 });
+assert.deepEqual(kept('sudam.learn'), { press: 2, tap2: 2 });
+assert.deepEqual(kept('sudam.hints'), { dark: 2, pick: 1 });
 console.log('lesson and gesture save recovery ok');

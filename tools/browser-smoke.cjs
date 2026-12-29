@@ -470,6 +470,7 @@ async function run() {
     // Release the first WebGL renderer before starting the independent fixtures.
     await page.close();
     await require('./destructive-confirm-smoke.cjs')(browser);
+    await require('./sync-consent-smoke.cjs')(browser);
     // A device that cannot keep anything (private mode, storage full) still plays, and says so once, on the title.
     {
       const p2 = await browser.newPage({ viewport: { width: 844, height: 390 } });

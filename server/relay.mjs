@@ -23,7 +23,7 @@ export const reach = (ms, rd) => (ms >= 40000 ? Infinity : (75 + 15 * ms / 1000)
 //   minV          the oldest link version let in
 //   ticket(t)     the player's id for a ticket from the lobby, or 0 (with it, only signed-in players get in)
 //   nameOf(id), ratingOf(id) -> { r, rd }
-//   onStart(kind, a, b) -> game id;  onEnd(id, result, how, { reports, flags }) -> { rated, a: {before, after, rd}, b: {...} }
+//   onStart(kind, a, b, at) -> game id;  onEnd(id, result, how, { reports, flags, at }) -> { rated, a: {before, after, rd}, b: {...} }
 //   suspect(id)   true for a player not to be made the 판주 against a trusted one
 //   ipOf(req)     the caller's address
 export function startRelay(opts = PORT) {
@@ -34,20 +34,35 @@ export function startRelay(opts = PORT) {
   // per address: how many links at once; per link: how many messages a second (a game sends about twenty)
   const perIp = new Map(), MAX_LINKS = +process.env.MAX_LINKS || 20, MAX_RATE = 300;
   let draining = false;
+  // What the accounts say about a player is asked, never relied on: an answer that fails (the disk full, the file locked)
+  // must not stop two people from playing
+  const ask = (f, instead) => { try { return f(); } catch (e) { console.error('relay', e.message); return instead; } };
+  const suspect = (id) => !!(id && o.suspect && ask(() => o.suspect(id), false)), ratingOf = (id) => (id && o.ratingOf ? ask(() => o.ratingOf(id), null) : null), nameOf = (id) => (id && o.nameOf ? ask(() => o.nameOf(id), null) : null);
+  // The ledger: a game is written down when it starts and when it ends, and what could not be written stays here and is
+  // tried again until it is, whether or not the table still stands. Each entry is written in order: start, then end
+  const ledger = new Set(), LEDGER_MAX = 2000;
+  const settle = (e) => {
+    try {
+      if (!e.id) e.id = o.onStart ? o.onStart(e.kind, e.a, e.b, e.at) : null;
+      if (e.end) { const r = o.onEnd ? o.onEnd(e.id, e.end.result, e.end.how, { ...e.end.extra, at: e.end.at }) : null; ledger.delete(e); e.done = true; e.end.then(r); }
+      return true;
+    } catch (err) { if (!e.failed) console.error('a game could not be written down; it will be tried again:', err.message); e.failed = true; if (e.end) { ledger.delete(e); ledger.add(e); if (ledger.size > LEDGER_MAX) ledger.delete(ledger.values().next().value); } return false; }
+  };
 
   const begin = (room) => {
     // the 판주 is drawn by lot, unless just one of the two is not trusted (see accounts.suspect), or failing that just
     // one says it is a weak device: then the other runs the game
-    const [a, b] = room.seats, sa = !!(a.player && o.suspect && o.suspect(a.player)), sb = !!(b.player && o.suspect && o.suspect(b.player));
+    const [a, b] = room.seats, sa = suspect(a.player), sb = suspect(b.player);
     const host = sa !== sb ? (sa ? 1 : 0) : a.weak !== b.weak ? (a.weak ? 1 : 0) : randomInt(2), seed = randomInt(1, 60000);
     room.started = true; room.hostAt = Date.now(); room.startAt = Date.now();
     room.seats.forEach((s, i) => { s.role = i === host ? 'host' : 'guest'; });
     const H = room.seats[host], G = room.seats[1 - host];
     if (room.kind === 'quick' && H.player && G.player) { lastOpp.set(H.player, { id: G.player, at: Date.now() }); lastOpp.set(G.player, { id: H.player, at: Date.now() }); }
-    if (o.onStart && room.kind !== 'free') room.gameId = o.onStart(room.kind, H.player, G.player);
+    room.entry = o.onStart && room.kind !== 'free' ? { kind: room.kind, a: H.player, b: G.player, at: o.now ? o.now() : Date.now(), id: null, end: null } : null;
+    if (room.entry) settle(room.entry);
     for (const s of room.seats) {
-      const other = s === H ? G : H, rk = other.player && o.ratingOf ? o.ratingOf(other.player) : null;
-      tell(s.ws, { s: 'ready', role: s.role, seed, kind: room.kind, peer: o.nameOf && other.player ? o.nameOf(other.player) : null, peerRating: rk ? { r: Math.round(rk.r), rd: Math.round(rk.rd) } : null });
+      const other = s === H ? G : H, rk = ratingOf(other.player);
+      tell(s.ws, { s: 'ready', role: s.role, seed, kind: room.kind, peer: nameOf(other.player), peerRating: rk ? { r: Math.round(rk.r), rd: Math.round(rk.rd) } : null });
     }
   };
   // the game is over: work out the result from what the relay saw and what the devices reported, and record it once
@@ -63,10 +78,12 @@ export function startRelay(opts = PORT) {
       else { result = 'void'; how = 'none'; }
     }
     room.result = result;
-    if (!room.gameId || !o.onEnd) return;
+    const entry = room.entry; if (!entry || !o.onEnd || entry.end) return;
     const side = (w) => (w === 0 ? 'a' : w === 1 ? 'b' : w === -1 ? 'draw' : undefined), rh = room.reports.host, rg = room.reports.guest;
-    const r = o.onEnd(room.gameId, result, how, { reports: { a: rh && side(rh.w), b: rg && side(rg.w) }, flags: [...room.flags] });
-    if (r && r.rated) for (const s of room.seats) { const me = s.role === 'host' ? r.a : r.b; tell(s.ws, { s: 'rating', ...me }); s.rating = me; }
+    const seats = room.seats.map((s) => [s, s.role]); // (as they were in this game: a rematch draws the roles anew)
+    entry.end = { result, how, at: o.now ? o.now() : Date.now(), extra: { reports: { a: rh && side(rh.w), b: rg && side(rg.w) }, flags: [...room.flags] },
+      then: (r) => { if (r && r.rated) for (const [s, role] of seats) { const me = role === 'host' ? r.a : r.b; tell(s.ws, { s: 'rating', ...me }); s.rating = me; } } };
+    settle(entry);
   };
   const recordIfDue = (room, now) => { if (room.over && !room.recorded && now - room.overAt > REPORT_MS) record(room); };
   // A terminal host report is not the end of the guest's recovery window.
@@ -97,7 +114,7 @@ export function startRelay(opts = PORT) {
     ws.on('close', () => { const k = perIp.get(ip) - 1; if (k > 0) perIp.set(ip, k); else perIp.delete(ip); });
     if (n > MAX_LINKS) { tell(ws, { s: 'error', why: 'busy' }); ws.close(); return; }
     let rateAt = 0, rateN = 0;
-    const q = new URL(req.url, 'http://x').searchParams, key = q.get('seat') || '';
+    const q = (URL.parse(req.url, 'http://x') || new URL('http://x/')).searchParams, key = q.get('seat') || '';
     let code = (q.get('room') || '').slice(0, 16).toUpperCase();
     if (!/^[A-Z0-9]{3,16}$/.test(code)) { tell(ws, { s: 'error', why: 'room' }); ws.close(); return; }
     // every kind of device (web, Android, iOS) speaks the same link; what must match is its version. An app too old for
@@ -105,7 +122,7 @@ export function startRelay(opts = PORT) {
     const v = +q.get('v') || 0, weak = q.get('pw') === '0';
     if (o.minV && v < o.minV) { tell(ws, { s: 'error', why: 'version', need: o.minV }); ws.close(); return; }
     let player = 0;
-    if (o.ticket && !key) { player = o.ticket(q.get('ticket') || ''); if (!player) { tell(ws, { s: 'error', why: 'login' }); ws.close(); return; } }
+    if (o.ticket && !key) { player = ask(() => o.ticket(q.get('ticket') || ''), 0); if (!player) { tell(ws, { s: 'error', why: 'login' }); ws.close(); return; } }
     const kind = !o.ticket ? 'free' : q.get('quick') === '1' ? 'quick' : q.get('pub') === '1' ? 'open' : 'friend';
     let seat = null;
 
@@ -126,7 +143,7 @@ export function startRelay(opts = PORT) {
       for (const s of room.seats) if (s !== seat) tell(s.ws, { s: 'back', ...visit });
     } else {
       if (draining) { tell(ws, { s: 'error', why: 'restart' }); ws.close(); return; } // being restarted: no new games for a moment
-      const rk = player && o.ratingOf ? o.ratingOf(player) : null;
+      const rk = ratingOf(player);
       seat = { key: randomBytes(12).toString('hex'), ws, role: null, goneAt: 0, player, v, weak, r: rk ? rk.r : 1500, rd: rk ? rk.rd : 350, room: null };
       let room;
       if (kind === 'quick') {
@@ -135,7 +152,7 @@ export function startRelay(opts = PORT) {
         for (const r of waitingQuick()) { const d = fit(r, me, now); if (d < bd) { bd = d; best = r; } }
         room = best || { code: newCode(), kind, seats: [], at: now, started: false, over: false, hostAt: 0, reports: {}, flags: new Set() };
       } else {
-        room = rooms.get(code) || { code, kind, seats: [], at: Date.now(), started: false, over: false, hostAt: 0, reports: {}, flags: new Set(), nick: o.nameOf && player ? o.nameOf(player) : null, r: seat.r, rd: seat.rd };
+        room = rooms.get(code) || { code, kind, seats: [], at: Date.now(), started: false, over: false, hostAt: 0, reports: {}, flags: new Set(), nick: nameOf(player), r: seat.r, rd: seat.rd };
         if (room.kind === 'quick') { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; } // a quick table is not joined by its code
         if (room.seats.length >= 2 || room.started) { tell(ws, { s: 'error', why: 'full' }); ws.close(); return; }
         if (room.seats.length && room.seats[0].v !== v) { tell(ws, { s: 'error', why: 'version', need: Math.max(v, room.seats[0].v) }); if (room.seats[0].v < v) tell(room.seats[0].ws, { s: 'old', need: v }); ws.close(); return; }
@@ -163,7 +180,7 @@ export function startRelay(opts = PORT) {
           room.again = room.again || new Set(); room.again.add(seat.key);
           if (room.again.size < 2) { tell(other.ws, { s: 'again' }); return; }
           if (!room.recorded) record(room);
-          Object.assign(room, { over: false, recorded: false, loser: null, why: null, result: undefined, reports: {}, flags: new Set(), again: null, gameId: null, overAt: 0 });
+          Object.assign(room, { over: false, recorded: false, loser: null, why: null, result: undefined, reports: {}, flags: new Set(), again: null, entry: null, overAt: 0 });
           begin(room); return;
         }
         if (m && m.s === 'over') {
@@ -189,8 +206,10 @@ export function startRelay(opts = PORT) {
     ws.on('pong', () => { ws.alive = true; });
   });
 
+  let settleAt = 0, settleGap = 2000;
   const sweep = setInterval(() => {
     const now = Date.now();
+    if (ledger.size && now - settleAt > settleGap) { settleGap = wss.settle() ? Math.min(60000, settleGap * 2) : 2000; settleAt = Date.now(); } // (a locked file holds the server up at each try, so the tries grow rarer)
     // the queue: as the waits grow, pairs come within reach. The later of the two moves to the earlier one's table
     const wq = waitingQuick().sort((a, b) => a.at - b.at);
     const pairs = [];
@@ -223,9 +242,12 @@ export function startRelay(opts = PORT) {
   wss.openRooms = (player, v) => { const out = []; for (const [code, r] of rooms) if (r.kind === 'open' && !r.started && !r.over && r.seats.length === 1 && r.seats[0].ws && r.seats[0].player !== player && (!v || r.seats[0].v === v)) out.push({ code, nick: r.nick, since: r.at, r: Math.round(r.r), rd: Math.round(r.rd) }); return out.sort((a, b) => a.since - b.since).slice(0, 30); };
   // how many are waiting for a quick game, and how many games are being played (shown in the lobby)
   wss.counts = () => ({ waiting: waitingQuick().length, playing: wss.playing() });
+  // write down what is still in the ledger, up to the first that fails (it goes to the end, so one that never can be written
+  // does not stand in the way of the others); how many games are left in it
+  wss.settle = () => { for (const e of [...ledger]) if (!settle(e)) break; return ledger.size; };
   wss.playing = () => { let k = 0; for (const r of rooms.values()) if (r.started && !r.over) k++; return k; };
   // before a restart: take no new games and wait (up to ms) for those being played to end
-  wss.drain = (ms) => new Promise((res) => { draining = true; const until = Date.now() + ms, t = setInterval(() => { if (!wss.playing() || Date.now() > until) { clearInterval(t); for (const r of rooms.values()) for (const s of r.seats) tell(s.ws, { s: 'error', why: 'restart' }); res(); } }, 250); });
+  wss.drain = (ms) => new Promise((res) => { draining = true; const until = Date.now() + ms, t = setInterval(() => { if (!wss.playing() && !wss.settle() || Date.now() > until) { clearInterval(t); for (const r of rooms.values()) for (const s of r.seats) tell(s.ws, { s: 'error', why: 'restart' }); res(); } }, 250); });
   return wss;
 }
 if (import.meta.url === `file://${process.argv[1]}`) { startRelay(); console.log('relay on ' + PORT); }

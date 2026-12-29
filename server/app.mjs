@@ -2,19 +2,20 @@
 //   SUDAM_SECRET       "k1:<long random string>"; to change it, put the new one first: "k2:<new>,k1:<old>" (required outside tests)
 //   GOOGLE_CLIENT_IDS  the OAuth client ids of the web page, the Android app and the iOS app, comma separated (the first is the web's)
 //   APPLE_CLIENT_IDS   the same for Sign in with Apple (optional)
-//   SUDAM_DB           the SQLite file (default: in memory);  BACKUP_DIR  a folder for a daily copy of it (seven are kept)
+//   SUDAM_DB           the SQLite file (default: in memory);  BACKUP_DIR  a folder for a daily copy of it (three are kept; Fly's own snapshots of the disk, four days, hold them elsewhere: together the week the policy promises)
 //   ORIGINS            pages allowed to call the API, comma separated (default: the public site and the apps' own pages)
 //   PUBLIC_URL         where this server is reached from outside, for the links in e-mails
 //   UNDER14=1          lets children under 14 sign up with a guardian's consent by e-mail (off: everyone confirms being 14 or older)
 //   RESEND_API_KEY, MAIL_FROM   e-mail to guardians, needed for UNDER14
 //   CONTACT            the operator's e-mail address, shown on the page about deleting an account
 //   TERMS_VERSION, PRIVACY_VERSION, TERMS_URL, PRIVACY_URL   what a new player agrees to
+//   PROGRESS_FROM      from which day (2027-02-10) players may keep their progress on the server; the policy is announced 30 days ahead
 //   NET_MIN            the oldest game-link version still let in (older apps are told to update)
 //   DEV_LOGIN=1        lets a device sign in with a made-up id; refused when the server runs in production
 //   PORT               default 8787
 import http from 'node:http';
 import { randomBytes, createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync, unlinkSync, existsSync, renameSync } from 'node:fs';
 import { openDb, backupTo, DB_VERSION } from './db.mjs';
 import { accounts, googleVerifier, appleVerifier, keyring } from './auth.mjs';
 import { makeMailer } from './mail.mjs';
@@ -35,7 +36,9 @@ export function startApp(env = process.env, deps = {}) {
   if (prod && !googleIds.length) throw new Error('GOOGLE_CLIENT_IDS is not set');
   const origins = list(env.ORIGINS || 'https://hyoungshick.github.io,https://localhost,capacitor://localhost' + (prod ? '' : ',http://localhost'));
   const now = deps.now || (() => Date.now());
-  const legal = { terms: env.TERMS_VERSION || '2026-12-16', privacy: env.PRIVACY_VERSION || '2026-12-16', termsUrl: env.TERMS_URL || SITE + 'terms.html', privacyUrl: env.PRIVACY_URL || SITE + 'privacy.html' };
+  // the policy that lets progress be kept (privacy.html, 1. 다) takes effect on its day, and with it the feature
+  const PROGRESS_FROM = env.PROGRESS_FROM || '2027-02-10', progressOpen = () => now() >= Date.parse(PROGRESS_FROM + 'T00:00:00+09:00');
+  const legal = { terms: env.TERMS_VERSION || '2026-12-16', get privacy() { return env.PRIVACY_VERSION || (progressOpen() ? PROGRESS_FROM : '2026-12-16'); }, termsUrl: env.TERMS_URL || SITE + 'terms.html', privacyUrl: env.PRIVACY_URL || SITE + 'privacy.html' };
   const mail = deps.mail || makeMailer(env, { dev: dev || !!deps.test });
   const db = deps.db || openDb(env.SUDAM_DB);
   const under14 = env.UNDER14 === '1' && mail.ready;
@@ -58,12 +61,12 @@ export function startApp(env = process.env, deps = {}) {
   const okOrigin = (o) => !!o && (origins.includes(o) || dev && /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$/.test(o));
   const SAFE = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', ...(prod ? { 'strict-transport-security': 'max-age=31536000' } : {}) };
   const server = http.createServer(async (req, res) => {
-    const origin = req.headers.origin || '', url = new URL(req.url, 'http://x'), path = url.pathname;
+    const origin = req.headers.origin || '', url = URL.parse(req.url, 'http://x') || new URL('http://x/none'), path = url.pathname; // (an address such as '//' is no address)
     // behind Fly's proxy the caller's address comes in a header only the proxy can set
     const ip = ipOf(req);
     const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', ...SAFE, ...(okOrigin(origin) ? { 'access-control-allow-origin': origin, vary: 'Origin' } : {}) }); res.end(JSON.stringify(body)); };
     const html = (code, body) => { res.writeHead(code, { ...PAGE_HEADERS, ...(prod ? { 'strict-transport-security': 'max-age=31536000' } : {}) }); res.end(body); };
-    const readBody = async () => { const chunks = []; let len = 0; for await (const c of req) { const b = Buffer.isBuffer(c) ? c : Buffer.from(c); len += b.length; if (len > 8192) throw new Error('big'); chunks.push(b); } return Buffer.concat(chunks).toString('utf8'); };
+    const readBody = async (max = 8192) => { const chunks = []; let len = 0; for await (const c of req) { const b = Buffer.isBuffer(c) ? c : Buffer.from(c); len += b.length; if (len > max) throw new Error('big'); chunks.push(b); } return Buffer.concat(chunks).toString('utf8'); };
     try {
       if (over('all', ip, 300)) return send(429, { error: 'slow' });
       // ---- pages a guardian (or anyone) opens in a browser
@@ -89,9 +92,9 @@ export function startApp(env = process.env, deps = {}) {
       if (req.method === 'OPTIONS') { res.writeHead(okOrigin(origin) ? 204 : 403, okOrigin(origin) ? { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'GET,POST,DELETE', 'access-control-allow-headers': 'authorization,content-type', 'access-control-max-age': '600', vary: 'Origin' } : {}); res.end(); return; }
       if (origin && !okOrigin(origin)) return send(403, { error: 'origin' });
       let body = {};
-      if (req.method === 'POST') { try { const raw = await readBody(); body = raw ? JSON.parse(raw) : {}; if (!body || typeof body !== 'object') throw new Error('form'); } catch (_) { return send(400, { error: 'form' }); } }
+      if (req.method === 'POST') { try { const raw = await readBody(path === '/me/progress' ? 65536 : 8192); body = raw ? JSON.parse(raw) : {}; if (!body || typeof body !== 'object') throw new Error('form'); } catch (_) { return send(400, { error: 'form' }); } }
       const route = req.method + ' ' + path;
-      if (route === 'GET /config') return send(200, { v: 2, net: { min: netMin }, googleClientId: googleIds[0] || null, apple: !!verifiers.apple, dev, guardian: under14, legal });
+      if (route === 'GET /config') return send(200, { v: 2, net: { min: netMin }, googleClientId: googleIds[0] || null, apple: !!verifiers.apple, dev, guardian: under14, progress: progressOpen(), legal });
       if (route === 'GET /health') return send(200, { ok: true, db: DB_VERSION });
       if (route === 'POST /auth/nonce') { if (over('nonce', ip, 30)) return send(429, { error: 'slow' }); return send(200, { nonce: newNonce() }); }
       if (route === 'POST /auth/google' || route === 'POST /auth/apple') {
@@ -117,6 +120,14 @@ export function startApp(env = process.env, deps = {}) {
       if (route === 'POST /me/guardian/resend') { const r = await acc.guardianResend(me.id); return send(r.error ? 409 : 200, r); }
       if (route === 'POST /me/nick') { if (over('nick', me.id, 20, 3600000)) return send(429, { error: 'slow' }); const r = acc.setNick(me.id, body.nick); return send(r.error ? 409 : 200, r); }
       if (route === 'DELETE /me') return send(200, acc.remove(me.id, ip));
+      if (path === '/me/progress' || path === '/me/progress/on') {
+        if (over('progress', me.id, 60)) return send(429, { error: 'slow' });
+        if (route === 'DELETE /me/progress') return send(200, acc.progressOff(me.id));
+        if (!progressOpen()) return send(409, { error: 'soon' });
+        if (acc.canPlay(me.id)) return send(409, { error: acc.canPlay(me.id) });
+        const r = route === 'POST /me/progress/on' ? acc.progressOn(me.id) : route === 'GET /me/progress' ? acc.progress(me.id, +url.searchParams.get('v') || 0, +url.searchParams.get('g') || 0) : route === 'POST /me/progress' ? acc.saveProgress(me.id, body) : null;
+        return r ? send(r.error ? 409 : 200, r) : send(404, { error: 'none' });
+      }
       if (route === 'POST /me/restore') { const r = acc.restore(me.id); return send(r.error ? 409 : 200, r); }
       if (route === 'GET /me/export') { if (over('export', me.id, 5, 3600000)) return send(429, { error: 'slow' }); return send(200, acc.export(me.id)); }
       if (route === 'GET /rooms') { if (over('rooms', me.id, 60)) return send(429, { error: 'slow' }); return send(200, { rooms: relay.openRooms(me.id, +url.searchParams.get('v') || 0), ...relay.counts() }); }
@@ -126,14 +137,23 @@ export function startApp(env = process.env, deps = {}) {
     } catch (e) { console.error(e); return send(500, { error: 'server' }); }
   });
   const ipOf = (req) => (env.FLY_APP_NAME || env.TRUST_PROXY === 'fly') && req.headers['fly-client-ip'] || req.socket.remoteAddress || '';
-  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, ratingOf: (id) => acc.rating(id), onStart: (kind, a, b) => acc.gameStart(kind, a, b), onEnd: (id, result, how, extra) => acc.gameEnd(id, result, how, extra), suspect: (id) => acc.suspect(id), nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
+  const relay = startRelay({ server, path: '/play', ticket: useTicket, minV: netMin, ipOf, ratingOf: (id) => acc.rating(id), now, onStart: (kind, a, b, at) => acc.gameStart(kind, a, b, at), onEnd: (id, result, how, extra) => acc.gameEnd(id, result, how, extra), suspect: (id) => acc.suspect(id), nameOf: (id) => { const p = acc.view(id); return p ? p.nick : null; } });
   // housekeeping once a minute; a copy of the database once a day
-  let lastBackup = '';
+  let lastBackup = '', backupAt = 0;
   const backup = () => {
-    const dir = env.BACKUP_DIR; if (!dir || !env.SUDAM_DB) return; const day = new Date(now()).toISOString().slice(0, 10); if (day === lastBackup) return; lastBackup = day;
-    try { mkdirSync(dir, { recursive: true }); const f = dir + '/sudam-' + day + '.db'; if (!existsSync(f)) backupTo(db, f); const old = readdirSync(dir).filter((n) => /^sudam-\d{4}-\d\d-\d\d\.db$/.test(n)).sort().slice(0, -7); for (const n of old) unlinkSync(dir + '/' + n); } catch (e) { console.error('backup', e.message); }
+    const dir = env.BACKUP_DIR, day = new Date(now()).toISOString().slice(0, 10); if (!dir || !env.SUDAM_DB || day === lastBackup || now() < backupAt) return;
+    // written beside its place and moved there whole: a copy cut short (the disk full, the server stopped) is never taken
+    // for a good one, does not push a good one out, and is made again a little later the same day
+    const f = dir + '/sudam-' + day + '.db', part = f + '.part';
+    try {
+      mkdirSync(dir, { recursive: true });
+      for (const n of readdirSync(dir)) if (n.endsWith('.part')) unlinkSync(dir + '/' + n);
+      if (!existsSync(f)) { backupTo(db, part); renameSync(part, f); }
+      const old = readdirSync(dir).filter((n) => /^sudam-\d{4}-\d\d-\d\d\.db$/.test(n)).sort().slice(0, -3); for (const n of old) unlinkSync(dir + '/' + n);
+      lastBackup = day;
+    } catch (e) { console.error('backup', e.message); backupAt = now() + 10 * 60000; try { unlinkSync(part); } catch (_) { /* none */ } }
   };
-  const tick = () => { try { acc.sweep(); backup(); } catch (e) { console.error('sweep', e); } };
+  const tick = () => { try { acc.sweep(); } catch (e) { console.error('sweep', e); } backup(); }; // (the one failing must not keep the other from its turn)
   const timer = setInterval(tick, 60000); timer.unref();
   return { server, relay, db, acc, mail, tick, listen: (port) => new Promise((r) => server.listen(port, () => r(server.address().port))), close: () => new Promise((r) => { clearInterval(timer); for (const c of relay.clients) c.terminate(); relay.close(); server.close(() => r()); server.closeAllConnections(); }) };
 }

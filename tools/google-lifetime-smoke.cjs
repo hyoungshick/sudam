@@ -17,6 +17,9 @@ async function googleLifetime(browser) {
     try {
       await page.addInitScript(order => {
         window.__gis = { draws: [], callbacks: [], consumed: [], loaders: [] };
+        // the game gives a request up after ten seconds; on a slow machine this test holds one back for longer than that,
+        // so here it is given a minute
+        const later = window.setTimeout; window.setTimeout = (f, ms, ...a) => later(f, ms === 10000 ? 60000 : ms, ...a);
         const oldFetch = window.fetch;
         window.fetch = async (...args) => {
           const res = await oldFetch(...args);

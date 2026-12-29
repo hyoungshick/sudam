@@ -14,7 +14,7 @@ const b = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const idToken = (claims, key = privateKey, head = { alg: 'RS256', kid: 'k1' }) => { const d = b(head) + '.' + b(claims); return d + '.' + createSign('RSA-SHA256').update(d).sign(key).toString('base64url'); };
 let clock = 1_800_000_000_000; const now = () => clock, MIN = 60000, DAY = 86400000;
 const outbox = [], mail = { ready: true, async send(m) { outbox.push(m); return true; } };
-const db = openDb(':memory:'), ENV = { GOOGLE_CLIENT_IDS: 'web-client,android-client,ios-client', SUDAM_SECRET: 'test-secret', ORIGINS: 'https://site.example' };
+const db = openDb(':memory:'), ENV = { PROGRESS_FROM: '2999-01-01', GOOGLE_CLIENT_IDS: 'web-client,android-client,ios-client', SUDAM_SECRET: 'test-secret', ORIGINS: 'https://site.example' };
 const app = startApp({ ...ENV, UNDER14: '1' }, { test: true, now, db, mail, fetchKeys: async () => ({ keys: [jwk], ttl: 3600000 }) });
 const port = await app.listen(0), base = 'http://localhost:' + port;
 // every call moves the clock four seconds on, so the rate limits (per minute) do not trip by accident

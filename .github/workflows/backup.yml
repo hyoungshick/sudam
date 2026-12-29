@@ -1,0 +1,31 @@
+name: Backup
+# once a day: is the server up, and is there a recent copy of its disk outside that disk? (Fly takes a snapshot daily, but
+# has been known to stop without a word.) A failed run is mailed to the owner of the repository by GitHub. It only reads,
+# except for the first step after a merge, which sets how long the snapshots are kept (fly.toml says so for new disks only)
+on:
+  schedule: [{ cron: '23 20 * * *' }]
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/backup.yml', 'fly.toml']
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      APP: hersoft-sudam
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      - run: curl -fsS --retry 5 --retry-all-errors "https://$APP.fly.dev/health"
+      - run: |
+          set -euo pipefail
+          keep=$(sed -n 's/^ *snapshot_retention = \([0-9]*\).*/\1/p' fly.toml)
+          for vol in $(flyctl volumes list -a "$APP" --json | jq -r '.[] | select(.attached_machine_id != null) | .id'); do
+            if [ "$GITHUB_REF" = refs/heads/main ]; then flyctl volumes update "$vol" -a "$APP" --snapshot-retention "$keep" --scheduled-snapshots=true > /dev/null; fi
+            flyctl volumes snapshots list "$vol" -a "$APP" --json > s.json
+            jq -r '.[] | "\(.created_at)  \(.status // "")  \(.size // .stored_size // "")"' s.json
+            age=$(jq -r '[.[] | select((.status // "created") == "created") | .created_at | sub("\\.[0-9]+"; "") | fromdateiso8601] | if length == 0 then 999 else ((now - max) / 3600 | floor) end' s.json)
+            echo "newest snapshot: $age hours old"
+            if [ "$age" -gt 48 ]; then echo "::error::no snapshot of the server's disk in the last 48 hours"; exit 1; fi
+          done
