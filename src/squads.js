@@ -4,7 +4,7 @@
 // join a friendly squad, or wait at the river), keeps its plan unless a clearly better one
 // appears, and travels in formation along a path that weighs terrain and enemy density.
 
-import { CELL, GW, GH, N, TC, TW, TH, W, H, SPEED, dist, clamp, cellIndex, riverX, dijkstra, flowDir } from './map.js';
+import { N, TC, TW, TH, SPEED, dist, cellIndex, riverX, dijkstra, flowDir } from './map.js';
 
 let ctx = null; // { G, MAP, walkable, sideOf, bits, CFG }
 export function initSquads(c) { ctx = c; }
@@ -13,11 +13,10 @@ const bitsOf = (m) => { let n = 0; while (m) { n += m & 1; m >>= 1; } return n; 
 let nextId = 1;
 
 export function newSquad(team, x, y) {
-  const sq = { id: nextId++, team, x, y, vx: 0, vy: 0, n: 0, cx: x, cy: y, k: 0, plan: null, think: 0.3, field: null, fieldKey: '', life: 0 };
+  const sq = { id: nextId++, team, x, y, vx: 0, vy: 0, n: 0, cx: x, cy: y, k: 0, plan: null, think: 0.3, field: null, life: 0 };
   ctx.G.squads.push(sq);
   return sq;
 }
-export const squadOf = (s) => s.sq ? ctx.G.squadById.get(s.sq) : null;
 
 // path fields are shared between squads that head for the same 40 px square, and rebuilt at most a few per frame
 function fieldTo(team, x, y) {
@@ -33,7 +32,7 @@ function fieldTo(team, x, y) {
 
 // ------------------------------------------------------------------ deciding
 function decide(sq, members) {
-  const { G, MAP, CFG } = ctx, tm = sq.team, foe = 1 - tm;
+  const { G, MAP } = ctx, tm = sq.team, foe = 1 - tm;
   const K = G.sides[tm].king, EK = G.sides[foe].king, n = members.length;
   const cand = [];
   const near = (x, y, r, team) => { let c = 0; for (const s of G.soldiers) if (s.team === team && (s.x - x) ** 2 + (s.y - y) ** 2 < r * r) c++; return c; };
@@ -103,7 +102,6 @@ function decide(sq, members) {
       best = null; for (const c of cand) if (c.kind !== 'king' && (!best || c.score > best.score)) best = c;
     }
   } else sq.kingSince = 0;
-  if (!sq.plan || best.kind !== sq.plan.kind || dist(best.x, best.y, sq.plan.x, sq.plan.y) > 60) sq.planT = ctx.G.time;
   sq.plan = best;
 }
 
@@ -120,7 +118,7 @@ export function updateSquads(dt) {
     if (!sq.n) continue;
     sq.cx = sq.sx / sq.n; sq.cy = sq.sy / sq.n;
     sq.think -= dt;
-    if (sq.force) { if (!sq.plan) { sq.plan = { kind: sq.force, x: 0, y: 0 }; sq.planT = G.time; } } // a direct order is kept
+    if (sq.force) { if (!sq.plan) sq.plan = { kind: sq.force, x: 0, y: 0 }; } // a direct order is kept
     else if (sq.think <= 0 && !(sq.pending > 0)) { sq.think = 0.9 + Math.random() * 0.4; decide(sq, sq.mem); }
     // where the body of the squad is: its middle, or, if that is no ground to stand on (soldiers on both banks have theirs in
     // the river), the soldier nearest to it. The leader point goes only from ground to ground, or it would stay in the water

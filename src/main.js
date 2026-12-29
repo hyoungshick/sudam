@@ -1,6 +1,6 @@
 // SUDAM (수담): real-time Go painted in ink wash. Game rules, drawing, input and the computer opponent.
 import * as THREE from 'three';
-import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, mapSpec, playableMapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
+import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, playableMapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
 import { AU } from './audio.js';
 import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
@@ -9,7 +9,7 @@ import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squ
 import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
-import { Scope, ENDED, isStale } from './life.js';
+import { Scope, ENDED } from './life.js';
 import { put, putJSON, stash, drop, read, onStoreFail, probeStore, storeFailed, loadRecord, saveRecord, shareRecord, eraseRecord, onStoreChange } from './store.js';
 import { pack, unpack } from './pack.js';
 import { makeSync, syncKnown } from './progress.js';
@@ -42,8 +42,6 @@ if (+Q.get('march')) CFG.march = +Q.get('march'); if (+Q.get('run')) CFG.run = +
 // ki income and the army cap, for tuning (?kiregen= ?kiterr= ?kiflag= ?cap=)
 for (const [q, k] of [['reach', 'closeReach'], ['kiregen', 'kiRegen'], ['kiterr', 'kiTerr'], ['kiencl', 'kiEncl'], ['kiflag', 'kiFlag'], ['cap', 'cap']]) if (+Q.get(q)) CFG[k] = +Q.get(q);
 const $ = (id) => document.getElementById(id);
-const show = (id) => $(id).classList.remove('hidden');
-const hide = (id) => $(id).classList.add('hidden');
 
 // ===================================================================== pigments and teams
 const PIGMENTS = [
@@ -466,7 +464,6 @@ function buildWorld() {
     b.position.set(toX(rx), 0, toZ(by)); group.add(b);
   }
   // stepping stones across the ford
-  const stoneM = toonM(0x77736b);
   // stepping stones across the whole width of the ford, a few rows deep, so the crossing reads at a glance
   const fr = mulberry32(31);
   const fordM = toonM(0xa29d92);
@@ -726,7 +723,7 @@ function newGame(mode, keepMap, opts) {
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
     infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), encl: new Uint8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1, passNew: [0, 0],
-    flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0, atk: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
+    flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0, atk: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
     ai: [0, 1].map(() => ({ t: 0, next: 1.0 + Math.random() * 0.5, cmdT: 10 + Math.random() * 2 }))
   };
   // nigiri: the golden line starts on the 선수 side and settles that side first; 후수 receives 덤
@@ -743,7 +740,6 @@ function newGame(mode, keepMap, opts) {
   G.ai.forEach((a, tm) => {
     const q = Q.get('ai' + tm) || (tm === 1 ? wantStyle : null);
     a.sty = (own(STYLES, q) && STYLES[q]) || (tm === 1 && mode === 'ai' && !AUTOPLAY ? STYLES[keys[(Math.random() * keys.length) | 0]] : STYLES.balanced);
-    a.styKey = keys.find((k) => STYLES[k] === a.sty);
     a.lvN = clamp(+Q.get('lv' + tm) || (tm === 1 ? (sc && sc.ai ? sc.ai.level : opp ? opp.level : opts.level) : 0) || 3, 1, 5); a.lv = LEVELS[a.lvN];
     // an opponent is a level, a thinking time and a temperament on top of a base style
     const o = Q.get('opp' + tm) ? OPPONENTS.find((x) => x.id === Q.get('opp' + tm)) : tm === 1 && !Q.get('ai1') ? opp : null;
@@ -1405,7 +1401,6 @@ function landIfBoth(tm, mine, his) {
   let a = 0, b = 0; for (let c = 0; c < TN; c++) if (readL[c] === tm) a++; else if (readL[c] === 1 - tm) b++;
   return [a, b];
 }
-function landIf2(tm, pts) { return landIfBoth(tm, pts, null); }
 // a drop among the rival's soldiers may be lost: the more of them close by, the less it is worth (a squad slips away more easily)
 function candSafe(tm, c) {
   if (c.kind !== 'drop') return 1;
@@ -1502,15 +1497,6 @@ function wallCand(tm) {
   const L = pathLen(path); if (L > 520) return null;
   path.need = Math.ceil(L / 12) + 2; return path;
 }
-function aiReadLine(tm, n) {
-  const base = landNow(tm); let best = null, bs = 0;
-  for (let i = 0; i < n; i++) {
-    const path = wallCand(tm); if (!path || !path.every(([x, y]) => lineOK(tm, x, y)) || !canPlace(tm, path[0][0], path[0][1])) continue;
-    const g = landIf(tm, wallPts(path)) - base, sc = g / path.need;
-    if (g >= 10 && sc > bs) { bs = sc; best = path; }
-  }
-  return best;
-}
 // the longest stretch of a path that can be drawn without crossing closed ground (checked between the points too)
 function longestRun(tm, pts) {
   let best = [], cur = [];
@@ -1591,7 +1577,7 @@ function tick16(step) {
         const a = Math.random() * 6.28, r = 4 + Math.random() * 10; x = b.x + Math.cos(a) * r; y = b.y + Math.sin(a) * r; if (!walkable(x, y)) { x = b.x; y = b.y; }
         if (b.mode === 'hold') { const k = b.total - b.queue, rr = 10 * Math.sqrt(k + 0.5), aa = k * 2.39996 + (b.team ? Math.PI : 0); ax = b.x + Math.cos(aa) * rr; ay = b.y + Math.sin(aa) * rr; if (!walkable(ax, ay)) { ax = x; ay = y; } }
       }
-      G.soldiers.push({ id: sid(), team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, waitT: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0, line: !!b.anchors });
+      G.soldiers.push({ id: sid(), team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0, line: !!b.anchors });
       if (b.sq) { const sq = G.squads.find((q) => q.id === b.sq), so = G.soldiers[G.soldiers.length - 1]; so.sq = b.sq; if (sq) { so.k = sq.k++; sq.pending--; } }
       b.queue--; G.sides[b.team].pending--;
       if (b.anchors) splash(x, y, TEAMS[b.team].col, 2, 1.5, 0.7);
@@ -1809,7 +1795,7 @@ function checkGroups() {
   for (const gp of caught) {
     const set = new Set(gp), tm = gp[0].team; let cx = 0, cy = 0;
     for (const s of gp) { cx += s.x; cy += s.y; splash(s.x, s.y, INK, 4, 2.5, 1.1); splash(s.x, s.y, TEAMS[tm].col, 2, 2, 0.9); }
-    G.soldiers = G.soldiers.filter((s) => !set.has(s)); G.kos += gp.length; G.captured += gp.length;
+    G.soldiers = G.soldiers.filter((s) => !set.has(s)); G.captured += gp.length;
     // captured soldiers are prisoners: a point each for the captor, as in Go, plus ki
     if (1 - tm === 1 && gp.length >= 6) oppSays('capture');
     const d0 = leadDiff();
@@ -2070,7 +2056,7 @@ function updateGame(dt) {
     // the first time our own soldiers fall in numbers inside the rival's land, say why
     if (G.mode === 'ai' && !G.scen) { let n = 0; for (const s of gone) if (s.team === 0 && G.settled[tIndex(s.x, s.y)] === 1) n++; if (n) { G.foeKos = (G.foeKos || 0) + n; if (G.foeKos >= 8) hintOnce('foeLand', t('hint.foeLand'), 2); } }
     for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); inkMark(0, s.x, s.y, 2.2 + Math.random() * 1.5, Math.random() * 6.28, TEAMS[s.team].dark); AU.die(s.team, panOf(s.x)); const o = G.sides[1 - s.team]; o.ki = Math.min(CFG.kiMax, o.ki + 0.5); }
-    G.soldiers = G.soldiers.filter((s) => !gone.has(s)); G.kos += gone.size;
+    G.soldiers = G.soldiers.filter((s) => !gone.has(s));
   }
   G.fightRate += (fights - G.fightRate) * Math.min(1, dt * 1.2);
   // (bends toward its top instead of hitting it: a full board used to sit at 1 from the first minute to the last)
@@ -3062,7 +3048,7 @@ function scenarioAPI() {
     // the golden line kept away until a lesson comes to it (it is not seen and settles nothing)
     sweep: (on) => { G.noSweep = !on; }, speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
-    pause: () => { G.audioAt = null; G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
+    pause: () => { G.audioAt = null; G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
@@ -3074,7 +3060,6 @@ function scenarioAPI() {
       return snap(x0, y0);
     },
     can: (p) => !!p && canPlace(0, p.x, p.y),
-    liveLand: (tm) => landNow(tm),
     // can a person really draw this: a press at the start makes a wall (not a command), and every point is allowed
     drawable: (path) => !!path && path.length > 1 && canPlace(0, path[0][0], path[0][1]) && path.every(([x, y]) => lineOK(0, x, y)),
     // the seal spot in a box that would bring the most new land (checked against the real territory rule)
@@ -3098,25 +3083,13 @@ function scenarioAPI() {
       return best;
     },
     arc(cx, cy, r, a0, a1, n) { const o = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return o; },
-    // half circles leaning on our bank of the river, and on the top, bottom and left edges
-    riverArcs(y0, y1) { const o = []; for (let y = y0 * H; y <= y1 * H; y += 30) for (const r of [80, 100, 120]) o.push(this.arc(riverX(MAP, y) - CFG.riverHalf - 12, y, r, Math.PI * 0.5, Math.PI * 1.5, 14)); return o; },
+    // half circles leaning on the top, bottom and left edges
     edgeArcs() {
       const o = [], xr = (y) => riverX(MAP, y) - CFG.riverHalf - 140;
       for (let x = 160; x < xr(60); x += 40) for (const r of [80, 105]) o.push(this.arc(x, 34, r, Math.PI * 0.02, Math.PI * 0.98, 12));
       for (let x = 160; x < xr(H - 60); x += 40) for (const r of [80, 105]) o.push(this.arc(x, H - 34, r, Math.PI * 1.02, Math.PI * 1.98, 12));
       for (let y = 140; y < H - 140; y += 40) for (const r of [80, 105]) o.push(this.arc(34, y, r, -Math.PI * 0.48, Math.PI * 0.48, 12));
       return o;
-    },
-    // where two taps would move a band of ours: the spot nearest (x, y) with at least min of our movable soldiers
-    // (not walls, not the king's guards) within reach of it
-    moveSpot(x, y, min) {
-      let best = null, bd = 1e9;
-      for (let yy = 60; yy < H - 60; yy += 20) for (let xx = 60; xx < W - 60; xx += 20) {
-        if (!walkable(xx, yy)) continue;
-        let n = 0; for (const s of G.soldiers) if (s.team === 0 && s.mode !== 'wall' && !s.line && s.mode !== 'guard' && s.mode !== 'cmd' && dist(s.x, s.y, xx, yy) < MOVE_R * 0.8) n++;
-        const d = dist(xx, yy, x, y); if (n >= (min || 10) && d < bd) { bd = d; best = { x: xx, y: yy }; }
-      }
-      return best;
     },
     // soldiers of a side that a charge would send: on the rival's side and within reach of the rival king
     reach: (team, idle) => { const K = G.sides[1 - team].king; let n = 0; for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && !(idle && s.mode === 'free') && sideOf(s.x, s.y) !== team && dist(s.x, s.y, K.x, K.y) < CHARGE_R) n++; return n; },
@@ -3141,8 +3114,6 @@ function scenarioAPI() {
       }
       return this.near(p.x + dir * len, p.y);
     },
-    // how much of a circle is this team's land right now (the live map, before the golden line settles it)
-    landIn: (x, y, r, team) => { let n = 0, all = 0; for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) { const cx = tx * TC + TC / 2, cy = ty * TC + TC / 2; if ((cx - x) ** 2 + (cy - y) ** 2 > r * r || MAP.tBlock[ty * TW + tx]) continue; all++; if (G.live[ty * TW + tx] === team) n++; } return all ? n / all : 0; },
     moves: () => movesUsed(),
     // a rival with nobody thinking at home (noAI) still looks after his king: once a band of ours is near him he calls
     // soldiers to his side, between the king and the band, with whatever ki he has, a moment after he sees it
@@ -4065,7 +4036,7 @@ function landscapeSVG() {
   const peakPts = (cx, base, h, w, lean) => { const n = 26, pts = [[cx - w, base]]; for (let i = 1; i < n; i++) { const u = i / n, top = Math.sin(Math.PI * Math.pow(u, 1 + lean)) ** 1.35; pts.push([cx - w + u * 2 * w + (rnd() - 0.5) * 10, base - h * top * (0.9 + rnd() * 0.16)]); } pts.push([cx + w, base]); return pts; };
   const dPts = (pts) => 'M' + pts.map(([x, y]) => `${f(x)} ${f(y)}`).join(' L') + ' Z';
   // hemp-fibre strokes inside a peak: short, curved, thicker near the ridge
-  const cun = (pts, base, h, n) => { let d = ''; const top = Math.min(...pts.map((p) => p[1])); for (let i = 0; i < n; i++) { const k = 2 + Math.floor(rnd() * (pts.length - 4)), [x, y] = pts[k], len = 14 + rnd() * 34, dx = (rnd() - 0.5) * 10; d += `M${f(x + (rnd() - 0.5) * 8)} ${f(y + 4 + rnd() * (base - y) * 0.45)} q${f(dx)} ${f(len * 0.5)} ${f(dx * 0.4 + (rnd() - 0.5) * 6)} ${f(len)} `; } return d; };
+  const cun = (pts, base, h, n) => { let d = ''; for (let i = 0; i < n; i++) { const k = 2 + Math.floor(rnd() * (pts.length - 4)), [x, y] = pts[k], len = 14 + rnd() * 34, dx = (rnd() - 0.5) * 10; d += `M${f(x + (rnd() - 0.5) * 8)} ${f(y + 4 + rnd() * (base - y) * 0.45)} q${f(dx)} ${f(len * 0.5)} ${f(dx * 0.4 + (rnd() - 0.5) * 6)} ${f(len)} `; } return d; };
   const P = [[400, 580, 380, 190, 0.15, 0.62], [640, 590, 250, 150, -0.1, 0.5], [1100, 585, 330, 210, 0.05, 0.58], [1330, 600, 200, 140, -0.12, 0.42]].map(([cx, b, h, w, l, o]) => ({ pts: peakPts(cx, b, h, w, l), b, h, o }));
   const far = (() => { let d = 'M0 700 L0 440'; for (let i = 0; i <= 40; i++) d += ` L${f(i * 40)} ${f(440 - Math.abs(Math.sin(i * 0.55 + 1)) * 70 - rnd() * 30)}`; return d + ' L1600 700 Z'; })();
   const pine = (x, y, s, flip) => `<g transform="translate(${x} ${y}) scale(${flip ? -s : s} ${s})"><path d="M0 0 C-6 -40 12 -80 -2 -132 M-2 -132 C-22 -150 -58 -144 -84 -160 M0 -100 C22 -110 58 -102 86 -122 M-1 -116 C-14 -122 -34 -118 -46 -126" stroke="#201f23" stroke-width="6" fill="none" stroke-linecap="round"/>${[[-84, -162, 36], [-54, -150, 28], [86, -126, 34], [54, -112, 26], [-2, -140, 30], [-46, -128, 22]].map(([a, b, r]) => `<ellipse cx="${a}" cy="${b}" rx="${r}" ry="${(r * 0.3).toFixed(0)}" fill="#26252a" opacity=".82"/>`).join('')}</g>`;
@@ -4384,7 +4355,6 @@ function tutorSay(key, opt) {
   if (!G || (opt.current && !opt.current()) || (opt.intro && (G.over || G.hintRequested))) return;
   // the lines may still be loading at the very start of the first game: try again shortly rather than lose the line
   if (!Object.keys(TUTL).length && (opt.tries || 0) < 20) {
-    const lesson = G;
     G.life.later(() => { if (!G.over) tutorSay(key, { ...opt, tries: (opt.tries || 0) + 1 }); }, 250);
     return;
   }

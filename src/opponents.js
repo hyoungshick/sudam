@@ -103,26 +103,6 @@ const ART = {
     F('M38 41 L40 13 Q50 10 60 13 L62 41 Z', INK, 0.82, 'filter="url(#brush)"') +
     `<ellipse cx="50" cy="41" rx="36" ry="6.5" fill="${INK}" opacity=".8" filter="url(#brush)"/>` +
     `<ellipse cx="50" cy="40" rx="30" ry="3.6" fill="#5a5650" opacity=".35"/>`,
-  maehwa: () =>
-    L('M18 98 L84 56', 3, 'opacity=".85"') + L('M77 55 L86 63', 3.6) + L('M84 56 L93 50', 2.6) +
-    robe('#2f4b8c', 0.5) + L('M42 74 L50 84 L58 74', 1.8) +
-    `<circle cx="50" cy="28" r="8.5" fill="${INK}" opacity=".9" filter="url(#brush)"/>` + L('M36 25 L66 30', 2.2, 'stroke="#b8892f"') + `<circle cx="66" cy="30" r="1.8" fill="#b3352a"/>` +
-    F('M30 52 Q28 30 50 29 Q71 29 70 50 Q66 38 50 38 Q35 40 30 52 Z', INK, 0.88, 'filter="url(#brush)"') +
-    face(50, 53, 17, 19) +
-    F('M33 50 Q35 36 50 36 Q66 36 67 50 Q62 41 50 41 Q38 41 33 50 Z', INK, 0.9) +
-    L('M39 52 l8 1.5', 2.2) + L('M53 53.5 l8 -1.5', 2.2) + `<circle cx="43.5" cy="55.5" r="1.6" fill="${INK}"/><circle cx="56.5" cy="55.5" r="1.6" fill="${INK}"/>` +
-    F('M46 64 Q50 66.5 54 64 Q50 63 46 64 Z', '#b3352a', 0.9) +
-    [[20, 24], [14, 36], [26, 34]].map(([x, y]) => `<g fill="#b3352a" opacity=".75">${[0, 1, 2, 3, 4].map((k) => `<circle cx="${(x + Math.cos(k * 1.2566) * 3).toFixed(1)}" cy="${(y + Math.sin(k * 1.2566) * 3).toFixed(1)}" r="2.2"/>`).join('')}</g><circle cx="${x}" cy="${y}" r="1" fill="#b8892f"/>`).join('') +
-    L('M10 30 Q18 26 22 20 M22 34 Q24 28 18 24', 1.4, 'opacity=".7"'),
-  janggun: () =>
-    robe('#8c3b2c', 0.5) +
-    [0, 1, 2].map((r) => [0, 1, 2, 3, 4, 5].map((k) => L(`M${20 + k * 11 + (r % 2) * 5} ${80 + r * 7} q5 5 10 0`, 1.2, 'opacity=".7"')).join('')).join('') +
-    face(50, 55, 18, 19, '#e4cfae') +
-    L('M36 51 l10 3', 3.4) + L('M54 54 l10 -3', 3.4) + `<circle cx="42" cy="57" r="1.8" fill="${INK}"/><circle cx="58" cy="57" r="1.8" fill="${INK}"/>` +
-    F('M34 62 Q36 80 50 82 Q64 80 66 62 Q58 70 50 69 Q42 70 34 62 Z', INK, 0.8, 'filter="url(#wash)"') + L('M43 66 q7 -3 14 0', 2) +
-    F('M28 48 Q30 26 50 24 Q70 26 72 48 L66 46 Q62 34 50 33 Q38 34 34 46 Z', '#3b3833', 0.9, 'filter="url(#brush)"') +
-    L('M27 48 Q50 40 73 48', 2.6) + L('M50 24 L50 16', 2.4) +
-    F('M50 17 Q40 10 43 4 Q50 11 57 4 Q60 10 50 17 Z', '#b3352a', 0.85, 'filter="url(#wash)"') + `<circle cx="50" cy="17" r="2.4" fill="#b8892f"/>`,
   guksu: () =>
     robe('#9aa3a8', 0.45) +
     face(50, 48, 17, 19) +

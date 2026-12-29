@@ -8,7 +8,6 @@ export const TC = 20, TW = W / TC, TH = H / TC, TN = TW * TH;
 export const T = { GRASS: 0, MOUNT: 1, RIVER: 2, BRIDGE: 3, STONE: 4, FOREST: 5, FORD: 6, EDGE: 7 };
 // walking speed per terrain (0 = impassable)
 export const SPEED = [1, 0.45, 0, 1, 0.9, 0.7, 0.3, 0]; // a ford is waded: well under half the pace of a bridge
-export const TERRAIN_NAME = ['들', '산', '강', '다리', '돌밭', '숲', '여울', '끝'];
 
 export const CFG = {
   // 400 soldiers a side (at first 300, about the number of stones a full Go game puts on the board)

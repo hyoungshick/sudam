@@ -71,8 +71,8 @@ const SCENES = {
           for (let p = 0; p < 4; p++) for (const [x0, x1, n] of [[8, 14, 5], [26, 44, 6], [55, 84, 9]]) for (let c = x0; c < x1; c++) ev.push([0.1 + p * 4.8 + c / 90 * 4.8, () => AU.settle(0, 0.4 + 0.2 * Math.sin(c), c / 45 - 1, n)]);
         }
         if (S.noMusic) for (const k of ['lead', 'pad', 'arpeggio', 'groove', 'outdoors']) AU[k] = () => {};
-        if (S.noMusic) { AU.music.disconnect(); AU.drumIn.disconnect(); AU.bus.disconnect(); const ps = AU.playStep; AU.playStep = function (s, t) { this.playSettle(t, 0.085, this.chordNow()); this.playFx(t, this.chordNow()); }; }
-        if (S.muteVoice) { const sv = AU.sfx; AU.sfx = AU.ctx.createGain(); }
+        if (S.noMusic) { AU.music.disconnect(); AU.drumIn.disconnect(); AU.bus.disconnect(); AU.playStep = function (s, t) { this.playSettle(t, 0.085, this.chordNow()); this.playFx(t, this.chordNow()); }; }
+        if (S.muteVoice) AU.sfx = AU.ctx.createGain();
         const tick = () => {
           const now = off.currentTime; if (S.I) for (const [t, v] of S.I) if (now >= t) AU.intensity = v;
           if (S.climaxAt && now >= S.climaxAt) AU.climax = true; if (S.countAt && now >= S.countAt) AU.countdown = true;

@@ -55,7 +55,7 @@ async function fuzz(browser, seed, steps) {
         const shown = [...document.querySelectorAll('section, div')].filter((el) => el.id && !el.classList.contains('hidden') && ['title','maps','roster','setup','scen','online','opts','rules','over','pause'].includes(el.id)).map((el) => el.id);
         window.__fz.voices.push({ k, shown, game: !!G, over: !!(G && G.over) }); return say(k, ...a); };
     });
-    const controls = () => page.evaluate(() => { for (const el of document.querySelectorAll('[data-fz]')) delete el.dataset.fz; return [...document.querySelectorAll('button, [role=button], .card, .opp-card, .scen-card, .opp')]
+    const controls = () => page.evaluate(() => { return [...document.querySelectorAll('button, [role=button], .card, .opp-card, .scen-card, .opp')]
       .filter((b) => { if (b.disabled || b.closest('.hidden')) return false; const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).pointerEvents !== 'none'; })
       .filter((b) => !b.closest('a[href]') && !['oPrivacy', 'oPpol', 'oOss', 'oAbout', 'nExport'].includes(b.id))
       .map((b, k) => { const r = b.getBoundingClientRect(); return [k, b.id || b.className, Math.round(r.x + r.width / 2), Math.round(r.y + Math.min(r.height / 2, 20))]; }); });
@@ -78,13 +78,9 @@ async function fuzz(browser, seed, steps) {
       } else if (a < 45) {
         // a visible, enabled control
         const ids = await controls();
-        if (false) await page.evaluate(() => [...document.querySelectorAll('button, [role=button], .card, .opp-card, .scen-card')]
-          .filter((b) => { if (b.disabled || b.closest('.hidden')) return false; const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && getComputedStyle(b).visibility !== 'hidden' && getComputedStyle(b).pointerEvents !== 'none'; })
-          .filter((b) => !b.closest('a[href]') && !['oPrivacy', 'oPpol', 'oOss', 'oAbout', 'nExport'].includes(b.id))
-          .map((b, k) => { b.dataset.fz = String(k); return [k, b.id || b.className]; }));
         if (!ids.length) { what = 'noButton'; }
         else {
-          const [k, name, cx, cy] = ids[rnd(ids.length)];
+          const [, name, cx, cy] = ids[rnd(ids.length)];
           const jank = rnd(4) === 0;
           what = 'click ' + name + (jank ? ' (busy)' : '');
           const click = page.mouse.click(cx, cy).catch(() => {});
