@@ -190,9 +190,6 @@
   .stamp.todo { background: none; border: 1px dashed var(--line); }
   .card .tg { position: absolute; top: 8px; right: 8px; font-size: 10px; color: var(--seal); border: 1px solid rgba(179,53,42,0.4); border-radius: 2px; padding: 0 4px; }
   .card.locked { opacity: 0.4; cursor: default; }
-  .goalbox { border-left: 3px solid var(--seal); padding: 4px 0 4px 10px; font-size: 13px; }
-  .goalbox b { display: block; font-size: 15px; }
-  .goalbox span { color: var(--ink3); font-size: 11px; }
 
   /* ---------- rulebook */
   #rules .book { position: relative; width: min(820px, 100%); height: min(380px, 100%); display: grid; grid-template-rows: auto 1fr auto; padding: 12px 18px 10px; }
@@ -200,7 +197,6 @@
   .book-head .eyebrow { margin-left: auto; }
   .pages { position: relative; overflow: hidden; margin-top: 8px; }
   #pages { touch-action: pan-y; }
-  body:not(.pc) .pc-only { display: none; }
   html, body { overscroll-behavior: none; } /* no swipe-back or pull-to-refresh inside the game */
   .page { position: absolute; inset: 0; display: grid; grid-template-columns: 44% 1fr; gap: 18px; align-items: center; opacity: 0; transform: translateX(16px); transition: opacity 0.25s, transform 0.25s; pointer-events: none; overflow: auto; }
   .page.on { opacity: 1; transform: none; pointer-events: auto; }
@@ -315,11 +311,6 @@
   #lead.end { font-size: 13px; background: rgba(247,241,228,0.95); }
   #lead.warn { color: #fff; background: #a5281c; animation: leadWarn 0.9s ease-in-out infinite alternate; }
   @keyframes leadWarn { from { opacity: 0.75; } to { opacity: 1; } }
-  #goal { position: absolute; top: max(60px, calc(env(safe-area-inset-top) + 56px)); left: 50%; transform: translateX(-50%); font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 3px; background: rgba(247,241,228,0.92); border: 1px solid rgba(179,53,42,0.35); color: var(--ink); white-space: nowrap; display: none; }
-  #goal b { color: var(--seal); margin-right: 6px; }
-  #goal.mission.done { text-decoration: line-through; text-decoration-color: var(--seal); text-decoration-thickness: 2px; opacity: 0.75; }
-  #goal.mission.done::after { content: ' ✓'; color: var(--seal); text-decoration: none; display: inline-block; margin-left: 4px; }
-  #goal.mission.miss { opacity: 0.45; }
   #topBtns { position: absolute; top: max(8px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right)); display: flex; gap: max(6px, calc(var(--hit) - 36px)); pointer-events: auto; }
   .ibtn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: rgba(247,241,228,0.88); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
   .ibtn svg { width: 18px; height: 18px; stroke: var(--ink); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -580,7 +571,6 @@
   <div id="timer" class="brush">3:00</div>
   <div class="gain brush" id="gainL"></div><div class="gain brush" id="gainR"></div>
   <div id="cd" class="brush"></div>
-  <div id="goal"></div>
   <div id="lead"></div>
   <div id="bigCap"><div id="bcTitle" class="brush"></div><div id="bcLine"></div><div id="bcSwing"></div><div id="bcBest"></div></div>
   <div id="topBtns">
@@ -687,16 +677,6 @@
     <div class="cards" id="scenCards"></div>
   </div>
 </div>
-<div class="screen hidden scrim" id="brief">
-  <div class="panel sheet" style="width:min(600px,100%)">
-    <button data-ta="a09" class="x" data-back aria-label="닫기">×</button>
-    <div class="sheet-head"><div><div class="eyebrow" id="bNo"></div><h2 class="sheet-title brush" id="bTitle"></h2></div></div>
-    <p id="bText" style="margin:0 0 10px;font-size:14px;line-height:1.7;word-break:keep-all"></p>
-    <div class="goalbox"><b id="bGoal"></b><span id="bTime"></span><br><span id="bStarRule"></span></div>
-    <div class="actions"><button data-t="k028" class="btn ghost" data-back>목록</button><button data-t="k029" class="btn" id="bStart">시작</button></div>
-  </div>
-</div>
-
 <!-- ======================= rulebook -->
 <div class="screen hidden scrim" id="rules">
   <div class="panel book">

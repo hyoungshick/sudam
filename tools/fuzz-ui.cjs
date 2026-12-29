@@ -11,7 +11,7 @@
 //   - match voices are not heard where there is no match (title, lists, setup)
 const assert = require('node:assert/strict');
 const BASE = process.env.SUDAM_URL || 'http://127.0.0.1:8231/';
-const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
+const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online'];
 const QUIET = new Set(['title', 'maps', 'roster', 'setup', 'scen', 'online', 'opts', 'rules']);
 const PROGRESS = ['sudam.scen', 'sudam.opp', 'sudam.learn'];
 
