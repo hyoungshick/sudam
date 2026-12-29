@@ -5,7 +5,7 @@ import { putJSON, drop } from './store.js';
 import { Scope, ENDED, isStale } from './life.js';
 const KEY = 'sudam.session', OPEN = /^\/(auth\/(google|apple|dev|refresh|nonce)|config)$/;
 // Only these responses carry an authoritative live profile; /me/export is an archive.
-const PROFILE_WRITES = new Set(['POST /me/consent', 'POST /me/guardian/resend', 'POST /me/nick', 'DELETE /me', 'POST /me/restore']);
+const PROFILE_WRITES = new Set(['POST /me/consent', 'POST /me/guardian/resend', 'POST /me/nick', 'DELETE /me', 'POST /me/restore', 'POST /me/progress/on', 'DELETE /me/progress']);
 export const PLATFORM = (() => { try { const c = window.Capacitor; return c && c.isNativePlatform && c.isNativePlatform() ? c.getPlatform() : 'web'; } catch (_) { return 'web'; } })();
 export function makeAccount(api) {
   const A = { api, access: null, refresh: null, player: null, config: null };
@@ -130,6 +130,10 @@ export function makeAccount(api) {
   A.signOutOthers = () => call('POST', '/auth/logout-others', {});
   A.remove = async () => { const g = generation, r = await call('DELETE', '/me'); if (r.gone && g === generation) clear(); return r; };
   A.restore = () => call('POST', '/me/restore', {});
+  A.progress = (v, g) => call('GET', '/me/progress?v=' + v + '&g=' + g);
+  A.saveProgress = (b) => call('POST', '/me/progress', b);
+  A.progressOn = () => call('POST', '/me/progress/on', {});
+  A.progressOff = () => call('DELETE', '/me/progress');
   A.export = () => call('GET', '/me/export');
   A.ws = () => api.replace(/^http/, 'ws') + '/play';
   return A;

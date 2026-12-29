@@ -97,6 +97,8 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
                 FROM games WHERE (a = ? OR b = ?) AND ended_at IS NOT NULL AND rated >= ?`),
     myGames: P(`SELECT g.*, pa.nick an, pb.nick bn FROM games g LEFT JOIN players pa ON pa.id = g.a LEFT JOIN players pb ON pb.id = g.b
                 WHERE (g.a = ? OR g.b = ?) AND g.ended_at IS NOT NULL ORDER BY g.ended_at DESC LIMIT ?`),
+    prog: P('SELECT * FROM progress WHERE player = ?'), addProg: P("INSERT OR IGNORE INTO progress (player, g, v, data, saves, at) VALUES (?, ?, ?, '{}', '[]', ?)"), setProg: P('UPDATE progress SET v = ?, data = ?, saves = ?, at = ? WHERE player = ?'), delProg: P('DELETE FROM progress WHERE player = ?'),
+    strayProg: P('DELETE FROM progress WHERE player IN (SELECT id FROM players WHERE deleted_at IS NOT NULL)'),
     log: P('INSERT INTO audit (at, player, what, detail, ip) VALUES (?, ?, ?, ?, ?)'), logOf: P('SELECT at, what, detail FROM audit WHERE player = ? ORDER BY id'), oldLog: P('DELETE FROM audit WHERE at < ?'),
   };
   const ipHash = (ip) => (ip ? createHmac('sha256', keys.cur.key).update('ip:' + ip).digest('hex').slice(0, 24) : null);
@@ -104,7 +106,7 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
   const state = (p) => (p.status === 'new' ? 'consent' : p.status === 'pending' ? 'guardian' : p.delete_at ? 'leaving' : p.suspended_until > now() ? 'suspended' : !p.nick ? 'nick' : 'ok');
   const view = (p) => {
     if (!p) return null;
-    const s = state(p), a = aged({ r: p.rating, rd: p.rd, at: p.rated_at }, now()), v = { id: p.id, nick: p.nick, since: p.created_at, state: s, minor: !!p.minor, nickFree: !p.nick || !p.nick_at || now() - p.nick_at >= T.nick, rating: { r: Math.round(a.r), rd: Math.round(a.rd), games: p.rated_games } };
+    const s = state(p), a = aged({ r: p.rating, rd: p.rd, at: p.rated_at }, now()), v = { id: p.id, nick: p.nick, since: p.created_at, state: s, minor: !!p.minor, nickFree: !p.nick || !p.nick_at || now() - p.nick_at >= T.nick, rating: { r: Math.round(a.r), rd: Math.round(a.rd), games: p.rated_games }, progress: !!q.prog.get(p.id) };
     if (s === 'leaving') v.deleteAt = p.delete_at;
     if (s === 'suspended') { v.until = p.suspended_until; v.why = p.suspend_why || ''; }
     if (s === 'nick' && p.rename) v.renamed = true;
@@ -123,7 +125,7 @@ export function accounts(db, { keys, now = () => Date.now(), mail = { ready: fal
     const p = q.byId.get(id); if (!p) return;
     const until = wait === Infinity ? 8e15 : wait ? Math.max(now() + wait, p.suspended_until || 0) : 0;
     if (until) for (const i of q.idns.all(id)) q.addTomb.run(i.hash, until, wait === Infinity ? 'ban' : 'left');
-    q.delIdns.run(id); q.delAllS.run(id); q.delC.run(id); q.delG.run(id); q.forget.run(now(), id); log(id, 'purge', why);
+    q.delIdns.run(id); q.delAllS.run(id); q.delC.run(id); q.delG.run(id); q.delProg.run(id); q.forget.run(now(), id); log(id, 'purge', why);
   });
   const guardianLink = (kind, token) => publicUrl + '/guardian' + (kind === 'withdraw' ? '/withdraw' : '') + '?t=' + token;
   const sendGuardian = async (id, first) => {
@@ -240,8 +242,24 @@ Your consent was recorded. You can take it back at any time at the link above; t
     export(id) {
       const p = q.byId.get(id); if (!p) return null; const g = q.guard.get(id); log(id, 'export');
       return { player: { id: p.id, nick: p.nick, joined: p.created_at, nickChanged: p.nick_at, under14AtSignUp: !!p.minor, leavingAt: p.delete_at, suspendedUntil: p.suspended_until, suspendedWhy: p.suspend_why },
-        signIn: q.idns.all(id).map((i) => i.provider), consents: q.listC.all(id), rating: view(p).rating, games: A.games(id, 1000), devices: A.sessions(id, 0).map(({ here, ...s }) => s),
+        signIn: q.idns.all(id).map((i) => i.provider), consents: q.listC.all(id), progress: q.prog.get(id) ? JSON.parse(q.prog.get(id).data) : null, rating: view(p).rating, games: A.games(id, 1000), devices: A.sessions(id, 0).map(({ here, ...s }) => s),
         guardian: g ? { email: keys.open(g.email), name: g.name ? keys.open(g.name) : null, consentedAt: g.consented_at } : null, log: q.logOf.all(id) };
+    },
+    // ---- the progress of 익히기 and 혼자서, kept only for a player who turned it on (src/progress.js)
+    progressOn(id) { tx(db, () => { const t = now(); if (q.addProg.run(id, randomBytes(6).readUIntBE(0, 6), t, t).changes) q.addC.run(id, 'progress', legal.privacy, t); }); return { player: view(q.byId.get(id)) }; },
+    progressOff(id) { tx(db, () => { if (q.delProg.run(id).changes) q.addC.run(id, 'progress.off', legal.privacy, now()); }); return { player: view(q.byId.get(id)) }; },
+    progress(id, v, g) { const r = q.prog.get(id); return !r ? { error: 'off' } : r.v === v && r.g === g ? { v: r.v, g: r.g } : { v: r.v, g: r.g, data: JSON.parse(r.data) }; },
+    // b: { save (the mark of this write), g and v (the copy and version it was made from), data }. A write made from an older version is not
+    // taken: the device gets the newer copy, puts the two together and writes again. One already taken is not taken twice
+    saveProgress(id, b) {
+      const d = b.data; if (!d || typeof d !== 'object' || Array.isArray(d) || !/^[a-z0-9]{8,40}$/.test(b.save || '') || !Object.entries(d).every(([k, v]) => /^sudam\.[a-z]{2,12}$/.test(k) && v && typeof v === 'object' && !Array.isArray(v))) return { error: 'form' };
+      const text = JSON.stringify(d); if (text.length > 24000) return { error: 'big' };
+      return tx(db, () => {
+        const r = q.prog.get(id); if (!r) return { error: 'off' };
+        const saves = JSON.parse(r.saves); if (saves.includes(b.save)) return { v: r.v, g: r.g, data: JSON.parse(r.data), took: true };
+        if (r.v !== b.v || r.g !== b.g) return { v: r.v, g: r.g, data: JSON.parse(r.data), took: false };
+        const v = Math.max(now(), r.v + 1); q.setProg.run(v, text, JSON.stringify([...saves, b.save].slice(-30)), now(), id); return { v, g: r.g, took: true };
+      });
     },
     // ---- games and ratings
     rating(id) { const p = q.byId.get(id); return p ? aged({ r: p.rating, rd: p.rd, vol: p.vol, at: p.rated_at }, now()) : null; },
@@ -294,7 +312,7 @@ Your consent was recorded. You can take it back at any time at the link above; t
     // ---- housekeeping, once a minute
     sweep() {
       const t = now();
-      q.oldS.run(t, t - T.sessionMax); q.oldTomb.run(t); q.oldLog.run(t - T.audit); q.unsusp.run(t);
+      q.oldS.run(t, t - T.sessionMax); q.oldTomb.run(t); q.oldLog.run(t - T.audit); q.unsusp.run(t); q.strayProg.run();
       for (const r of q.leaving.all(t)) purge(r.id, 'left', T.rejoin);
       for (const r of q.lateG.all(t)) purge(r.player, 'guardian.timeout');
     },

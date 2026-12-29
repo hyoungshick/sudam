@@ -22,6 +22,8 @@ const CORE = [
   './src/own.js',
   './src/life.js',
   './src/store.js',
+  './src/pack.js',
+  './src/progress.js',
   './src/lang/en.js',
   './src/lang/ja.js',
   './src/lang/zh.js',

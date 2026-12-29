@@ -114,7 +114,7 @@ export function startRelay(opts = PORT) {
     ws.on('close', () => { const k = perIp.get(ip) - 1; if (k > 0) perIp.set(ip, k); else perIp.delete(ip); });
     if (n > MAX_LINKS) { tell(ws, { s: 'error', why: 'busy' }); ws.close(); return; }
     let rateAt = 0, rateN = 0;
-    const q = new URL(req.url, 'http://x').searchParams, key = q.get('seat') || '';
+    const q = (URL.parse(req.url, 'http://x') || new URL('http://x/')).searchParams, key = q.get('seat') || '';
     let code = (q.get('room') || '').slice(0, 16).toUpperCase();
     if (!/^[A-Z0-9]{3,16}$/.test(code)) { tell(ws, { s: 'error', why: 'room' }); ws.close(); return; }
     // every kind of device (web, Android, iOS) speaks the same link; what must match is its version. An app too old for

@@ -23,6 +23,7 @@ kill_timeout = "5m"         # on a new deploy the server lets running games (thr
 [mounts]
   source = "sudam_data"
   destination = "/data"
+  snapshot_retention = 4        # days; Fly copies the disk once a day to another place (checked by .github/workflows/backup.yml). With the three daily copies on the disk itself, nothing deleted lives longer than the week the privacy policy promises
 
 [http_service]
   internal_port = 8080

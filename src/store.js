@@ -27,6 +27,9 @@ export function flushStore() {
   return !waiting.size;
 }
 export const put = (k, v) => attempt(k, () => write(k, v));
+// something of use for a moment only (the board of the game being played): written if there is room, never waited for
+export const stash = (k, v) => { if (write(k, v)) return true; try { localStorage.removeItem(k); } catch (_) { /* unavailable */ } return false; };
+export const read = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 export const putJSON = (k, v) => put(k, JSON.stringify(v));
 // forget a key: the stored value, the copy before it, and a write still waiting (which would bring it back)
 export function drop(k) {
@@ -44,6 +47,7 @@ export function probeStore() { if (write('__probe', '1')) try { localStorage.rem
 const BOTH = { 'sudam.opp': (f) => (f === 'w' || f === 'l' ? 'add' : f === 's' ? 'max' : ''), 'sudam.scen': () => 'max', 'sudam.best': () => 'max' };
 const whole = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : 0);
 // base: what was stored when this window last looked; mine: this window's record; theirs: what is stored now
+export const mergeRecord = (k, base, mine, theirs) => merge(base, mine, theirs, BOTH[k] || (() => ''));
 function merge(base, mine, theirs, both) {
   const out = {};
   for (const f of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
@@ -57,9 +61,22 @@ function merge(base, mine, theirs, both) {
   return out;
 }
 const parse = (s) => { try { const v = JSON.parse(s); return isRecord(v) ? v : null; } catch (_) { return null; } };
-// what is stored under k now: {} for nothing, the copy before it if it cannot be read, null if storage does not answer
+// A window sees what another one stored only a moment later, so two that save within that moment both start from the older
+// record and the later write wipes the earlier one out. Each write is therefore signed: the record carries the marks of the
+// last writes that are in it (_w, seen only here), and a window remembers for a while what it wrote. When its mark is
+// missing from what is stored, its change was wiped out, and is made again on top.
+const MARKS = '_w', MARKS_MAX = 64, REMEMBER_MS = 15000, wrote = new Map(); // key -> [{ id, base, mine, at }]
+const self = Math.random().toString(36).slice(2, 8); let serial = 0;
+const lately = (k) => { const l = (wrote.get(k) || []).filter((o) => Date.now() - o.at < REMEMBER_MS); wrote.set(k, l); return l; };
+// what is stored under k now, with what was wiped out made again: { v, marks, again }. v is {} for nothing and the copy
+// before it if it cannot be read; null if storage does not answer
 function stored(k) {
-  try { const s = localStorage.getItem(k); return s === null ? {} : parse(s) || parse(localStorage.getItem(k + OLD)) || {}; } catch (_) { return null; }
+  try {
+    const s = localStorage.getItem(k); if (s === null) { wrote.delete(k); return { v: {}, marks: [], again: 0 }; } // (erased: nothing is brought back)
+    let v = parse(s) || parse(localStorage.getItem(k + OLD)) || {}, again = 0; const marks = Array.isArray(v[MARKS]) ? v[MARKS] : []; delete v[MARKS];
+    for (const o of lately(k)) if (!marks.includes(o.id)) { v = mergeRecord(k, o.base, o.mine, v); marks.push(o.id); again++; }
+    return { v, marks, again };
+  } catch (_) { return null; }
 }
 const BASE = new WeakMap(), LIVE = new Map(); // record -> base; key -> weak references to the records in memory
 const become = (rec, v) => {
@@ -71,22 +88,37 @@ const live = (k) => { const refs = LIVE.get(k) || new Set(), out = []; for (cons
 export function shareRecord(k, rec, base) {
   if (!LIVE.has(k)) LIVE.set(k, new Set()); live(k); LIVE.get(k).add(new WeakRef(rec)); BASE.set(rec, copy(base)); return rec;
 }
-export function loadRecord(k) { const v = stored(k) || {}; return shareRecord(k, v, v); }
-const pull = (k, rec) => { const now = stored(k); if (!now) return false; become(rec, merge(BASE.get(rec) || {}, copy(rec), now, BOTH[k] || (() => ''))); BASE.set(rec, now); return true; };
+export function loadRecord(k) { const v = stored(k)?.v || {}; return shareRecord(k, v, v); }
+const pull = (k, rec) => { const now = stored(k); if (now) { become(rec, mergeRecord(k, BASE.get(rec) || {}, copy(rec), now.v)); BASE.set(rec, copy(now.v)); } return now; }; // (a copy: rec takes parts of now.v over, and what this window changes in them must show against the base)
 export function saveRecord(k, rec) {
   return attempt(k, () => {
-    if (!pull(k, rec)) return false;
+    const op = { id: self + (++serial).toString(36), base: copy(BASE.get(rec)) || {}, mine: copy(rec), at: Date.now() }, now = pull(k, rec);
+    if (!now) return false;
     let before = null; try { before = localStorage.getItem(k); } catch (_) { /* unavailable */ }
-    if (!write(k, JSON.stringify(rec))) return false;
+    if (!write(k, JSON.stringify({ ...rec, [MARKS]: [...now.marks, op.id].slice(-MARKS_MAX) }))) return false;
+    if (!same(op.base, op.mine)) wrote.set(k, [...lately(k), op]);
     BASE.set(rec, copy(rec)); if (before !== null && parse(before)) write(k + OLD, before); // (no room for the copy is no failure)
+    saved?.(k);
     return true;
   });
 }
 // erase k here and in every record of it that is held in memory
-export function eraseRecord(k) { drop(k); for (const rec of live(k)) { become(rec, {}); BASE.set(rec, {}); } }
+export function eraseRecord(k) { drop(k); wrote.delete(k); for (const rec of live(k)) { become(rec, {}); BASE.set(rec, {}); } saved?.(k); }
+// what is stored under k, for progress.js; and another record in its place, here and in every window
+export const storedRecord = (k) => stored(k)?.v || null;
+export function replaceRecord(k, v) {
+  const recs = live(k), rec = recs[0] || loadRecord(k); pull(k, rec); become(rec, copy(v)); saveRecord(k, rec); // (pull first: what it is made from is what is stored now)
+  for (const o of recs.slice(1)) { become(o, copy(v)); BASE.set(o, copy(v)); }
+}
+// fn runs after a record was written or erased, here or in another window
+let saved = null; export function onStoreSaved(fn) { saved = fn; }
 // another window wrote: take over what it did (and fn, to show it)
 let told = null; export function onStoreChange(fn) { told = fn; }
-export function storeChanged(k) { let n = 0; for (const key of k ? [k] : LIVE.keys()) for (const rec of live(key)) if (pull(key, rec)) n++; if (n) told?.(k); }
+export function storeChanged(k) {
+  let n = 0;
+  for (const key of k ? [k] : [...LIVE.keys()]) { let lost = null; for (const rec of live(key)) { const now = pull(key, rec); if (now) n++; if (now?.again) lost = rec; } if (lost) saveRecord(key, lost); }
+  if (n) { told?.(k); saved?.(k); }
+}
 try {
   globalThis.addEventListener?.('storage', (e) => { if (!e.storageArea || e.storageArea === localStorage) storeChanged(e.key); });
   globalThis.addEventListener?.('pagehide', () => { if (waiting.size) flushStore(); });
