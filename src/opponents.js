@@ -16,14 +16,16 @@ export const OPPONENTS = [
     plan: '집은 다 지었으니, 이제 왕님 뵈러 가야겠다.', last: '아직 안 끝났어요! 다 같이 가자!',
     // creeps toward the king after a minute; looks at one part of the board at a time and sees a threat elsewhere late
     mind: { sig: 'creep', at: 60, sigDur: 25, focus: 0.75, delay: 3.5 } },
+  // he comes at the king in bands (squads), as every rival above him does: seven in ten of his soldiers used to walk to the king
+  // one behind the other and fall one by one. What ki piles up falls in one blow (mindBlow)
   { id: 'dolsoe', name: '돌쇠', role: '나무꾼', level: 2, think: [2.2, 3.4], style: 'raider',
-    sty: { charge: 0.9, deep: 0.6, guard: 6 },
+    sty: { charge: 0.9, deep: 0.6, guard: 6 }, lvx: { squads: true },
     about: '힘이 장사인 나무꾼. 손이 생각보다 먼저 나가 왕을 향해 곧장 달려옵니다. 집 단속은 허술합니다.',
     hello: '도끼질이나 수담이나 세게 내리치면 그만이오.', win: '허허, 왕부터 잡으면 되는 것을.', lose: '집 짓는 것도 배워야겠소.',
     draw: '허허, 힘이 꼭 같았소. 한 판 더 붙읍시다.',
     capture: '한 번에 쓸어 담았소!', kinghit: '왕 목덜미가 보이는구려!', danger: '이크, 우리 왕이!',
     plan: '자, 이제 한번 내리쳐 볼까!', last: '이판사판이다, 전부 왕한테로!',
-    mind: { sig: 'rush', at: 30, sigDur: 40, focus: 0.6, delay: 2.5, last: true } },
+    mind: { sig: 'rush', at: 30, sigDur: 40, focus: 0.6, delay: 2.5, blow: { every: 14, ki: 76 }, last: true } },
   // 박 훈장 reads his walls: six candidates, each against two of the rival's best replies
   { id: 'hunjang', name: '박 훈장', role: '서당 훈장', level: 3, think: [1.1, 1.9], reads: 6, reply: 2, style: 'builder',
     sty: { guard: 28, reserve: 22, charge: 0.25, chargeMin: 70 },

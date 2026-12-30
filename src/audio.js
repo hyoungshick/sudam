@@ -689,6 +689,12 @@ export const AU = {
   finished() { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.woodblock(t, 0.4); this.kung(t, 0.5); ch.slice(1).forEach((n, i) => this.glass(n + 24, t + 0.12 + i * 0.07, 0.03, (i - 1.5) * 0.3, 2.4, 0.8)); },
   flagUp(team, pan) { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(74); this.gong(t, 0.07, team ? 131 : 98); this.voiceAt(team, this.scn(d), t + SIXTEENTH / 2, 0.06, pan); this.voiceAt(team, this.scn(d + 2), t + SIXTEENTH, 0.05, pan); },
   flagDown(team, pan) { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(69); this.voiceAt(team, this.scn(d), t, 0.05, pan); this.voiceAt(team, this.scn(d - 3), t + SIXTEENTH, 0.05, pan); },
+  // a wide house undone: the string that closes a house (둥), let go downward. Lower and longer the more land went; the rival's loss is
+  // the same two notes high and light, so the ear knows whose ground it was
+  landLost(team, n, pan) {
+    if (!this.ok() || !this.fxRoom(5, 1.4)) return; const t = this.qTime(1), ch = this.chordNow(), w = Math.min(1, n / 60), foe = this.isFoe(team), up = foe ? 24 : 0;
+    [[ch[1], 0], [ch[0], 1]].forEach(([k, i]) => this.pluck((k < 43 ? k + 12 : k) + up, t + i * SIXTEENTH * 2, (foe ? 0.07 : 0.2) * (0.7 + 0.3 * w), pan * 0.5, this.sfx, !foe));
+  },
   // the charge: drums on the beat and the chord struck upward; an order: three steps of the scale, a flam apart
   charge(team, pan) { if (!this.ok()) return; const t = this.qTime(1), ch = this.chordNow(); this.buk(t, 0.35); this.deong(t + SIXTEENTH, 0.3); this.deong(t + SIXTEENTH * 2, 0.3); ch.slice(0, 4).forEach((n, i) => this.voiceAt(team, n + 24, t + i * SIXTEENTH / 3, 0.05, pan)); },
   cmd(team, pan) { if (!this.ok()) return; const t = this.qTime(1), d = this.deg(74); [0, 1, 2].forEach((k) => this.voiceAt(team, this.scn(d + k), t + k * SIXTEENTH / 2.5, 0.035, pan)); },
