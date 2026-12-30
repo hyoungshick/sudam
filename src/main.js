@@ -725,7 +725,7 @@ function newGame(mode, keepMap, opts) {
     tap: { t: 0 }, // the last lifted tap of a finger here, for a double tap (fingers)
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
-    infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), encl: new Uint8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1, passNew: [0, 0],
+    infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), encl: new Uint8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1, passNew: [0, 0], house: [null, null], undone: [null, null],
     flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0, atk: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
     ai: [0, 1].map(() => ({ t: 0, next: 1.0 + Math.random() * 0.5, cmdT: 10 + Math.random() * 2 }))
   };
@@ -1678,17 +1678,19 @@ const pathLen = (p) => { let L = 0; for (let i = 1; i < p.length; i++) L += Math
 const scoreNow = () => [0, 1].map((tm) => G.terr[tm] + G.prisoners[tm] + G.komi[tm]);
 const LEAF = new THREE.Color(0.62, 0.26, 0.015); // leaf thrown up where the golden line sets new land
 // an unbroken stretch of new land is one house (as AU.playSettle hears it): where a wide one closes, a ring of gold runs out
-const HOUSE = 14, HOUSE_GAP = 5; // cells that make a wide one; columns without new land that end it (about two sixteenths)
-function closeLand(tx, n, y) {
-  const R = G.house || (G.house = [null, null]), last = tx === (G.sente ? 0 : TW - 1);
+const HOUSE = 14, HOUSE_GAP = 5, HOUSE_GONE = 80; // cells that make a wide one; columns without new land that end it (about two sixteenths); cells lost at once that turn a game (about five times in one: edges give way by dozens all the time)
+function closeLand(tx, n, y, R, least, fx) {
+  const last = tx === (G.sente ? 0 : TW - 1);
   for (const tm of [0, 1]) {
     let r = R[tm]; if (n[tm]) { r = R[tm] = r || { n: 0, x: 0, y: 0 }; r.n += n[tm]; r.x += tx * n[tm]; r.y += y[tm]; r.gap = 0; } else if (r) r.gap++;
-    if (r && (last || r.gap > HOUSE_GAP)) { R[tm] = null; if (r.n >= HOUSE) goldRing((r.x / r.n + 0.5) * TC, (r.y / r.n + 0.5) * TC, r.n); }
+    if (r && (last || r.gap > HOUSE_GAP)) { R[tm] = null; if (r.n >= least) fx((r.x / r.n + 0.5) * TC, (r.y / r.n + 0.5) * TC, r.n, tm); }
   }
 }
 function goldRing(x, y, n) { if (NET.rec && NET.ev.length < 80) NET.ev.push(['gold', Math.round(x), Math.round(y), n]); const r = 13 + Math.sqrt(Math.min(n, 140)) * 2; impact(WAVE, x, y, r, LEAF); impact(WAVE, x, y, r * 0.66, LEAF); }
+// and where a wide house comes undone, the biggest turn a game can take, the ink runs out of it: it used to pass without a sign
+function inkRing(x, y, n, tm) { if (NET.rec && NET.ev.length < 80) NET.ev.push(['gone', Math.round(x), Math.round(y), n, tm]); const r = 13 + Math.sqrt(Math.min(n, 200)) * 2; impact(BURST, x, y, r * 0.8, TEAMS[tm].dark); impact(WAVE, x, y, r, INK); AU.landLost(tm, n, panOf(x)); }
 function settleColumn(tx) {
-  let n0 = 0, n1 = 0, y0 = 0, y1 = 0;
+  let n0 = 0, n1 = 0, y0 = 0, y1 = 0; const gone = [0, 0], goneY = [0, 0], lose = (tm, ty) => { gone[tm]++; goneY[tm] += ty; };
   const S = G.settled, ST = G.str;
   for (let ty = 0; ty < TH; ty++) {
     const c = ty * TW + tx; if (MAP.tBlock[c]) continue;
@@ -1696,13 +1698,13 @@ function settleColumn(tx) {
     if (L === 0 || L === 1) {
       if (s === L) ST[c] = 4;
       else if (s === -1) { S[c] = L; ST[c] = 4; G.fresh[c] = 1; if (L) { n1++; y1 += ty; } else { n0++; y0 += ty; } }
-      else { S[c] = -1; ST[c] = 0; }
-    } else if (s >= 0) { ST[c] = Math.max(0, ST[c] - (L === 2 ? 2 : 1)); if (ST[c] === 0) S[c] = -1; }
+      else { S[c] = -1; ST[c] = 0; lose(s, ty); }
+    } else if (s >= 0) { ST[c] = Math.max(0, ST[c] - (L === 2 ? 2 : 1)); if (ST[c] === 0) { S[c] = -1; lose(s, ty); } }
   }
   const px = tx * TC + TC / 2;
   if (n0) { AU.settle(0, y0 / n0 / TH, panOf(px), n0); const yy = (y0 / n0 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[0].col, Math.min(10, 3 + (n0 >> 1)), 1.2 + n0 * 0.08, 0.8); if (n0 >= 4 && walkable(px, yy)) splash(px, yy, LEAF, Math.min(6, n0 >> 1), 1.6, 0.6); }
   if (n1) { AU.settle(1, y1 / n1 / TH, panOf(px), n1); const yy = (y1 / n1 + 0.5) * TC; if (walkable(px, yy)) splash(px, yy, TEAMS[1].col, Math.min(10, 3 + (n1 >> 1)), 1.2 + n1 * 0.08, 0.8); if (n1 >= 4 && walkable(px, yy)) splash(px, yy, LEAF, Math.min(6, n1 >> 1), 1.6, 0.6); }
-  G.passNew[0] += n0; G.passNew[1] += n1; closeLand(tx, [n0, n1], [y0, y1]);
+  G.passNew[0] += n0; G.passNew[1] += n1; closeLand(tx, [n0, n1], [y0, y1], G.house, HOUSE, goldRing); closeLand(tx, gone, goneY, G.undone, HOUSE_GONE, inkRing);
 }
 // what one pass of the golden line added to a side's land, shown beside its count: the pay-off of building, once a pass
 function showGain() {
@@ -2486,6 +2488,7 @@ function netApply(buf) {
   for (const e of h.ev || []) {
     if (e[0] === 'splash') { splash(e[1], e[2], new THREE.Color(e[3]), e[4], e[5], e[6]); if (e[4] === 5 && e[3] === INK.getHex()) inkMark(0, e[1], e[2], 2.2 + Math.random() * 1.5, Math.random() * 6.28, INK); } // (a fall: its drops, and the blot it leaves)
     else if (e[0] === 'gold') goldRing(e[1], e[2], e[3]);
+    else if (e[0] === 'gone') inkRing(e[1], e[2], e[3], e[4] ? 1 : 0);
     else if (e[0] === 'toast') toast(t(e[1], e[2]));
     else if (e[0] === 'cap') captureFx(e[1], e[2], e[3], e[4], e[5], e[6]);
     else if (e[0] === 'alarm') { AU.alarm(); if (e[1]) AU.say('king-danger', 9); }

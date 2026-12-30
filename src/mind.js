@@ -151,6 +151,7 @@ export function mindThink(tm, c) {
       }
     } else S.pinWant = 0;
   }
+  if (sp.blow && mindBlow(tm, c)) return true;
   // the feint (기신): a squad shows itself on one bank, and seven seconds later the real blow lands on the other side
   const Q = M.plan[tm];
   if (Q && Q.kind === 'feint' && G.time < Q.until && c.spare >= 18) {
@@ -173,6 +174,35 @@ export function mindThink(tm, c) {
     }
   }
   return false;
+}
+
+// 돌쇠's axe: his hand is slow, and from the ninetieth second he used to sit on a full purse with half the rival's army while the
+// game ran away from him. What has piled up now falls at once, in three seals, on the king's thinnest side.
+function mindBlow(tm, c) {
+  const G = A.G, S = G.mind.st[tm], sp = spec(tm), sd = G.sides[tm];
+  if (!S.blow) {
+    if (G.time < sp.at || G.time - (S.blowAt || 0) < sp.blow.every || sd.ki < sp.blow.ki * (G.timeLeft < 45 ? 0.6 : 1)) return false;
+    const at = kingSpot(tm, G.sides[1 - tm].king, c.foes); if (!at) { S.blowAt = G.time - sp.blow.every + 3; return false; }
+    S.blow = { ...at, left: 3, t: G.time };
+  }
+  const Q = S.blow, a = Math.random() * 6.28, n = Math.min(c.canN, 22, Math.floor(sd.ki / 1.5));
+  if (Q.left <= 0 || G.time - Q.t > 9 || n < 8) { S.blow = null; S.blowAt = G.time; return false; }
+  for (let k = 0; k < 12; k++) {
+    const r = Q.left === 3 ? k * 4 : 45 + k * 6, x = Q.x + Math.cos(a + k * 0.7) * r, y = Q.y + Math.sin(a + k * 0.7) * r;
+    if (!A.canPlace(tm, x, y) || !A.placePoint(tm, x, y, n, true, null, 'free')) continue;
+    G.squads[G.squads.length - 1].force = 'king';
+    Q.left--; G.ai[tm].next = 1.05; return c.did('blow'); // the next one falls as soon as the hand is free
+  }
+  Q.left--; return false;
+}
+// the side of the king with the fewest defenders, just outside the ring where no seal may fall
+function kingSpot(tm, EK, foes) {
+  let best = null, bs = 1e9;
+  for (let k = 0; k < 24; k++) {
+    const a = k / 24 * 6.283, x = EK.x + Math.cos(a) * 310, y = EK.y + Math.sin(a) * 310; if (!A.canPlace(tm, x, y)) continue;
+    let n = Math.random() * 3; for (const s of foes) if (A.dist(s.x, s.y, x, y) < 130) n++; if (n < bs) { bs = n; best = { x, y }; }
+  }
+  return best;
 }
 
 // 국수's way of playing: every five seconds he weighs the board as it stands and goes where it is thin. The rival's king is thinly
