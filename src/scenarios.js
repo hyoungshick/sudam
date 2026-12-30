@@ -52,6 +52,7 @@ function drill(id, steps) {
   };
   return {
     refused: (S) => !!(steps[S.i] && steps[S.i].refused),
+    says: steps.map((_, i) => key(i)), // every line 박 훈장 speaks here (voicetest.mjs holds the recordings against it)
     drill: true, free: true, noAI: true, opp: 'dongi', map: 'lesson', time: 180, ki: [100, 0],
     tick(A) {
       const S = A.state; if (S.i === undefined) { S.i = -1; S.born = performance.now(); }
