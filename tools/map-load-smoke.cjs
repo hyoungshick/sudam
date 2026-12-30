@@ -101,7 +101,4 @@ async function mapLoad(browser, seed = 211) {
 }
 module.exports = mapLoad;
 module.exports.validateNumerics = validateNumerics;
-if (require.main === module) {
-  const {chromium}=require('playwright-core');
-  (async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await mapLoad(b,+(process.argv[2]||211));}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});
-}
+require('./alone.cjs')(module, (browser) => mapLoad(browser,+(process.argv[2]||211)));

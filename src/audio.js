@@ -13,7 +13,7 @@ const isPenta = (n) => PENTA_PC.includes(((n % 12) + 12) % 12);
 const mtof = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
 export const AU = {
-  ctx: null, on: true, musicVol: 1, sfxVol: 1, t0: 0, step: 0, nextTime: 0, timer: null, intensity: 0.15, climax: false, countdown: false, settleQ: [], acc: [null, null], run: [null, null],
+  ctx: null, on: true, musicVol: 1, sfxVol: 1, t0: 0, step: 0, nextTime: 0, timer: null, intensity: 0.15, climax: false, countdown: false, acc: [null, null], run: [null, null],
   fxQ: [], lowPower: /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4, playerTeam: 0, dieIdx: 0, spawnIdx: 0, tension: 0,
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }

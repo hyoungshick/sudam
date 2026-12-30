@@ -1,4 +1,3 @@
-import { t } from './i18n.js';
 // SUDAM 익히기 (learn): four days at the mountain school. The first day is a row of short drills, one gesture each; the
 // second the rules (land, taking and saving a band, the king), the third the ground, the fourth real play. The days open
 // with short scenes (day, scene) so they read as one story: 동이 comes back for more, 돌쇠 the woodcutter sits down in his
@@ -13,7 +12,6 @@ import { t } from './i18n.js';
 // text is a key; the Korean lives here (g1, g2, ...) and translations in src/lang as sc.<id>.g1 and so on.
 // A.stats counts what the player has done: dark, pale and line seals, commands (cmd) and double taps (dtap).
 
-const arc = (cx, cy, r, a0, a1, n) => { const out = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return out; };
 
 // a game already under way (the later days of 익히기 open in the middle of a game): pieces of land walled in by each
 // side against the edges of the board, settled at once. Each piece is [fx, fy, r, a0, a1]: the centre as a fraction of
@@ -185,7 +183,7 @@ const DRILLS = [
 // our side of the river near our king, where a first seal makes the most land
 function sealBox(A) { const K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1, x0 = K.x + dir * 60, x1 = K.x + dir * 380; return { x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: K.y - 220, y1: K.y + 220 }; }
 // half rings leaning on our bank of the river. A press must start a little further from the water than a line may run
-// (A.riverArcs starts at the bank itself, where no press is allowed), so these start and end 20 paces from the bank
+// (at the bank itself no press is allowed), so these start and end 20 paces from the bank
 function bankArcs(A, y0, y1) { const o = [], K = KING(A, 0), dir = A.riverX(K.y) > K.x ? 1 : -1; for (let y = y0 * A.H; y <= y1 * A.H; y += 30) for (const r of [90, 110, 130]) { const x = A.riverX(y) - dir * (A.riverHalf + 22); o.push(dir > 0 ? A.arc(x, y, r, Math.PI * 0.5, Math.PI * 1.5, 14) : A.arc(x, y, r, Math.PI * 1.5, Math.PI * 2.5, 14)); } return o; }
 // two taps on the band again, when the pick was let go
 function bandMark(A) { const c = A.center('band'); return c ? { kind: 'tap2', at: c } : null; }
@@ -438,7 +436,7 @@ const LESSONS = [
       S.c = spotAt(0.62) || A.near(A.riverX(K.y) - S.dir * 60, K.y);
       A.group(1, S.c.x, S.c.y, 12, 'wall', 'b'); A.soften('b', 0.3);
       const c2 = spotAt(0.22, S.c) || spotAt(0.85, S.c) || A.near(A.riverX(A.H * 0.25) - S.dir * 60, A.H * 0.25);
-      A.group(1, c2.x, c2.y, 9, 'wall', 'b2'); A.soften('b2', 0.3); S.c2 = c2;
+      A.group(1, c2.x, c2.y, 9, 'wall', 'b2'); A.soften('b2', 0.3);
       // a little land of our own at home; 동이 plays, a little slowly, and may try to bring his bands back
       // the game is half over: land walled in along the edges on both sides, and ours along the river too, where his two
       // bands have come in; while they stand there that ground is no one's, and once they are taken it is ours
@@ -576,7 +574,7 @@ const LESSONS = [
       midBoard(A, [[0.21, 0, 125, 0, 1], [0.21, 1, 125, 1, 2], [0, 0.27, 120, -0.5, 0.5], [0, 0.76, 120, -0.5, 0.5]], [[0.21, 0, 125, 0, 1], [0.21, 1, 125, 1, 2], [0, 0.27, 120, -0.5, 0.5], [0, 0.76, 120, -0.5, 0.5]], 1);
     },
     // a second wave comes over the ford forty seconds in: the shield has to stay or come back
-    tick(A) { const S = A.state, K = A.G.sides[0].king; if (!A.G.aiOn) A.kingAnswer(KING_ANSWER); if (!S.wave && A.t >= 40) { S.wave = 1; const f = A.crossings().slice(-1)[0]; const g = A.spot((A.riverX(f) + S.dir * 140) / A.W, f / A.H); A.group(1, g.x, g.y, 18, 'charge'); } },
+    tick(A) { const S = A.state; if (!A.G.aiOn) A.kingAnswer(KING_ANSWER); if (!S.wave && A.t >= 40) { S.wave = 1; const f = A.crossings().slice(-1)[0]; const g = A.spot((A.riverX(f) + S.dir * 140) / A.W, f / A.H); A.group(1, g.x, g.y, 18, 'charge'); } },
     guide(A) {
       const S = A.state, K = A.G.sides[0].king, E = A.G.sides[1].king;
       if (A.G.cmds[0]) return null;

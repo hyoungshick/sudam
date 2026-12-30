@@ -1,6 +1,6 @@
 // SUDAM (수담): real-time Go painted in ink wash. Game rules, drawing, input and the computer opponent.
 import * as THREE from 'three';
-import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, makeNoise, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, mapSpec, playableMapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
+import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, playableMapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
 import { AU } from './audio.js';
 import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
@@ -9,7 +9,7 @@ import { initSquads, newSquad, updateSquads, squadSlot, squadLines } from './squ
 import { makeAccount, googleButton, PLATFORM, rankOf } from './account.js';
 import { openLink, encodeSnap, decodeBoard, packLand, qx, qy, qFlags, NET_VERSION } from './net.js';
 import { makeFair } from './fair.js';
-import { Scope, ENDED, isStale } from './life.js';
+import { Scope, ENDED } from './life.js';
 import { put, putJSON, stash, drop, read, onStoreFail, probeStore, storeFailed, loadRecord, saveRecord, shareRecord, eraseRecord, onStoreChange } from './store.js';
 import { pack, unpack } from './pack.js';
 import { makeSync, syncKnown } from './progress.js';
@@ -42,8 +42,6 @@ if (+Q.get('march')) CFG.march = +Q.get('march'); if (+Q.get('run')) CFG.run = +
 // ki income and the army cap, for tuning (?kiregen= ?kiterr= ?kiflag= ?cap=)
 for (const [q, k] of [['reach', 'closeReach'], ['kiregen', 'kiRegen'], ['kiterr', 'kiTerr'], ['kiencl', 'kiEncl'], ['kiflag', 'kiFlag'], ['cap', 'cap']]) if (+Q.get(q)) CFG[k] = +Q.get(q);
 const $ = (id) => document.getElementById(id);
-const show = (id) => $(id).classList.remove('hidden');
-const hide = (id) => $(id).classList.add('hidden');
 
 // ===================================================================== pigments and teams
 const PIGMENTS = [
@@ -466,7 +464,6 @@ function buildWorld() {
     b.position.set(toX(rx), 0, toZ(by)); group.add(b);
   }
   // stepping stones across the ford
-  const stoneM = toonM(0x77736b);
   // stepping stones across the whole width of the ford, a few rows deep, so the crossing reads at a glance
   const fr = mulberry32(31);
   const fordM = toonM(0xa29d92);
@@ -726,7 +723,7 @@ function newGame(mode, keepMap, opts) {
     mode, sides, soldiers: [], barracks: [], holds: new Map(), cmds: [null, null], over: null, time: 0, timeLeft: CFG.matchTime, clock: 0, lastStep: -1,
     fields: [new Float32Array(N), new Float32Array(N)], dens: [new Float32Array(N), new Float32Array(N)], fieldJob: 0, fieldT: 0, threat: [new Float32Array(N), new Float32Array(N)], threatT: 0,
     infl: [new Float32Array(TN), new Float32Array(TN)], live: new Int8Array(TN), encl: new Uint8Array(TN), settled, str: new Uint8Array(TN), fresh: new Float32Array(TN), score: [0, 0], terr: [0, 0], prisoners: [0, 0], terrT: 0, sweepCol: -1, passNew: [0, 0], house: [null, null], undone: [null, null],
-    flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0, atk: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, kos: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
+    flags: [], groupT: 0, stats: { dark: 0, pale: 0, line: 0, cmd: 0, dtap: 0, atk: 0 }, squads: [], squadById: new Map(), fieldCache: new Map(), fieldBudget: 2, ataris: [], fightRate: 0, captured: 0, budget: { clash: 2, pop: 2, fade: 2 }, warned30: false,
     ai: [0, 1].map(() => ({ t: 0, next: 1.0 + Math.random() * 0.5, cmdT: 10 + Math.random() * 2 }))
   };
   // nigiri: the golden line starts on the 선수 side and settles that side first; 후수 receives 덤
@@ -739,33 +736,30 @@ function newGame(mode, keepMap, opts) {
   const keys = Object.keys(STYLES);
   // a lesson may name its rival (the first game is played against 동이 as he really plays)
   const opp = sc && sc.opp ? OPPONENTS.find((o) => o.id === sc.opp) || null : !sc && mode === 'ai' ? opts.opp || null : null;
-  const wantStyle = sc && sc.ai ? sc.ai.style : opp ? opp.style : opts.style;
+  const wantStyle = opp ? opp.style : opts.style;
   G.ai.forEach((a, tm) => {
     const q = Q.get('ai' + tm) || (tm === 1 ? wantStyle : null);
     a.sty = (own(STYLES, q) && STYLES[q]) || (tm === 1 && mode === 'ai' && !AUTOPLAY ? STYLES[keys[(Math.random() * keys.length) | 0]] : STYLES.balanced);
-    a.styKey = keys.find((k) => STYLES[k] === a.sty);
-    a.lvN = clamp(+Q.get('lv' + tm) || (tm === 1 ? (sc && sc.ai ? sc.ai.level : opp ? opp.level : opts.level) : 0) || 3, 1, 5); a.lv = LEVELS[a.lvN];
+    a.lvN = clamp(+Q.get('lv' + tm) || (tm === 1 ? (opp ? opp.level : opts.level) : 0) || 3, 1, 5); a.lv = LEVELS[a.lvN];
     // an opponent is a level, a thinking time and a temperament on top of a base style
     const o = Q.get('opp' + tm) ? OPPONENTS.find((x) => x.id === Q.get('opp' + tm)) : tm === 1 && !Q.get('ai1') ? opp : null;
     if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }, o.lvx || {}, o.deep ? { sample: o.deep } : {}, o.reads ? { reads: o.reads } : {}, o.reply ? { reply: o.reply } : {}); }
-    // a lesson's opponent can be tuned the same way: its own thinking time and a few level traits
-    else if (tm === 1 && sc && sc.ai && (sc.ai.think || sc.ai.lvx)) a.lv = Object.assign({}, a.lv, sc.ai.think ? { think: sc.ai.think } : {}, sc.ai.lvx || {});
     if (Q.has('nosq' + tm)) a.lv = Object.assign({}, a.lv, { squads: false });
     a.who = o ? o.id : null; a.mind = o && o.mind && !Q.has('nomind' + tm) ? o.mind : null; a.focusY = null; a.seenAt = null;
   });
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
   setRealm(!!(opp && opp.realm && !sc));
   // noAI: a mission whose rival has sent everything out and has nobody thinking at home
-  G.aiOn = mode === 'ai' && !opts.net && (!sc || !!sc.ai || (!!sc.opp && !sc.puzzle && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd', 'nudge'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.puzzle || sc.mission || sc.drill))); hudMark([]);
-  G.frozen = !!(sc && (sc.puzzle || sc.mission || sc.study)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && (sc.puzzle || sc.mission))); G.hinted = false;
+  G.aiOn = mode === 'ai' && !opts.net && (!sc || (!!sc.opp && !sc.noAI)); G.slow = 1; tutorHide(true); document.body.classList.remove('slowmo', 'fastfwd', 'nudge'); document.body.classList.toggle('tutoring', !!(sc && (sc.coach || sc.mission || sc.drill))); hudMark([]);
+  G.frozen = !!(sc && (sc.mission || sc.study)); G.aiCalm = 0; document.body.classList.toggle('studying', G.frozen); document.body.classList.toggle('puzzle', !!(sc && sc.mission)); G.hinted = false;
   G.scen = sc; G.scState = {};
   if (sc) { G.timeLeft = sc.time; G.markDone = sc.time; if (sc.ki) sc.ki.forEach((k, tm) => { G.sides[tm].ki = k; }); sc.setup(scenarioAPI()); computeTerritory();
     // (the board waits, so his opening words stay in view until the first touch)
-    if (sc.puzzle || sc.mission || sc.study) {
+    if (sc.mission || sc.study) {
       G.life.later(() => { if (!G.over) tutorSay(sc.intro || 'pz.' + sc.pz + '.intro', { sticky: true, intro: true, show: true }); }, 900);
     }
-    if ((sc.puzzle || sc.mission) && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
-    $('studyNote').textContent = t(sc.study || (sc.puzzle || sc.mission ? 'study.pz' : 'study.ls')); }
+    if (sc.mission && (FAILS[sc.id] || 0) >= 2 && !(SCEN[sc.id] > 0)) G.hinted = true; // the marks are on the board from the start
+    $('studyNote').textContent = t(sc.study || (sc.mission ? 'study.pz' : 'study.ls')); }
   if (!opts.replay) { // both counts open at the nine the kings stand on, in every game (a replay opens on its own board)
     if (!sc) computeTerritory();
     settleKings(); G.terr = [0, 0]; for (let c = 0; c < TN; c++) { const v = G.settled[c]; if (v >= 0) G.terr[v]++; } G.score = scoreNow();
@@ -837,7 +831,7 @@ const kiRate = (sd) => NET.role === 'guest' && G.kiR ? G.kiR[sd.team] : CFG.kiRe
 // 교대 (relief): when the army is full, a new seal is manned by soldiers who stand idle far behind the front, where our
 // ground is held several times over. G.resv lists them in an order of leaving that never costs land (see buildReserve).
 const RELIEF = Q.get('relief') !== '0';
-const reliefN = (tm) => RELIEF && G.resv && !(G.scen && G.scen.puzzle) ? G.resv[tm].length : 0;
+const reliefN = (tm) => RELIEF && G.resv ? G.resv[tm].length : 0;
 const capOf = (tm) => CFG.cap + reliefN(tm);
 const used = (tm) => { let n = 0; for (const s of G.soldiers) if (s.team === tm) n++; for (const h of G.holds.values()) if (h.team === tm) n += h.count; return n + G.sides[tm].pending; };
 const panOf = (x) => clamp((x / W) * 2 - 1, -0.9, 0.9);
@@ -1405,7 +1399,6 @@ function landIfBoth(tm, mine, his) {
   let a = 0, b = 0; for (let c = 0; c < TN; c++) if (readL[c] === tm) a++; else if (readL[c] === 1 - tm) b++;
   return [a, b];
 }
-function landIf2(tm, pts) { return landIfBoth(tm, pts, null); }
 // a drop among the rival's soldiers may be lost: the more of them close by, the less it is worth (a squad slips away more easily)
 function candSafe(tm, c) {
   if (c.kind !== 'drop') return 1;
@@ -1502,15 +1495,6 @@ function wallCand(tm) {
   const L = pathLen(path); if (L > 520) return null;
   path.need = Math.ceil(L / 12) + 2; return path;
 }
-function aiReadLine(tm, n) {
-  const base = landNow(tm); let best = null, bs = 0;
-  for (let i = 0; i < n; i++) {
-    const path = wallCand(tm); if (!path || !path.every(([x, y]) => lineOK(tm, x, y)) || !canPlace(tm, path[0][0], path[0][1])) continue;
-    const g = landIf(tm, wallPts(path)) - base, sc = g / path.need;
-    if (g >= 10 && sc > bs) { bs = sc; best = path; }
-  }
-  return best;
-}
 // the longest stretch of a path that can be drawn without crossing closed ground (checked between the points too)
 function longestRun(tm, pts) {
   let best = [], cur = [];
@@ -1591,7 +1575,7 @@ function tick16(step) {
         const a = Math.random() * 6.28, r = 4 + Math.random() * 10; x = b.x + Math.cos(a) * r; y = b.y + Math.sin(a) * r; if (!walkable(x, y)) { x = b.x; y = b.y; }
         if (b.mode === 'hold') { const k = b.total - b.queue, rr = 10 * Math.sqrt(k + 0.5), aa = k * 2.39996 + (b.team ? Math.PI : 0); ax = b.x + Math.cos(aa) * rr; ay = b.y + Math.sin(aa) * rr; if (!walkable(ax, ay)) { ax = x; ay = y; } }
       }
-      G.soldiers.push({ id: sid(), team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, waitT: 0, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0, line: !!b.anchors });
+      G.soldiers.push({ id: sid(), team: b.team, x, y, vx: 0, vy: 0, mode: b.mode, ax, ay, cox: (Math.random() - 0.5) * 80, coy: (Math.random() - 0.5) * 80, ph: Math.random() * 6.28, born: 0, flash: 0, rethink: 1 + Math.random() * 2, dodge: Math.random() < 0.5 ? -1 : 1, engaged: 0, yaw: b.team ? -1.57 : 1.57, atari: 0, line: !!b.anchors });
       if (b.sq) { const sq = G.squads.find((q) => q.id === b.sq), so = G.soldiers[G.soldiers.length - 1]; so.sq = b.sq; if (sq) { so.k = sq.k++; sq.pending--; } }
       b.queue--; G.sides[b.team].pending--;
       if (b.anchors) splash(x, y, TEAMS[b.team].col, 2, 1.5, 0.7);
@@ -1773,7 +1757,7 @@ function checkGroups() {
     let cx = 0, cy = 0; for (const s of gp) { cx += s.x; cy += s.y; } cx /= gp.length; cy /= gp.length;
     let r = 0; for (const s of gp) r = Math.max(r, dist(s.x, s.y, cx, cy));
     // eye space: a group that holds enough empty territory of its own around it is alive, as in Go
-    let eye = 0; const R = r + (G.scen && G.scen.eyeReach || 30), t0x = Math.floor((cx - R) / TC), t1x = Math.floor((cx + R) / TC), t0y = Math.floor((cy - R) / TC), t1y = Math.floor((cy + R) / TC);
+    let eye = 0; const R = r + 30, t0x = Math.floor((cx - R) / TC), t1x = Math.floor((cx + R) / TC), t0y = Math.floor((cy - R) / TC), t1y = Math.floor((cy + R) / TC);
     for (let ty = Math.max(0, t0y); ty <= Math.min(TH - 1, t1y); ty++) for (let tx = Math.max(0, t0x); tx <= Math.min(TW - 1, t1x); tx++) if (G.settled[ty * TW + tx] === tm && (tx * TC + TC / 2 - cx) ** 2 + (ty * TC + TC / 2 - cy) ** 2 < R * R) {
       // as in Go, the ground the stones stand on is not an eye: only empty land of our own counts
       const px = tx * TC + TC / 2, py = ty * TC + TC / 2; let occ = false;
@@ -1811,7 +1795,7 @@ function checkGroups() {
   for (const gp of caught) {
     const set = new Set(gp), tm = gp[0].team; let cx = 0, cy = 0;
     for (const s of gp) { cx += s.x; cy += s.y; splash(s.x, s.y, INK, 4, 2.5, 1.1); splash(s.x, s.y, TEAMS[tm].col, 2, 2, 0.9); }
-    G.soldiers = G.soldiers.filter((s) => !set.has(s)); G.kos += gp.length; G.captured += gp.length;
+    G.soldiers = G.soldiers.filter((s) => !set.has(s)); G.captured += gp.length;
     // captured soldiers are prisoners: a point each for the captor, as in Go, plus ki
     if (1 - tm === 1 && gp.length >= 6) oppSays('capture');
     const d0 = leadDiff();
@@ -1888,7 +1872,7 @@ function updateGame(dt) {
 
   for (const sd of G.sides) {
     sd.cool = Math.max(0, sd.cool - dt / (G.slow || 1)); // the hand's pause after a seal runs on real time, also in a lesson's slow motion
-    if (!(G.scen && G.scen.noRegen)) sd.ki = Math.min(CFG.kiMax, sd.ki + kiRate(sd) * dt * (G.scen && G.scen.kiMul ? G.scen.kiMul[sd.team] : 1));
+    sd.ki = Math.min(CFG.kiMax, sd.ki + kiRate(sd) * dt * (G.scen && G.scen.kiMul ? G.scen.kiMul[sd.team] : 1));
   }
   // a mission's 훈수 button stirs once the player has sat a while over the board without finding the move
   if (G.scen && G.scen.mission && !HEADLESS) document.body.classList.toggle('nudge', !G.hinted && !G.scState.ms && G.time > 15 && G.time - lastActAt > 10);
@@ -2072,7 +2056,7 @@ function updateGame(dt) {
     // the first time our own soldiers fall in numbers inside the rival's land, say why
     if (G.mode === 'ai' && !G.scen) { let n = 0; for (const s of gone) if (s.team === 0 && G.settled[tIndex(s.x, s.y)] === 1) n++; if (n) { G.foeKos = (G.foeKos || 0) + n; if (G.foeKos >= 8) hintOnce('foeLand', t('hint.foeLand'), 2); } }
     for (const s of gone) { splash(s.x, s.y, INK, 5, 2.5, 0.9); splash(s.x, s.y, TEAMS[s.team].col, 3, 2, 0.8); inkMark(0, s.x, s.y, 2.2 + Math.random() * 1.5, Math.random() * 6.28, TEAMS[s.team].dark); AU.die(s.team, panOf(s.x)); const o = G.sides[1 - s.team]; o.ki = Math.min(CFG.kiMax, o.ki + 0.5); }
-    G.soldiers = G.soldiers.filter((s) => !gone.has(s)); G.kos += gone.size;
+    G.soldiers = G.soldiers.filter((s) => !gone.has(s));
   }
   G.fightRate += (fights - G.fightRate) * Math.min(1, dt * 1.2);
   // (bends toward its top instead of hitting it: a full board used to sit at 1 from the first minute to the last)
@@ -2974,17 +2958,6 @@ function endScenario(result, how) {
   const prev = SCEN[sc.id] || 0; if (stars > prev) { SCEN[sc.id] = stars; saveScen(); }
   const idx = SCENARIOS.indexOf(sc), next = win && idx < SCENARIOS.length - 1 ? SCENARIOS[idx + 1] : null;
   if (win || learnt) { if (FAILS[sc.id]) { delete FAILS[sc.id]; saveFails(); } } else { FAILS[sc.id] = (FAILS[sc.id] || 0) + 1; saveFails(); }
-  if (sc.puzzle && !win) {
-    // a missed puzzle: a word from 박 훈장 and straight back to the board (다시 두기 restarts it). After two misses the
-    // next try opens with the hint shown; after three the step can be skipped, so nobody is stuck behind one puzzle
-    tutorHide(true); G.life.later(() => tutorVoice('pz.fail'), 500);
-    const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
-    fillResult({ big: '敗', small: t('sc.fail', { title: sn(sc, 'title') }), reason: t('sc.goal', { goal: sn(sc, 'goal') }), stars: null, note: tutorText('pz.fail') + ' ' + tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint') + (nf >= 2 ? ' ' + t('pz.autoHint') : ''), next: skip });
-    $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost'; // trying again stays the first choice; skipping is offered quietly
-    showOverIn(900);
-    return;
-  }
-  if (sc.puzzle && win) { tutorHide(true); G.life.later(() => tutorVoice('pz.ok'), 300); }
   if (learnt) {
     tutorHide(true);
     fillResult({ big: '習', small: t('learn.read', { title: sn(sc, 'title') }), reason: t('ms.learnt'), stars: null, note: tutorText('ms.ok'), table: true,
@@ -2997,7 +2970,7 @@ function endScenario(result, how) {
     // comes first, and after three losses the day can be skipped
     tutorHide(true); G.life.later(() => tutorVoice('tut.lose'), 500);
     const nf = FAILS[sc.id], skip = nf >= 3 && idx < SCENARIOS.length - 1 ? { label: t('pz.skip'), go: () => { SKIP[sc.id] = 1; saveFails(); startScenario(idx + 1); } } : null;
-    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('ms.countLost'), reason: '', stars: null, note: tutorText(sc.hintKey || 'pz.' + sc.pz + '.hint'), table: true, next: skip });
+    fillResult({ big: '敗', small: how === 'king' ? t('ms.kingFell') : t('ms.countLost'), reason: '', stars: null, note: tutorText('pz.' + sc.pz + '.hint'), table: true, next: skip });
     $('rAgain').className = 'btn'; $('rNext').className = 'btn ghost';
     showOverIn(1200);
     return;
@@ -3065,7 +3038,7 @@ function scenarioAPI() {
     // the golden line kept away until a lesson comes to it (it is not seen and settles nothing)
     sweep: (on) => { G.noSweep = !on; }, speaking: () => tutorBusy(), heard: (k) => tutorHeard(k), slow: (on) => setSlow(on),
     // pause: the board stops until the next touch; calm: the computer only builds on its own side
-    pause: () => { G.audioAt = null; G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax, CMD_R: CFG.cmdR,
+    pause: () => { G.audioAt = null; G.frozen = true; document.body.classList.add('studying'); }, fast: (n) => { if (G.fast !== n) { G.fast = n; document.body.classList.toggle('fastfwd', n > 1); } }, calm: (on) => { G.aiCalm = on === true ? 2 : on || 0; }, lastAct: () => lastActAt, oppSay: (line) => oppSays(line), room: () => CFG.cap - used(0), KI_MAX: CFG.kiMax,
     W, H, riverHalf: CFG.riverHalf, riverX: (y) => riverX(MAP, y), crossings: () => MAP.bridges.concat([MAP.ford]), lineOK: (x, y) => lineOK(0, x, y), get stats() { return G.stats; },
     // the nearest spot where the player may place a seal, searching outward from a point
     near(x, y) { for (let r = 0; r < 260; r += 12) for (let a = 0; a < 6.28; a += 0.5) { const px = x + Math.cos(a) * r, py = y + Math.sin(a) * r; if (canPlace(0, px, py)) return { x: px, y: py }; } return { x, y }; },
@@ -3077,7 +3050,6 @@ function scenarioAPI() {
       return snap(x0, y0);
     },
     can: (p) => !!p && canPlace(0, p.x, p.y),
-    liveLand: (tm) => landNow(tm),
     // can a person really draw this: a press at the start makes a wall (not a command), and every point is allowed
     drawable: (path) => !!path && path.length > 1 && canPlace(0, path[0][0], path[0][1]) && path.every(([x, y]) => lineOK(0, x, y)),
     // the seal spot in a box that would bring the most new land (checked against the real territory rule)
@@ -3101,25 +3073,13 @@ function scenarioAPI() {
       return best;
     },
     arc(cx, cy, r, a0, a1, n) { const o = []; for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * i / n; o.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); } return o; },
-    // half circles leaning on our bank of the river, and on the top, bottom and left edges
-    riverArcs(y0, y1) { const o = []; for (let y = y0 * H; y <= y1 * H; y += 30) for (const r of [80, 100, 120]) o.push(this.arc(riverX(MAP, y) - CFG.riverHalf - 12, y, r, Math.PI * 0.5, Math.PI * 1.5, 14)); return o; },
+    // half circles leaning on the top, bottom and left edges
     edgeArcs() {
       const o = [], xr = (y) => riverX(MAP, y) - CFG.riverHalf - 140;
       for (let x = 160; x < xr(60); x += 40) for (const r of [80, 105]) o.push(this.arc(x, 34, r, Math.PI * 0.02, Math.PI * 0.98, 12));
       for (let x = 160; x < xr(H - 60); x += 40) for (const r of [80, 105]) o.push(this.arc(x, H - 34, r, Math.PI * 1.02, Math.PI * 1.98, 12));
       for (let y = 140; y < H - 140; y += 40) for (const r of [80, 105]) o.push(this.arc(34, y, r, -Math.PI * 0.48, Math.PI * 0.48, 12));
       return o;
-    },
-    // where two taps would move a band of ours: the spot nearest (x, y) with at least min of our movable soldiers
-    // (not walls, not the king's guards) within reach of it
-    moveSpot(x, y, min) {
-      let best = null, bd = 1e9;
-      for (let yy = 60; yy < H - 60; yy += 20) for (let xx = 60; xx < W - 60; xx += 20) {
-        if (!walkable(xx, yy)) continue;
-        let n = 0; for (const s of G.soldiers) if (s.team === 0 && s.mode !== 'wall' && !s.line && s.mode !== 'guard' && s.mode !== 'cmd' && dist(s.x, s.y, xx, yy) < MOVE_R * 0.8) n++;
-        const d = dist(xx, yy, x, y); if (n >= (min || 10) && d < bd) { bd = d; best = { x: xx, y: yy }; }
-      }
-      return best;
     },
     // soldiers of a side that a charge would send: on the rival's side and within reach of the rival king
     reach: (team, idle) => { const K = G.sides[1 - team].king; let n = 0; for (const s of G.soldiers) if (s.team === team && s.mode !== 'guard' && !(idle && s.mode === 'free') && sideOf(s.x, s.y) !== team && dist(s.x, s.y, K.x, K.y) < CHARGE_R) n++; return n; },
@@ -3144,9 +3104,6 @@ function scenarioAPI() {
       }
       return this.near(p.x + dir * len, p.y);
     },
-    // how much of a circle is this team's land right now (the live map, before the golden line settles it)
-    landIn: (x, y, r, team) => { let n = 0, all = 0; for (let ty = 0; ty < TH; ty++) for (let tx = 0; tx < TW; tx++) { const cx = tx * TC + TC / 2, cy = ty * TC + TC / 2; if ((cx - x) ** 2 + (cy - y) ** 2 > r * r || MAP.tBlock[ty * TW + tx]) continue; all++; if (G.live[ty * TW + tx] === team) n++; } return all ? n / all : 0; },
-    moves: () => movesUsed(),
     // a rival with nobody thinking at home (noAI) still looks after his king: once a band of ours is near him he calls
     // soldiers to his side, between the king and the band, with whatever ki he has, a moment after he sees it
     kingAnswer(o) {
@@ -3308,7 +3265,7 @@ function drawGuide(now) {
   if (gcv.width !== Math.round(innerWidth * dpr) || gcv.height !== Math.round(innerHeight * dpr)) { gcv.width = Math.round(innerWidth * dpr); gcv.height = Math.round(innerHeight * dpr); }
   gx.setTransform(dpr, 0, 0, dpr, 0, 0); gx.clearRect(0, 0, innerWidth, innerHeight);
   drawDeny(now); drawZones(now); drawLinePreview(); drawCues(now);
-  const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() && (!(sc.puzzle || sc.mission) || G.hinted) ? sc.guide(scenarioAPI()) : null;
+  const sc = G && G.scen, g = sc && sc.guide && !G.over && !uiOpen() && (!sc.mission || G.hinted) ? sc.guide(scenarioAPI()) : null;
   if (g) G.lastMark = g.at || (g.pts && g.pts.length ? { x: g.pts[g.pts.length - 1][0], y: g.pts[g.pts.length - 1][1] } : G.lastMark);
   const txt = g && g.text ? sn(sc, g.text) : '';
   if (txt !== guideShown) { guideShown = txt; $('guideText').textContent = txt; $('guideText').style.display = txt ? 'block' : 'none'; }
@@ -3323,7 +3280,7 @@ function drawGuide(now) {
     gx.setLineDash([7, 7]); gx.lineDashOffset = -t * 30; gx.lineCap = 'round';
     gx.beginPath(); P.forEach(([x, y], i) => i ? gx.lineTo(x, y) : gx.moveTo(x, y)); gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3.5; gx.stroke(); gx.setLineDash([]);
     // the word goes over the whole stroke (not on it), or under it when the stroke is near the top
-    if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.path >= LEARNED)) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
+    if ((sc.coach || sc.mission || sc.drill) && !(LEARN.path >= LEARNED)) { let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9; for (const [x, y] of P) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } guideWord((x0 + x1) / 2, y0 - 26 < 112 ? y1 + 28 : y0 - 26, 'gd.path'); }
     ring(P[0][0], P[0][1], 14 + 4 * Math.sin(t * 4), 0.7, 2.5);
     // a finger dot travelling the path
     let L = 0; const seg = []; for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]); seg.push(l); L += l; }
@@ -3337,7 +3294,7 @@ function drawGuide(now) {
   if (g.kind === 'press' || g.kind === 'flick') {
     if (g.area) { const [ax] = scr(g.at.x + g.area, g.at.y), R = Math.abs(ax - x); gx.setLineDash([5, 6]); gx.lineDashOffset = -t * 12; ring(x, y, R, 0.55, 2); gx.setLineDash([]); gx.beginPath(); gx.arc(x, y, R, 0, Math.PI * 2); gx.fillStyle = red + '0.07)'; gx.fill(); }
     const ph = (t * 0.8) % 1; ring(x, y, 12 + ph * 34, 0.75 * (1 - ph), 3); ring(x, y, 16, 0.9, 3);
-    if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN[g.kind] >= LEARNED)) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : 'gd.press');
+    if ((sc.coach || sc.mission || sc.drill) && !(LEARN[g.kind] >= LEARNED)) guideWord(x, g.kind === 'flick' || y - 30 < 112 ? y + 36 : y - 30, isPC() && g.kind === 'flick' ? 'gd.flick.pc' : g.kind === 'flick' ? 'gd.flick' : 'gd.press');
     gx.beginPath(); gx.arc(x, y, 7, 0, 7); gx.fillStyle = red + '0.9)'; gx.fill();
     if (g.kind === 'flick' && isPC()) {
       gx.save(); gx.translate(x + 24, y - 40); gx.scale(1.6, 1.6); gx.lineWidth = 1.2; gx.strokeStyle = ink + '0.9)'; gx.fillStyle = 'rgba(247,241,228,0.95)';
@@ -3353,8 +3310,8 @@ function drawGuide(now) {
     for (const o of [0, 0.18]) { const q = k - o; if (q > 0 && q < 0.35) ring(x, y, 16 + q * 80, 0.8 * (1 - q / 0.35), 3); }
     // a move to somewhere else: where to drag the second tap
     if (g.kind === 'move' && g.to) { const [tx, ty] = scr(g.to.x, g.to.y), d = Math.hypot(tx - x, ty - y) || 1, ux = (tx - x) / d, uy = (ty - y) / d; gx.save(); gx.setLineDash([6, 7]); gx.lineDashOffset = -now / 40; gx.strokeStyle = red + '0.85)'; gx.lineWidth = 3; gx.beginPath(); gx.moveTo(x + ux * 22, y + uy * 22); gx.lineTo(tx, ty); gx.stroke(); gx.setLineDash([]); gx.fillStyle = red + '0.9)'; gx.beginPath(); gx.moveTo(tx + ux * 12, ty + uy * 12); gx.lineTo(tx - uy * 8, ty + ux * 8); gx.lineTo(tx + uy * 8, ty - ux * 8); gx.closePath(); gx.fill(); gx.restore(); }
-    if (g.kind === 'move') { if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.move >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.move.pc' : 'gd.move'); }
-    else if ((sc.coach || sc.puzzle || sc.mission || sc.drill) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText('×2', x + 22, y - 14); }
+    if (g.kind === 'move') { if ((sc.coach || sc.mission || sc.drill) && !(LEARN.move >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.move.pc' : 'gd.move'); }
+    else if ((sc.coach || sc.mission || sc.drill) && !(LEARN.tap2 >= LEARNED)) guideWord(x, y - 34 < 112 ? y + 38 : y - 34, isPC() ? 'gd.tap2.pc' : 'gd.tap2'); else { gx.font = 'bold 15px serif'; gx.fillStyle = red + '0.95)'; gx.textAlign = 'left'; gx.fillText('×2', x + 22, y - 14); }
   }
 }
 // the crowns of the trees over soldiers grow thin, so a fight in a wood can be followed (every tenth of a second)
@@ -3592,7 +3549,7 @@ function updateHud() {
     $('score' + sx).innerHTML = `${G.terr[tm]}<small>${t('hud.terr')}</small>`; // the land itself; prisoners are counted on the line below and both are added up at the end
     $('ki' + sx).style.width = (sd.ki / CFG.kiMax * 100) + '%'; $('ki' + sx).style.background = TEAMS[tm].css;
     $('hp' + sx).style.width = (sd.king.hp / CFG.kingHP * 100) + '%'; $('hp' + sx).style.background = sd.king.hp < 35 ? '#a5281c' : '#3b3833';
-    $('meta' + sx).textContent = t('hud.meta', { n: Math.min(used(tm), CFG.cap), cap: CFG.cap }) + (used(tm) >= CFG.cap - 2 && RELIEF && G.resv && !(G.scen && G.scen.puzzle) ? ' · ' + t('hud.relief', { n: Math.max(0, capOf(tm) - used(tm)) }) : '') + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + ' · ' + t('hud.kiRate', { r: (G.scen && G.scen.noRegen ? 0 : kiRate(sd) * (G.scen && G.scen.kiMul ? G.scen.kiMul[tm] : 1)).toFixed(1) }); // how fast ki fills, always shown: it grows with the land, which is why land matters
+    $('meta' + sx).textContent = t('hud.meta', { n: Math.min(used(tm), CFG.cap), cap: CFG.cap }) + (used(tm) >= CFG.cap - 2 && RELIEF && G.resv ? ' · ' + t('hud.relief', { n: Math.max(0, capOf(tm) - used(tm)) }) : '') + (G.prisoners[tm] ? ' · ' + t('hud.pri', { n: G.prisoners[tm] }) : '') + ' · ' + t('hud.kiRate', { r: (kiRate(sd) * (G.scen && G.scen.kiMul ? G.scen.kiMul[tm] : 1)).toFixed(1) }); // how fast ki fills, always shown: it grows with the land, which is why land matters
   }
   const s = Math.max(0, Math.ceil(G.timeLeft)); $('timer').textContent = fmtTime(s); $('timer').classList.toggle('hot', s <= 30);
   // the last ten seconds: a big brush numeral each second, the timer throbs and the edges of the board flush red
@@ -3603,9 +3560,6 @@ function updateHud() {
   }
   $('timer').classList.toggle('cdn', !G.over && s <= 10);
   if (s > 10 && G.cdLast) countdownOff();
-  const gl = $('goal');
-  // 익히기 shows no goal: every day is won as a game is, and the land each side holds is at the top
-  if (G.scen && G.scen.progress) { gl.style.display = 'block'; gl.classList.remove('mission'); gl.innerHTML = `<b>${t('hud.goal')}</b>${G.scen.progress(scenarioAPI())}`; } else gl.style.display = 'none';
   updateLead();
 }
 // the count at the end: dead stones taken off, as at the end of a Go game (soldiers left inside the opponent's territory
@@ -3809,7 +3763,7 @@ function hintOnce(key, text, times) { if (G && G.scen && G.scen.drill) return; i
 const oppOpen = (i) => i === 0 || (OPP[OPPONENTS[i - 1].id] || {}).w > 0;
 
 // ===================================================================== screens
-const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'brief', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online', 'picture'];
+const SCREENS = ['title', 'reveal', 'maps', 'roster', 'setup', 'scen', 'rules', 'pause', 'over', 'ending', 'opts', 'prologue', 'online', 'picture'];
 const back = {};
 let cancelScene;
 // the screen on view is a scope too: what it schedules ends when another screen takes its place
@@ -4068,7 +4022,7 @@ function landscapeSVG() {
   const peakPts = (cx, base, h, w, lean) => { const n = 26, pts = [[cx - w, base]]; for (let i = 1; i < n; i++) { const u = i / n, top = Math.sin(Math.PI * Math.pow(u, 1 + lean)) ** 1.35; pts.push([cx - w + u * 2 * w + (rnd() - 0.5) * 10, base - h * top * (0.9 + rnd() * 0.16)]); } pts.push([cx + w, base]); return pts; };
   const dPts = (pts) => 'M' + pts.map(([x, y]) => `${f(x)} ${f(y)}`).join(' L') + ' Z';
   // hemp-fibre strokes inside a peak: short, curved, thicker near the ridge
-  const cun = (pts, base, h, n) => { let d = ''; const top = Math.min(...pts.map((p) => p[1])); for (let i = 0; i < n; i++) { const k = 2 + Math.floor(rnd() * (pts.length - 4)), [x, y] = pts[k], len = 14 + rnd() * 34, dx = (rnd() - 0.5) * 10; d += `M${f(x + (rnd() - 0.5) * 8)} ${f(y + 4 + rnd() * (base - y) * 0.45)} q${f(dx)} ${f(len * 0.5)} ${f(dx * 0.4 + (rnd() - 0.5) * 6)} ${f(len)} `; } return d; };
+  const cun = (pts, base, h, n) => { let d = ''; for (let i = 0; i < n; i++) { const k = 2 + Math.floor(rnd() * (pts.length - 4)), [x, y] = pts[k], len = 14 + rnd() * 34, dx = (rnd() - 0.5) * 10; d += `M${f(x + (rnd() - 0.5) * 8)} ${f(y + 4 + rnd() * (base - y) * 0.45)} q${f(dx)} ${f(len * 0.5)} ${f(dx * 0.4 + (rnd() - 0.5) * 6)} ${f(len)} `; } return d; };
   const P = [[400, 580, 380, 190, 0.15, 0.62], [640, 590, 250, 150, -0.1, 0.5], [1100, 585, 330, 210, 0.05, 0.58], [1330, 600, 200, 140, -0.12, 0.42]].map(([cx, b, h, w, l, o]) => ({ pts: peakPts(cx, b, h, w, l), b, h, o }));
   const far = (() => { let d = 'M0 700 L0 440'; for (let i = 0; i <= 40; i++) d += ` L${f(i * 40)} ${f(440 - Math.abs(Math.sin(i * 0.55 + 1)) * 70 - rnd() * 30)}`; return d + ' L1600 700 Z'; })();
   const pine = (x, y, s, flip) => `<g transform="translate(${x} ${y}) scale(${flip ? -s : s} ${s})"><path d="M0 0 C-6 -40 12 -80 -2 -132 M-2 -132 C-22 -150 -58 -144 -84 -160 M0 -100 C22 -110 58 -102 86 -122 M-1 -116 C-14 -122 -34 -118 -46 -126" stroke="#201f23" stroke-width="6" fill="none" stroke-linecap="round"/>${[[-84, -162, 36], [-54, -150, 28], [86, -126, 34], [54, -112, 26], [-2, -140, 30], [-46, -128, 22]].map(([a, b, r]) => `<ellipse cx="${a}" cy="${b}" rx="${r}" ry="${(r * 0.3).toFixed(0)}" fill="#26252a" opacity=".82"/>`).join('')}</g>`;
@@ -4229,7 +4183,6 @@ function startMatch(mode) {
 }
 
 // scenarios
-let curScen = 0;
 function renderScen() {
   const box = $('scenCards'); box.innerHTML = ''; let total = 0;
   SCENARIOS.forEach((sc, i) => {
@@ -4252,13 +4205,6 @@ function renderScen() {
   box.appendChild(g);
   $('scenStars').textContent = t('title.learn', { n: SCENARIOS.filter((sc) => (SCEN[sc.id] || 0) > 0).length, total: SCENARIOS.length });
 }
-function openBrief(i) {
-  const sc = SCENARIOS[i]; curScen = i;
-  $('bNo').textContent = t('scen.no', { i: i + 1, tag: sn(sc, 'tag') }); $('bTitle').textContent = sn(sc, 'title'); $('bText').textContent = sn(sc, 'brief');
-  $('bGoal').textContent = t('scen.goal', { goal: sn(sc, 'goal') }); $('bTime').textContent = t('scen.time', { time: fmtTime(sc.time) }); $('bStarRule').textContent = '';
-  go('brief');
-}
-$('bStart').onclick = () => startScenario(curScen);
 // a scene of the story: who is there, two or three lines appearing one after another (a line with `who` is spoken by
 // that person and may have a recording), and a button to go on. The prologue, the opening of each day of 익히기 and the
 // leave-taking at its end are all shown this way. A tap shows everything at once; a tap after that (or the button) goes on.
@@ -4324,7 +4270,7 @@ function startScenario(i, again) {
     if (sc0.prologue) { AU.init(); if (G) clearGame(); showPrologue(seen, !!SEEN[sc0.id]); return; }
     if (sc0.scene1 && !sc0.noScene) { AU.init(); if (G) clearGame(); showScene(dayScene(sc0), seen); return; } // one scene opens each day
   }
-  mapForce = null; AU.init(); AU.startMusic(); curScen = i; lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
+  mapForce = null; AU.init(); AU.startMusic(); lastStart = { mode: 'ai', opts: { scenario: SCENARIOS[i] } }; newGame('ai', true, lastStart.opts);
   // the step opens on the board itself: its number, its name and its goal, fading as the guide takes over
   const sc = SCENARIOS[i], el = $('learnIntro');
   $('liNo').textContent = t('part.' + sc.part) + ' · ' + t('learn.step', { n: i + 1, total: SCENARIOS.length }); $('liTitle').textContent = sn(sc, 'title'); $('liTitle').style.color = ''; $('liGoal').textContent = ''; $('liGoal').style.display = 'none'; $('liGoal').style.color = '';
@@ -4387,7 +4333,6 @@ function tutorSay(key, opt) {
   if (!G || (opt.current && !opt.current()) || (opt.intro && (G.over || G.hintRequested))) return;
   // the lines may still be loading at the very start of the first game: try again shortly rather than lose the line
   if (!Object.keys(TUTL).length && (opt.tries || 0) < 20) {
-    const lesson = G;
     G.life.later(() => { if (!G.over) tutorSay(key, { ...opt, tries: (opt.tries || 0) + 1 }); }, 250);
     return;
   }
@@ -4492,7 +4437,7 @@ window.addEventListener('keydown', (e) => {
 
 // in game
 // a puzzle's hint: 박 훈장 says where to look, and the pointer shows the move
-$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !(G.scen.puzzle || G.scen.mission)) return; AU.stone(false); G.hinted = true; G.hintRequested = true; tutorSay(G.scen.hintKey || 'pz.' + G.scen.pz + '.hint', { again: true, sticky: true, show: true, requestedHint: true }); document.body.classList.remove('nudge'); };
+$('btnHint').onclick = () => { if (!G || G.over || !G.scen || !G.scen.mission) return; AU.stone(false); G.hinted = true; G.hintRequested = true; tutorSay('pz.' + G.scen.pz + '.hint', { again: true, sticky: true, show: true, requestedHint: true }); document.body.classList.remove('nudge'); };
 $('btnPause').onclick = () => { if (G && !G.over) go('pause'); };
 $('btnSound').onclick = () => { AU.init(); AU.setOn(!AU.on); OPTS.sound = AU.on; saveOpts(); $('btnSound').classList.toggle('muted', !AU.on); $('btnSound').setAttribute('aria-label', AU.on ? t('snd.off') : t('snd.on')); };
 // A queued tap from a dismissed pause menu must not affect the result
@@ -4636,12 +4581,11 @@ const TAP_MS = 300, TAP2_MS = 450, MOVE_R = 75, CHARGE_R = 500, SEL_MS = 6000;
 const selMs = () => G.scen && G.scen.drill ? 25000 : SEL_MS;
 // returns 'hold' (a seal or a line), 'pick', 'move', 'charge', 'deny' or ''
 let lastActAt = 0, tapSeq = 0;
-const movesUsed = () => G.stats.dark + G.stats.pale + G.stats.line;
 const movable = (s) => s.team === ME && s.mode !== 'wall' && !s.line && s.mode !== 'guard';
 function pressAt(id, x, y, pale, sx, sy, at) {
   if (G.mode === '2p') { beginHold(id, sideOf(x, y), x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold'; }
   const now = at || performance.now(); if (G) lastActAt = G.time;
-  if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.puzzle || G.scen.mission || G.scen.study)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
+  if (G.frozen) { G.frozen = false; document.body.classList.remove('studying'); if (G.tutor && !G.hinted && G.scen && (G.scen.mission || G.scen.study)) tutorHide(); } // a puzzle (or a lesson's pause) goes on with the first touch
   finger(id, true).press = { t: now, x, y, sx, sy, mx: x, my: y };
   const lastTap = G.tap; // the last lifted tap of this match
   const K = G.sides[1 - ME].king, onKing = dist(x, y, K.x, K.y) < CFG.kingR + 50, guest = NET.role === 'guest';
@@ -4691,8 +4635,6 @@ function pressAt(id, x, y, pale, sx, sy, at) {
   let why = placeWhy(ME, x, y);
   if (why && sideOf(x, y) === ME && why === t('deny.near')) { const n = nearFree(ME, x, y, 64); if (n) { x = n.x; y = n.y; why = ''; } }
   if (!why) {
-    // a puzzle allows only so many moves (seals and lines); moving and charging are free
-    if (G.scen && G.scen.moves && movesUsed() >= G.scen.moves) { showDeny(ME, x, y, 'cool'); AU.deny(); return 'deny'; }
     beginHold(id, ME, x, y); const h = G.holds.get(id); if (h) h.pale = !!pale; return 'hold';
   }
   // no seal here: the reason, said once the finger lifts unless it was the first of two taps
@@ -4993,4 +4935,4 @@ async function boot() {
 boot();
 initSquads({ get G() { return G; }, get MAP() { return MAP; }, walkable: (x, y) => walkable(x, y), sideOf: (x, y) => sideOf(x, y), CFG });
 initMind({ get G() { return G; }, W, H, AUTOPLAY, dist, clamp, riverX: (y) => riverX(MAP, y), sideOf: (x, y) => sideOf(x, y), canPlace: (tm, x, y) => canPlace(tm, x, y), placePoint: (...a) => placePoint(...a), oppSays: (l) => oppSays(l) });
-window.__rts = { chargeKing, NET, captureFx, ui: { go, showScreen, renderRoster, renderScen, openBrief, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, keepSeat, seatLeft, sitAgain, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, lineAnchors, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };
+window.__rts = { chargeKing, NET, captureFx, ui: { go, showScreen, renderRoster, renderScen, openOpts, openSetup, openMaps, openRules, openOnline, showReveal }, get ACC() { return ACC; }, netStart, netPeer, endGame: (...a) => endGame(...a), netHostInput, netApply, netHostTick, beginHold, moveHold, endHold, get ME() { return ME; }, netJoin, keepSeat, seatLeft, sitAgain, step: (dt) => update(dt), get TURN() { return TURN; }, get SNAPS() { return SNAPS; }, playTurn: (T) => playTurn(T), OPPONENTS, grad: () => showGraduation(toSolo), onBack: () => onBack(), scr: (x, y) => scr(x, y), newGame: (...a) => newGame(...a), placeWhy: (...a) => placeWhy(...a), pressAt: (...a) => pressAt(...a), moveAt: (...a) => moveAt(...a), releaseAt: (...a) => releaseAt(...a), scenarioAPI: () => scenarioAPI(), PILOT, LEVELS, STYLES, placeLine, placePoint, lineAnchors, startScenario, SCENARIOS, get G() { return G; }, get MAP() { return MAP; }, get world() { return world; }, scene, CFG, canPlace, camera, PERF, AU, endCmd, beginCmd, chargeOrder, renderer, toX, toZ, groundY, sideOf, TEAMS, heightAt: (x, y) => heightAt(MAP, x, y), riverX: (y) => riverX(MAP, y) };

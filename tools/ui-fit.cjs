@@ -18,7 +18,6 @@ const STATES = [
   ['title', () => {}],
   ['roster', (u) => { u.renderRoster(); u.go('roster'); }],
   ['scen', (u) => { u.renderScen(); u.go('scen'); }],
-  ['brief', (u) => { u.openBrief(1); }],
   ['setup-ai', (u, r) => { u.openSetup('ai', r.OPPONENTS[1]); }],
   ['setup-2p', (u) => { u.openSetup('2p'); }],
   ['maps', (u) => { u.openMaps(); }],

@@ -46,7 +46,7 @@ async function run(seed, steps) {
   const trace = [], fail = (what, extra) => { throw new Error(JSON.stringify({ seed, what, extra, trace: trace.slice(-14) })); };
   const down = new Map(); // guest finger id -> [x, y]
   const hostDown = new Map();
-  let fresh = true, lastTap = null, nextId = 1;
+  let fresh = true, lastTap = null;
   const guestSpot = () => { const k = O.G.sides[1].king, mine = O.G.soldiers.filter((q) => q.team === 1);
     if (mine.length && rnd(3) === 0) { const q = mine[rnd(mine.length)]; return [q.x, q.y]; }
     return [k.x - (40 + rnd(260)), k.y + rnd(301) - 150]; };
@@ -94,7 +94,7 @@ async function run(seed, steps) {
       for (const f of hostDown.keys()) H.releaseAt(f, false); hostDown.clear();
       H.netStart('host', match); O.netStart('guest', match);
       for (const f of down.keys()) O.releaseAt(f, false); down.clear();
-      fresh = true; lastTap = null; nextId++;
+      fresh = true; lastTap = null;
     } else if (a === 17 && !H.G.over && rnd(6) === 0) { what = 'game ends'; H.endGame(rnd(2), 'king'); }
     else if (a === 18 && !H.G.over) { what = 'full board'; H.NET.full = true; }
     else if (a === 19 && !H.G.over && !O.G.over) { what = 'lost delta'; dropNext = true; }

@@ -34,4 +34,4 @@ async function editorLoad(browser, seed = 212) {
   assert.deepEqual(failures,[],'map editor regression');
 }
 module.exports=editorLoad;
-if(require.main===module){const {chromium}=require('playwright-core');(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await editorLoad(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});}
+require('./alone.cjs')(module, editorLoad);

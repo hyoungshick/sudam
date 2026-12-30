@@ -154,4 +154,4 @@ async function mapDeadline(browser, seed = 215, storageOnly = false, identOnly =
   assert.deepEqual(failures,[],'map startup deadline regression');
 }
 module.exports=mapDeadline;
-if(require.main===module){const {chromium}=require('playwright-core');(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await mapDeadline(b,215,process.argv[2]==='storage',process.argv[2]==='ident');}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});}
+require('./alone.cjs')(module, (browser) => mapDeadline(browser,215,process.argv[2]==='storage',process.argv[2]==='ident'));

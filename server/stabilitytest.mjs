@@ -144,7 +144,7 @@ await quiet(async () => {
 });
 // ---- one player on two devices: each goes on by itself, and what both did is there on both
 {
-  const { makeAccount } = await import('../src/account.js'), day = Date.parse('2027-02-10T00:00:00+09:00');
+  const day = Date.parse('2027-02-10T00:00:00+09:00');
   let n = 0, at = day - 1000; const S = startApp({ DEV_LOGIN: '1' }, { test: true, now: () => at }), url = 'http://127.0.0.1:' + await S.listen(0);
   const api = async (m, p, b, key) => { const r = await fetch(url + p, { method: m, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: b ? JSON.stringify(b) : undefined }); return { status: r.status, ...await r.json() }; };
   const ready = async (id, nick) => { const lg = (await api('GET', '/config')).legal, s = await api('POST', '/auth/dev', { id }); await api('POST', '/me/consent', { terms: lg.terms, privacy: lg.privacy, age: 'over14' }, s.access); await api('POST', '/me/nick', { nick }, s.access); return s; };

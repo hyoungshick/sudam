@@ -96,10 +96,4 @@ module.exports = async function accountFeedbackLifetime(browser, seed = 147) {
   console.log('account feedback seed ' + seed + ': ' + results.filter(r => r.ok).length + '/' + results.length + ' passed');
   assert.ok(results.every(r => r.ok), 'old account feedback survived its lobby visit, or a current response was lost');
 };
-if (require.main === module) {
-  const { chromium } = require('playwright-core');
-  (async () => {
-    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
-    try { await module.exports(browser); } finally { await browser.close(); }
-  })().catch(e => { console.error(e); process.exitCode = 1; });
-}
+require('./alone.cjs')(module, module.exports);

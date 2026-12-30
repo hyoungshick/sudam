@@ -4,7 +4,7 @@
 // a child under 14, leaving with a week to think again, sanctions, and a log of what was done to an account.
 import { createHmac, createHash, randomBytes, createPublicKey, createVerify, createCipheriv, createDecipheriv } from 'node:crypto';
 import { tx } from './db.mjs';
-import { rate, aged, START } from './glicko.mjs';
+import { rate, aged } from './glicko.mjs';
 
 const MIN = 60000, DAY = 86400000;
 export const T = {

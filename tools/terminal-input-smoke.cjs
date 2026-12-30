@@ -40,10 +40,4 @@ module.exports = async function terminalInput(browser) {
     console.log('terminal input: seed 11, 4 ended and 4 live releases ok');
   } finally { await page.close(); }
 };
-if (require.main === module) {
-  const { chromium } = require('playwright-core');
-  (async () => {
-    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-    try { await module.exports(browser); } finally { await browser.close(); }
-  })().catch(e => { console.error(e); process.exitCode = 1; });
-}
+require('./alone.cjs')(module, module.exports);

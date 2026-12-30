@@ -84,4 +84,4 @@ async function bootRecovery(browser, seed=216) {
   assert.deepEqual(failures,[],'late startup recovery');
 }
 module.exports=bootRecovery;
-if(require.main===module){const {chromium}=require('playwright-core');(async()=>{const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});try{await bootRecovery(b);}finally{await b.close();}})().catch(e=>{console.error(e);process.exitCode=1;});}
+require('./alone.cjs')(module, bootRecovery);

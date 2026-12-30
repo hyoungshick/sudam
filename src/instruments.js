@@ -51,7 +51,7 @@ export function buildString(ctx, f, low) {
   const loss = low ? 0.36 : Math.max(0.05, Math.min(0.30, 0.34 - f / 2600)); // how much of its highs the string gives up on each round trip: a short string makes many
   // the same pluck shakes the string in two planes that die away at different speeds, a hair apart in pitch: the slow beating of silk
   for (const [det, amp, t60, br] of [[1, 1, dur * 1.15, loss], [1.0009, 0.5, dur * 0.7, loss + 0.08]]) {
-    const P = sr / (f * det) - br, M = Math.floor(P), fr = P - M, ap = (1 - fr) / (1 + fr), d = new Float32Array(L + 2); let lp = 0, px = 0, py = 0;
+    const P = sr / (f * det) - br, M = Math.floor(P), fr = P - M, ap = (1 - fr) / (1 + fr), d = new Float32Array(L + 2); let px = 0, py = 0;
     // the shape the string is pulled into, written as its overtones: strongest where the finger is not, thinning out upward.
     // (it used to start from noise, which gave every string a different, sometimes hollow, colour and loudness)
     const at = low ? 0.11 : 0.15, H = Math.min(low ? 60 : 40, Math.floor(M * 0.45)), x = new Float32Array(M);

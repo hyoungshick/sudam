@@ -100,10 +100,4 @@ module.exports = async function googleRetry(browser, seed = 193) {
   console.log('Google retry seed ' + seed + ': ' + JSON.stringify(results));
   assert.deepEqual(results.filter(r => !r.ok), [], 'sign-in failure must allow one explicit retry');
 };
-if (require.main === module) {
-  const { chromium } = require('playwright-core');
-  (async () => {
-    const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-    try { await module.exports(browser); } finally { await browser.close(); }
-  })().catch(e => { console.error(e); process.exitCode = 1; });
-}
+require('./alone.cjs')(module, module.exports);

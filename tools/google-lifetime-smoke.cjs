@@ -99,7 +99,4 @@ async function googleLifetime(browser) {
   assert.deepEqual(failures, [], 'obsolete sign-in visit affected the current lobby');
 }
 module.exports = googleLifetime;
-if (require.main === module) {
-  const { chromium } = require('playwright-core');
-  (async () => { const browser = await chromium.launch({ executablePath:process.env.CHROMIUM_PATH,args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] }); try { await googleLifetime(browser); console.log('Google lobby lifetime: 6 cases ok'); } finally { await browser.close(); } })().catch(e => { console.error(e); process.exitCode = 1; });
-}
+require('./alone.cjs')(module, async (browser) => { await googleLifetime(browser); console.log('Google lobby lifetime: 6 cases ok'); });
