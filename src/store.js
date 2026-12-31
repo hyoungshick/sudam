@@ -79,6 +79,7 @@ const MARKS = '_w', MARKS_MAX = 64, REMEMBER_MS = 15000, wrote = new Map(); // k
 // Keep the newest sync transaction receipt alongside the bounded write marks,
 // even if gameplay saves many times before the journal can be completed.
 const syncMark = (m) => typeof m === 'string' && m.startsWith('@sync:');
+const ERASED = '@erased';
 const withMark = (marks, id) => {
   const receipt = syncMark(id) ? id : marks.findLast(syncMark);
   const ordinary = [...marks.filter(m => !syncMark(m)), ...(syncMark(id) ? [] : [id])].slice(-(MARKS_MAX - Number(!!receipt)));
@@ -95,6 +96,8 @@ function stored(k) {
   try {
     const s = localStorage.getItem(k); if (s === null) { wrote.delete(k); return { v: {}, marks: [], again: 0 }; } // (erased: nothing is brought back)
     let v = parse(s) || parse(localStorage.getItem(k + OLD)) || {}, again = 0; const marks = Array.isArray(v[MARKS]) ? v[MARKS] : []; delete v[MARKS];
+    // A receipt-bearing reset is logically the same as a missing key.
+    if (marks.includes(ERASED)) { wrote.delete(k); return { v: {}, marks: marks.filter(m => m !== ERASED), again: 0 }; }
     for (const o of lately(k)) if (!marks.includes(o.id)) { v = mergeRecord(k, o.base, o.mine, v); marks.push(o.id); again++; }
     return { v, marks, again };
   } catch (_) { return null; }
@@ -125,7 +128,23 @@ export function saveRecord(k, rec) {
   });
 }
 // erase k here and in every record of it that is held in memory
-export function eraseRecord(k) { drop(k); wrote.delete(k); for (const rec of live(k)) { become(rec, {}); BASE.set(rec, {}); } saved?.(k); }
+export function eraseRecord(k) {
+  const receipt = stored(k)?.marks.findLast(syncMark);
+  const cleared = () => { wrote.delete(k); for (const rec of live(k)) { become(rec, {}); BASE.set(rec, {}); } saved?.(k); };
+  if (!receipt) { drop(k); cleared(); return; }
+  // A reset after journal application must not erase its proof of application:
+  // otherwise recovery can bring back the record the player just erased.
+  waiting.delete(k);
+  for (const rec of live(k)) become(rec, {});
+  attempt(k, () => {
+    const now = stored(k); if (!now) return false;
+    const mark = now.marks.findLast(syncMark);
+    if (!mark) { drop(k); cleared(); return true; }
+    if (!write(k, JSON.stringify({ [MARKS]: [mark, ERASED] }))) return false;
+    try { localStorage.removeItem(k + OLD); } catch (_) { /* unavailable */ }
+    cleared(); return true;
+  });
+}
 // what is stored under k, for progress.js; and another record in its place, here and in every window
 export const storedRecord = (k) => stored(k)?.v || null;
 // Apply one record of a durable sync journal exactly once. For an account

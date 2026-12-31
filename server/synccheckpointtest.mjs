@@ -96,5 +96,35 @@ await test('local write pending during response is not lost',async()=>{
     f.writes(null);f.acc.progress=get;await sync.now();assert.deepEqual([f.wins(),f.localWins()],[9,9]);return f;
   }finally{f.stop();}
 });
+await test('explicit erase after applied remote record and failed journal acknowledgement',async()=>{
+  const f=fixture({local:0,remote:3}),sync=await f.restart();
+  f.accounts.get(1).v=2; f.disk.set(KEY,JSON.stringify({id:1,g:7,v:1,base:data(),held:{}}));
+  try{f.writes((k,v)=>k===KEY&&JSON.parse(v).pending?.done.includes(K));await sync.now();
+    assert.equal(f.localWins(),3);
+    (await f.store()).eraseRecord(K);
+    f.writes(null);await (await f.restart()).now();
+    assert.deepEqual([f.wins(),f.localWins()],[0,0]);return f;
+  }finally{f.stop();}
+});
+await test('reset receipt is shared across windows without restoring prior writes',async()=>{
+  const f=fixture({local:0,remote:3}),sync=await f.restart();
+  f.accounts.get(1).v=2; f.disk.set(KEY,JSON.stringify({id:1,g:7,v:1,base:data(),held:{}}));
+  try{f.writes((k,v)=>k===KEY&&JSON.parse(v).pending?.done.includes(K));await sync.now();
+    const other=await import('../src/store.js?checkpoint=999999'), r=other.loadRecord(K);
+    r.dongi.w++;assert.ok(other.saveRecord(K,r));
+    (await f.store()).eraseRecord(K);other.storeChanged(K);
+    assert.deepEqual(r,{});assert.deepEqual(other.storedRecord(K),{});
+    f.writes(null);await (await f.restart()).now();assert.deepEqual([f.wins(),f.localWins()],[0,0]);return f;
+  }finally{f.stop();}
+});
+await test('reset write refusal blocks network until the reset is durable',async()=>{
+  const f=fixture({local:0,remote:3}),sync=await f.restart();
+  f.accounts.get(1).v=2; f.disk.set(KEY,JSON.stringify({id:1,g:7,v:1,base:data(),held:{}}));
+  try{f.writes((k,v)=>k===KEY&&JSON.parse(v).pending?.done.includes(K));await sync.now();
+    f.writes(k=>k===K);(await f.store()).eraseRecord(K);
+    const calls=f.calls();await sync.now();assert.deepEqual([f.calls(),f.wins()],[calls,3]);
+    f.writes(null);await sync.now();assert.deepEqual([f.wins(),f.localWins()],[0,0]);return f;
+  }finally{f.stop();}
+});
 console.log('sync checkpoint regression', JSON.stringify(results));
 assert.deepEqual(results.filter(r=>!r.ok),[], 'checkpoint lifetime and recovery');
