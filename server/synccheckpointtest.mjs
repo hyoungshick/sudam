@@ -2,6 +2,8 @@
 // failures around send, acknowledgement, account switch and remote apply.
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+// Exercise the same common storage path on WebViews without this newer Array API.
+delete Array.prototype.findLast;
 register('data:text/javascript,' + encodeURIComponent(`export async function resolve(s,c,n) {
   const r=await n(s,c), m=c.parentURL && /[?]checkpoint=[0-9]+/.exec(c.parentURL);
   return m && s.startsWith('.') && r.url.startsWith('file:') && !r.url.includes('?') ? {...r,url:r.url+m[0]} : r;

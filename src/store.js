@@ -81,7 +81,7 @@ const MARKS = '_w', MARKS_MAX = 64, REMEMBER_MS = 15000, wrote = new Map(); // k
 const syncMark = (m) => typeof m === 'string' && m.startsWith('@sync:');
 const ERASED = '@erased';
 const withMark = (marks, id) => {
-  const receipt = syncMark(id) ? id : marks.findLast(syncMark);
+  const receipt = syncMark(id) ? id : marks.find(syncMark);
   const ordinary = [...marks.filter(m => !syncMark(m)), ...(syncMark(id) ? [] : [id])].slice(-(MARKS_MAX - Number(!!receipt)));
   return receipt ? [receipt, ...ordinary] : ordinary;
 };
@@ -129,7 +129,7 @@ export function saveRecord(k, rec) {
 }
 // erase k here and in every record of it that is held in memory
 export function eraseRecord(k) {
-  const receipt = stored(k)?.marks.findLast(syncMark);
+  const receipt = stored(k)?.marks.find(syncMark);
   const cleared = () => { wrote.delete(k); for (const rec of live(k)) { become(rec, {}); BASE.set(rec, {}); } saved?.(k); };
   if (!receipt) { drop(k); cleared(); return; }
   // A reset after journal application must not erase its proof of application:
@@ -138,7 +138,7 @@ export function eraseRecord(k) {
   for (const rec of live(k)) become(rec, {});
   attempt(k, () => {
     const now = stored(k); if (!now) return false;
-    const mark = now.marks.findLast(syncMark);
+    const mark = now.marks.find(syncMark);
     if (!mark) { drop(k); cleared(); return true; }
     if (!write(k, JSON.stringify({ [MARKS]: [mark, ERASED] }))) return false;
     try { localStorage.removeItem(k + OLD); } catch (_) { /* unavailable */ }
