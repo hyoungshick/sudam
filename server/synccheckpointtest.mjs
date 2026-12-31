@@ -128,5 +128,14 @@ await test('reset write refusal blocks network until the reset is durable',async
     f.writes(null);await sync.now();assert.deepEqual([f.wins(),f.localWins()],[0,0]);return f;
   }finally{f.stop();}
 });
+await test('a server out of reach or refusing is not asked again on a timer',async()=>{
+  const f=fixture(),p=await import('../src/progress.js?checkpoint='+ ++seq),wait=()=>new Promise(r=>setTimeout(r,120));
+  for(const status of [0,401,409,429,500]){
+    let n=0;const reply=async()=>{n++;if(status===0)throw new Error('network');return {status};};
+    const s=p.makeSync({player:{id:1,progress:true},progress:reply,saveProgress:reply},{wait:5,settle:0});
+    try{await s.now();await wait();assert.equal(n,1,'status '+status);}finally{s.end();}
+  }
+  return f;
+});
 console.log('sync checkpoint regression', JSON.stringify(results));
 assert.deepEqual(results.filter(r=>!r.ok),[], 'checkpoint lifetime and recovery');

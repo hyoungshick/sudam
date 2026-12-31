@@ -70,26 +70,29 @@ export function makeSync(acc, { wait = 4000, settle = 1000 } = {}) {
     st.g = r.g; st.v = r.v; st.base = r.data;
     return stage(st, now, all, SYNCED.filter(k => !same(all[k], now[k])));
   };
+  // false: the device could not keep something, so try again by itself. A server that is out of reach or says no is not
+  // asked again on a timer: the next save, or the game being looked at or back online, does that.
   const run = async () => {
     await lead(); const id = acc.player?.id; if (!on()) return;
     if (!flushStore()) return false; // never upload stale, partially saved local records
     let st = start(load(), id); if (!st) return false;
     const mine = () => on() && acc.player.id === id;
+    const ask = async (send) => { try { return await send(); } catch (_) { return { status: 0 }; } }; // (no network is an answer too)
     for (let i = 0; i < 6; i++) {
       if (!st.sent) {
         const now = here();
         if (st.g && same(now, st.base)) {
-          const r = await acc.progress(st.v, st.g);
+          const r = await ask(() => acc.progress(st.v, st.g));
           if (!mine()) return;
-          if (r.status !== 200) return false;
+          if (r.status !== 200) return;
           if (!flushStore()) return false;
           return !r.data || take(st, r);
         }
         st.sent = { save: mark(), g: st.g, v: st.v, data: now }; if (!keep(st)) return false;
       }
-      const sent = st.sent, r = await acc.saveProgress(sent); if (!mine()) return;
+      const sent = st.sent, r = await ask(() => acc.saveProgress(sent)); if (!mine()) return;
       if (r.error === 'form' || r.error === 'big') { delete st.sent; return keep(st); }
-      if (r.status !== 200) return false; // (sent again later, just as it is)
+      if (r.status !== 200) return; // (sent again later, just as it is)
       if (!flushStore()) return false;
       delete st.sent;
       if (r.took) { st.base = sent.data; st.g = r.g; st.v = r.v; }
@@ -97,10 +100,9 @@ export function makeSync(acc, { wait = 4000, settle = 1000 } = {}) {
       // marker is not retired until this copy too has a durable journal.
       if (r.data) { if (!take(st, r)) return false; }
       else if (r.took) { if (!keep(st)) return false; }
-      else return false;
+      else return;
       if (r.took && same(here(), st.base)) return;
     }
-    return false;
   };
   const S = {
     now: () => { clearTimeout(timer); timer = 0; if (busy) { again = true; return busy; } busy = run().catch(() => false).then(ok => { if (ok === false) again = true; }).finally(() => { busy = null; if (again) { again = false; S.soon(); } }); return busy; },
