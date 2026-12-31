@@ -12,12 +12,13 @@ const write = (k, v) => { try { localStorage.setItem(k, v); return true; } catch
 const isRecord = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const copy = (v) => (v === undefined ? undefined : JSON.parse(JSON.stringify(v)));
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const reportFailure = () => { if (!failed) { failed = true; warn?.(); } };
 
 function attempt(k, job) {
   if (job()) { waiting.delete(k); if (waiting.size || failed) flushStore(); return true; }
   waiting.set(k, job);
   if (!timer) { timer = setInterval(flushStore, AGAIN_MS); timer.unref?.(); }
-  if (!failed) { failed = true; warn?.(); }
+  reportFailure();
   return false;
 }
 // write whatever is still waiting; true when nothing is left
@@ -30,6 +31,15 @@ export const put = (k, v) => attempt(k, () => write(k, v));
 // something of use for a moment only (the board of the game being played): written if there is room, never waited for
 export const stash = (k, v) => { if (write(k, v)) return true; try { localStorage.removeItem(k); } catch (_) { /* unavailable */ } return false; };
 export const read = (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+// A protocol checkpoint is not a disposable cache. A refused setItem leaves
+// the previous value intact; never remove it or queue a stale protocol write.
+export function checkpointPut(k, v) {
+  if (write(k, v)) { if (!waiting.size) failed = false; return true; }
+  reportFailure(); return false;
+}
+// An unreadable checkpoint is not an absent one. The sync driver stops rather
+// than starting a new device with an empty base.
+export const checkpointRead = (k) => localStorage.getItem(k);
 export const putJSON = (k, v) => put(k, JSON.stringify(v));
 // forget a key: the stored value, the copy before it, and a write still waiting (which would bring it back)
 export function drop(k) {
@@ -66,14 +76,28 @@ const parse = (s) => { try { const v = JSON.parse(s); return isRecord(v) ? v : n
 // last writes that are in it (_w, seen only here), and a window remembers for a while what it wrote. When its mark is
 // missing from what is stored, its change was wiped out, and is made again on top.
 const MARKS = '_w', MARKS_MAX = 64, REMEMBER_MS = 15000, wrote = new Map(); // key -> [{ id, base, mine, at }]
+// Keep the newest sync transaction receipt alongside the bounded write marks,
+// even if gameplay saves many times before the journal can be completed.
+const syncMark = (m) => typeof m === 'string' && m.startsWith('@sync:');
+const ERASED = '@erased';
+const withMark = (marks, id) => {
+  const receipt = syncMark(id) ? id : marks.find(syncMark);
+  const ordinary = [...marks.filter(m => !syncMark(m)), ...(syncMark(id) ? [] : [id])].slice(-(MARKS_MAX - Number(!!receipt)));
+  return receipt ? [receipt, ...ordinary] : ordinary;
+};
 const self = Math.random().toString(36).slice(2, 8); let serial = 0;
 const lately = (k) => { const l = (wrote.get(k) || []).filter((o) => Date.now() - o.at < REMEMBER_MS); wrote.set(k, l); return l; };
+// A successful write contains all recovered operations. Once its bounded
+// history evicts a mark, do not mistake that eviction for a lost write.
+const remember = (k, marks, op) => wrote.set(k, [...lately(k), ...(op ? [op] : [])].filter(o => marks.includes(o.id)));
 // what is stored under k now, with what was wiped out made again: { v, marks, again }. v is {} for nothing and the copy
 // before it if it cannot be read; null if storage does not answer
 function stored(k) {
   try {
     const s = localStorage.getItem(k); if (s === null) { wrote.delete(k); return { v: {}, marks: [], again: 0 }; } // (erased: nothing is brought back)
     let v = parse(s) || parse(localStorage.getItem(k + OLD)) || {}, again = 0; const marks = Array.isArray(v[MARKS]) ? v[MARKS] : []; delete v[MARKS];
+    // A receipt-bearing reset is logically the same as a missing key.
+    if (marks.includes(ERASED)) { wrote.delete(k); return { v: {}, marks: marks.filter(m => m !== ERASED), again: 0 }; }
     for (const o of lately(k)) if (!marks.includes(o.id)) { v = mergeRecord(k, o.base, o.mine, v); marks.push(o.id); again++; }
     return { v, marks, again };
   } catch (_) { return null; }
@@ -95,17 +119,56 @@ export function saveRecord(k, rec) {
     const op = { id: self + (++serial).toString(36), base: copy(BASE.get(rec)) || {}, mine: copy(rec), at: Date.now() }, now = pull(k, rec);
     if (!now) return false;
     let before = null; try { before = localStorage.getItem(k); } catch (_) { /* unavailable */ }
-    if (!write(k, JSON.stringify({ ...rec, [MARKS]: [...now.marks, op.id].slice(-MARKS_MAX) }))) return false;
-    if (!same(op.base, op.mine)) wrote.set(k, [...lately(k), op]);
+    const marks = withMark(now.marks, op.id);
+    if (!write(k, JSON.stringify({ ...rec, [MARKS]: marks }))) return false;
+    remember(k, marks, same(op.base, op.mine) ? null : op);
     BASE.set(rec, copy(rec)); if (before !== null && parse(before)) write(k + OLD, before); // (no room for the copy is no failure)
     saved?.(k);
     return true;
   });
 }
 // erase k here and in every record of it that is held in memory
-export function eraseRecord(k) { drop(k); wrote.delete(k); for (const rec of live(k)) { become(rec, {}); BASE.set(rec, {}); } saved?.(k); }
+export function eraseRecord(k) {
+  const receipt = stored(k)?.marks.find(syncMark);
+  const cleared = () => { wrote.delete(k); for (const rec of live(k)) { become(rec, {}); BASE.set(rec, {}); } saved?.(k); };
+  if (!receipt) { drop(k); cleared(); return; }
+  // A reset after journal application must not erase its proof of application:
+  // otherwise recovery can bring back the record the player just erased.
+  waiting.delete(k);
+  for (const rec of live(k)) become(rec, {});
+  attempt(k, () => {
+    const now = stored(k); if (!now) return false;
+    const mark = now.marks.find(syncMark);
+    if (!mark) { drop(k); cleared(); return true; }
+    if (!write(k, JSON.stringify({ [MARKS]: [mark, ERASED] }))) return false;
+    try { localStorage.removeItem(k + OLD); } catch (_) { /* unavailable */ }
+    cleared(); return true;
+  });
+}
 // what is stored under k, for progress.js; and another record in its place, here and in every window
 export const storedRecord = (k) => stored(k)?.v || null;
+// Apply one record of a durable sync journal exactly once. For an account
+// replacement, old values belong only to the prior account, never the target.
+export function checkpointRecord(k, mark, before, target) {
+  const now = stored(k); if (!now) return false;
+  if (now.marks.includes(mark)) return true;
+  const v = before === null ? copy(target) : mergeRecord(k, before, now.v, target);
+  const op = self + (++serial).toString(36);
+  const marks = withMark(withMark(now.marks, mark), op), text = JSON.stringify({ ...v, [MARKS]: marks });
+  let old; try { old = checkpointRead(k); } catch (_) { return false; }
+  // An account transition must not leave another player's record as fallback.
+  if (before === null && !checkpointPut(k + OLD, text)) return false;
+  if (!checkpointPut(k, text)) return false;
+  if (before !== null && old !== null && parse(old)) write(k + OLD, old);
+  if (before === null) wrote.delete(k);
+  else remember(k, marks, same(now.v, v) ? null : { id: op, base: now.v, mine: copy(v), at: Date.now() });
+  for (const rec of live(k)) { become(rec, copy(v)); BASE.set(rec, copy(v)); }
+  saved?.(k); return true;
+}
+// A receipt is stored atomically with the record, not with a later metadata
+// write, so a reload can distinguish already-applied from still-pending work.
+export const checkpointApplied = (k, mark) => stored(k)?.marks.includes(mark) === true;
+
 export function replaceRecord(k, v) {
   const recs = live(k), rec = recs[0] || loadRecord(k); pull(k, rec); become(rec, copy(v)); saveRecord(k, rec); // (pull first: what it is made from is what is stored now)
   for (const o of recs.slice(1)) { become(o, copy(v)); BASE.set(o, copy(v)); }
