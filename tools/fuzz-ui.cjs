@@ -278,6 +278,8 @@ async function main() {
     catch (e) { failures.push(e.message); console.error('board control lifetime FAIL', e); }
     try { await require('./tutor-key-routing-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('tutor key routing FAIL', e); }
+    try { await require('./sync-checkpoint-smoke.cjs')(browser); }
+    catch (e) { failures.push(e.message); console.error('sync checkpoint FAIL', e); }
     try { await require('./recorded-result-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('recorded result FAIL', e); }
     try { await require('./terminal-seat-smoke.cjs')(browser); }

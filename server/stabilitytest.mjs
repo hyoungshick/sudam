@@ -173,5 +173,7 @@ await quiet(async () => {
 
 // ---- a new server can be taken back: the one before it opens the file it leaves
 { const old = openDb(); assert.equal(old.prepare('PRAGMA user_version').get().user_version, 3); assert.ok(old.prepare("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'used'").get()); }
+const { execFileSync } = await import('node:child_process');
+execFileSync(process.execPath, ['--no-warnings', new URL('./synccheckpointtest.mjs', import.meta.url).pathname], { stdio: 'inherit', timeout: 30000 });
 console.log('stability: records, sign-in, results and copies survive failed writes, lost replies and two windows');
 process.exit(0);
