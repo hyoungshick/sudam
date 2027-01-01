@@ -282,6 +282,8 @@ async function main() {
     catch (e) { failures.push(e.message); console.error('sync checkpoint FAIL', e); }
     try { await require('./recorded-result-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('recorded result FAIL', e); }
+    try { await require('./seat-lease-smoke.cjs')(browser); }
+    catch (e) { failures.push(e.message); console.error('seat lease FAIL', e); }
     try { await require('./terminal-seat-smoke.cjs')(browser); }
     catch (e) { failures.push(e.message); console.error('terminal seat FAIL', e); }
     try { await require('./snapshot-input-smoke.cjs')(browser); }
