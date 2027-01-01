@@ -2291,25 +2291,51 @@ function netStart(role, seed) {
 // A game open in another window is not taken over: the window that plays holds a lock for as long as it lives.
 const SEAT_EVERY = 3, SEAT_LATE = 120000, SEAT_LOCK = 'sudam.seat';
 const BOARD_SKIP = new Set([...SNAP_SKIP, 'ai', 'mind', 'infl', 'fresh', 'actAt', 'lastMark', 'askedDeny', 'whySpoke', 'whyAt', 'deniedAt', 'leadAt', 'tutorNextAt', 'snapT']); // (times of this page mean nothing on the next one)
-let seatT = 0, seatFree = null;
-const holdSeat = () => { if (seatFree || !navigator.locks) return; let go; const until = new Promise((f) => { go = f; }); seatFree = go; navigator.locks.request(SEAT_LOCK, () => until).catch(() => {}); };
+let seatT = 0, seatHold = null;
+// The lock is a lease, not a probe. Own it from reading a saved seat until
+// the game ends. A tab that cannot acquire it must neither save nor erase
+// another tab's seat. The scope also retires a request that arrives late.
+function holdSeat() {
+  if (seatHold) return seatHold;
+  const scope = new Scope('saved seat');
+  let ready;
+  const h = seatHold = { scope, owned: false, ready: new Promise(r => { ready = r; }) };
+  scope.onEnd(() => { seatHold = null; ready(false); });
+  navigator.locks.request(SEAT_LOCK, { ifAvailable: true }, lock => {
+    if (!scope.alive) return;
+    if (!lock) { scope.end(); return; }
+    h.owned = true; ready(true);
+    return new Promise(release => scope.onEnd(release));
+  }).catch(() => scope.end());
+  return h;
+}
 function keepSeat() {
   if (!NET.role || !NET.seat || !G || G.over || !NET.state || NET.state === 'left' || NET.state === 'error') return;
-  seatT = 0; holdSeat();
+  seatT = 0;
+  if (navigator.locks && !seatHold?.owned) {
+    if (!seatHold) { const h = holdSeat(); h.ready.then(h.scope.bind(ok => { if (ok) keepSeat(); })); }
+    return;
+  }
   if (NET.role === 'host' && !stash('sudam.board', pack({ g: NET.match, n: NET.n, st: copyBoard(BOARD_SKIP) }))) { drop('sudam.seat'); return; } // (no room for the board: a 판주 cannot come back without it)
   stash('sudam.seat', JSON.stringify({ at: Date.now(), from: NET.startAt, base: NET.base || null, code: NET.code, key: NET.seat, role: NET.role, seed: NET.match, kind: NET.kind, peer: NET.peerName, epoch: NET.epoch || 0, rs: NET.resignPending ? 1 : 0 }));
 }
-function dropSeat() { drop('sudam.seat'); drop('sudam.board'); seatFree?.(); seatFree = null; }
+function dropSeat() {
+  if (!navigator.locks || seatHold?.owned) { drop('sudam.seat'); drop('sudam.board'); }
+  seatHold?.scope.end();
+}
 function seatTick(dt) { if (NET.role && G && !G.over && (seatT += dt) >= SEAT_EVERY) keepSeat(); }
-// the seat this device left behind, or null
+const readSeat = () => { try { return JSON.parse(read('sudam.seat') || 'null'); } catch (_) { return null; } };
+// Read again inside the lease: the preceding tab may have written a newer
+// board, or finished the game while this page waited for the lock.
 async function seatLeft() {
-  let s = null; try { s = JSON.parse(read('sudam.seat') || 'null'); } catch (_) { /* cut short */ }
-  if (!s || !s.key || !s.code || !['host', 'guest'].includes(s.role)) return null;
-  if (!(Date.now() - s.at < SEAT_LATE)) { dropSeat(); return null; }
-  for (let i = 0; navigator.locks; i++) { // (the page before this one may be a moment in letting go)
-    if (await navigator.locks.request(SEAT_LOCK, { ifAvailable: true }, (l) => !!l).catch(() => true)) break;
+  if (!readSeat()) return null;
+  for (let i = 0; navigator.locks; i++) {
+    if (await holdSeat().ready) break;
     if (i >= 8) return null; await new Promise((f) => setTimeout(f, 200));
   }
+  const s = readSeat();
+  if (!s || !s.key || !s.code || !['host', 'guest'].includes(s.role)) { seatHold?.scope.end(); return null; }
+  if (!(Date.now() - s.at < SEAT_LATE)) { dropSeat(); return null; }
   if (s.role === 'host') { try { s.board = unpack(read('sudam.board')); } catch (_) { /* none */ } if (!s.board || s.board.g !== s.seed) { dropSeat(); return null; } }
   return s;
 }
