@@ -164,7 +164,7 @@ export function mapProblems(m) {
     if (t !== T.GRASS && t !== T.FOREST) out.push(`king${i}:ground`);
     if ((i === 0) !== (k.x < riverX(m, k.y))) out.push(`king${i}:side`);
   }
-  if (!out.length) { const f = dijkstra(m, m.home[0].x, m.home[0].y, null, null); if (f[cellIndex(m.home[1].x, m.home[1].y)] >= 1e8) out.push('nopath'); }
+  if (!out.length) { const f = pathField(m, m.home[0].x, m.home[0].y, null, null); if (f[cellIndex(m.home[1].x, m.home[1].y)] >= FAR) out.push('nopath'); }
   return out;
 }
 // a hand-made map played as a template: each game shakes it a little (features, king, river bends), always point-symmetric,
@@ -263,45 +263,79 @@ export function bridgeDeck(m, x, y) {
   return null;
 }
 
-// Dijkstra over the cell grid. Cost grows with slow terrain, slope and enemy crowding.
+// ---------------------------------------------------------------------------------------------------- finding the way
+// One field per destination, shared by everyone going there (as Supreme Commander 2 and Planetary Annihilation do): each
+// cell holds the cost of the cheapest way from it to the destination, and whoever stands on the cell walks downhill.
+// The cost is spread as a wave front (fast marching, the eikonal way of Game AI Pro's "flow field tiles"), so it grows with
+// the true distance walked in any direction and not with a count of straight and diagonal cells: the way down is a straight
+// line over open ground, not a leg at 45 degrees and a leg along the grid. Slow terrain, slope and enemy crowding make a
+// cell dearer, as before.
+// The walker reads the very field the planner wrote, which is what keeps the two from disagreeing: it only ever heads for a
+// neighbouring cell the field reached and made cheaper than its own, so its heading can never point into water or rock.
+// (A planner that refused to cut a corner and a walker that cut it anyway held a squad at a river bank for good.)
 const HEAP_K = new Float32Array(N * 8), HEAP_V = new Int32Array(N * 8);
-export function dijkstra(m, tx, ty, dens, out) {
+export const FAR = 1e8; // a field value at or above this: the cell cannot be walked, or no way leads from it
+export function pathField(m, tx, ty, dens, out) {
   const d = out || new Float32Array(N);
   d.fill(1e9);
   let hs = 0;
   const push = (v, k) => { let i = hs++; HEAP_K[i] = k; HEAP_V[i] = v; while (i > 0) { const p = (i - 1) >> 1; if (HEAP_K[p] <= HEAP_K[i]) break; const tk = HEAP_K[p], tv = HEAP_V[p]; HEAP_K[p] = HEAP_K[i]; HEAP_V[p] = HEAP_V[i]; HEAP_K[i] = tk; HEAP_V[i] = tv; i = p; } };
   const pop = () => { hs--; HEAP_K[0] = HEAP_K[hs]; HEAP_V[0] = HEAP_V[hs]; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let s = i; if (l < hs && HEAP_K[l] < HEAP_K[s]) s = l; if (r < hs && HEAP_K[r] < HEAP_K[s]) s = r; if (s === i) break; const tk = HEAP_K[s], tv = HEAP_V[s]; HEAP_K[s] = HEAP_K[i]; HEAP_V[s] = HEAP_V[i]; HEAP_K[i] = tk; HEAP_V[i] = tv; i = s; } };
-  const s = cellIndex(tx, ty);
+  let s = cellIndex(tx, ty);
+  // a goal nobody can stand on (the middle of a squad astride the river, a finger on the water) is taken to be the ground
+  // nearest it: a wave started on water would reach no cell at all, and everyone sent there would stand where they were
+  if (!walkableT(m.grid[s])) {
+    const sx = s % GW, sy = (s / GW) | 0, R = 15; let best = 1e9;
+    for (let y = Math.max(0, sy - R); y <= Math.min(GH - 1, sy + R); y++) for (let x = Math.max(0, sx - R); x <= Math.min(GW - 1, sx + R); x++) {
+      if (!walkableT(m.grid[y * GW + x])) continue;
+      const e = (x * CELL + CELL / 2 - tx) ** 2 + (y * CELL + CELL / 2 - ty) ** 2; if (e < best) { best = e; s = y * GW + x; }
+    }
+  }
   d[s] = 0; push(s, 0);
   while (hs > 0) {
     if (hs >= N * 8 - 8) break;
     const c = HEAP_V[0], dc = HEAP_K[0]; pop();
     if (dc > d[c]) continue;
     const cx = c % GW, cy = (c / GW) | 0;
-    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-      if (!dx && !dy) continue;
-      const nx = cx + dx, ny = cy + dy;
+    for (let k = 0; k < 4; k++) {
+      const nx = cx + (k === 0 ? -1 : k === 1 ? 1 : 0), ny = cy + (k === 2 ? -1 : k === 3 ? 1 : 0);
       if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
       const n = ny * GW + nx, t = m.grid[n];
       if (!walkableT(t)) continue;
-      if (dx && dy && (!walkableT(m.grid[cy * GW + nx]) || !walkableT(m.grid[ny * GW + cx]))) continue;
-      const step = (dx && dy ? 1.414 : 1) * (1 / SPEED[t] + (m.slope ? m.slope[n] * 0.9 : 0) + (dens ? dens[n] * 0.45 : 0));
-      const nd = dc + step;
+      // the front reaches n from its cheapest neighbour along each axis; from both at once it comes in at an angle
+      const a = Math.min(nx > 0 ? d[n - 1] : 1e9, nx < GW - 1 ? d[n + 1] : 1e9), b = Math.min(ny > 0 ? d[n - GW] : 1e9, ny < GH - 1 ? d[n + GW] : 1e9);
+      const f = 1 / SPEED[t] + (m.slope ? m.slope[n] * 0.9 : 0) + (dens ? dens[n] * 0.45 : 0), g = a - b;
+      // rounded as it is stored: a cost that only seems lower than its own stored copy would be spread again without end
+      const nd = Math.fround(g < f && g > -f ? (a + b + Math.sqrt(2 * f * f - g * g)) / 2 : Math.min(a, b) + f);
       if (nd < d[n]) { d[n] = nd; push(n, nd); }
     }
   }
   return d;
 }
+// which way to walk from (x, y): down the field, at whatever angle it falls. Only neighbours the field made cheaper than
+// this cell count, so each part of the heading points at a cell that can be stood on.
 export function flowDir(field, x, y) {
-  const c = cellIndex(x, y), cx = c % GW, cy = (c / GW) | 0;
-  let best = field[c], bx = 0, by = 0;
-  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-    if (!dx && !dy) continue;
-    const nx = cx + dx, ny = cy + dy;
-    if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
-    const v = field[ny * GW + nx];
-    if (v < best) { best = v; bx = dx; by = dy; }
+  const c = cellIndex(x, y), cx = c % GW, cy = (c / GW) | 0, v = field[c];
+  const l = cx > 0 ? field[c - 1] : 1e9, r = cx < GW - 1 ? field[c + 1] : 1e9, u = cy > 0 ? field[c - GW] : 1e9, dn = cy < GH - 1 ? field[c + GW] : 1e9;
+  const ax = Math.min(l, r), ay = Math.min(u, dn);
+  let gx = ax < v ? (l < r ? -1 : 1) * Math.min(v - ax, 1e3) : 0, gy = ay < v ? (u < dn ? -1 : 1) * Math.min(v - ay, 1e3) : 0;
+  if (!gx && !gy && v >= FAR) {
+    // standing where the field does not reach (pushed into water, say): make for the nearest cell it does
+    let best = FAR;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = cx + dx, ny = cy + dy; if ((!dx && !dy) || nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+      const w = field[ny * GW + nx]; if (w < best) { best = w; gx = dx; gy = dy; }
+    }
   }
-  const l = Math.hypot(bx, by) || 1;
-  return [bx / l, by / l];
+  const len = Math.hypot(gx, gy) || 1;
+  return [gx / len, gy / len];
+}
+// One step for anything that walks (a soldier, the point a squad is led from): to (nx, ny) if that is ground, and along
+// the obstacle if it is not. o.x and o.y are moved; false when there is nowhere to go.
+export const groundAt = (m, x, y) => x >= 0 && y >= 0 && x < W && y < H && walkableT(m.grid[cellIndex(x, y)]);
+export function stepTo(m, o, nx, ny) {
+  if (groundAt(m, nx, ny)) { o.x = nx; o.y = ny; return true; }
+  if (groundAt(m, nx, o.y)) { o.x = nx; return true; }
+  if (groundAt(m, o.x, ny)) { o.y = ny; return true; }
+  return false;
 }

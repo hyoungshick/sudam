@@ -1,6 +1,6 @@
 // SUDAM (수담): real-time Go painted in ink wash. Game rules, drawing, input and the computer opponent.
 import * as THREE from 'three';
-import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, playableMapSpec, heightAt, bridgeDeck, dijkstra, flowDir } from './map.js';
+import { W, H, CELL, GW, GH, N, TC, TW, TH, TN, T, SPEED, CFG, SIXTEENTH, SWEEP_STEPS, mulberry32, clamp, dist, smooth, toX, toZ, riverX, streamAt, fillGrid, cellIndex, tIndex, walkableT, genMap, buildMap, varySpec, playableMapSpec, heightAt, bridgeDeck, pathField, flowDir, stepTo } from './map.js';
 import { AU } from './audio.js';
 import { SCENARIOS } from './scenarios.js';
 import { OPPONENTS, portrait, inkDefs } from './opponents.js';
@@ -837,7 +837,7 @@ const used = (tm) => { let n = 0; for (const s of G.soldiers) if (s.team === tm)
 const panOf = (x) => clamp((x / W) * 2 - 1, -0.9, 0.9);
 
 // fields[team]: how team's soldiers reach the enemy king, avoiding enemy crowds
-function refreshField(team) { const k = G.sides[1 - team].king; dijkstra(MAP, k.x, k.y, G.dens[1 - team], G.fields[team]); }
+function refreshField(team) { const k = G.sides[1 - team].king; pathField(MAP, k.x, k.y, G.dens[1 - team], G.fields[team]); }
 const denseRaw = new Float32Array(N), threatQ = new Int32Array(N); // scratch grids reused every pass
 function rebuildDensity() {
   for (const tm of [0, 1]) {
@@ -1156,7 +1156,7 @@ function moveField(x, y) {
   const C = G.moveFields || (G.moveFields = []);
   for (const f of C) if (dist(f.x, f.y, x, y) < 30) return f;
   if (C.length >= 4) C.shift();
-  const f = { x, y, field: dijkstra(MAP, x, y, null, new Float32Array(N)) };
+  const f = { x, y, field: pathField(MAP, x, y, null, new Float32Array(N)) };
   C.push(f); return f;
 }
 // a soldier walking to (tx, ty) as part of a band sent to the field's spot: straight when the way is open and on the same
@@ -2029,7 +2029,7 @@ function updateGame(dt) {
     const h0 = groundY(s.x, s.y), nx0 = s.x + s.vx * dt, ny0 = s.y + s.vy * dt, h1 = groundY(nx0, ny0);
     const slow = 1 / (1 + Math.max(0, (h1 - h0) / Math.max(0.01, Math.hypot(s.vx, s.vy) * dt / 10)) * 0.8);
     const nx = s.x + s.vx * dt * slow, ny = s.y + s.vy * dt * slow;
-    if (walkable(nx, ny)) { s.x = nx; s.y = ny; } else if (walkable(nx, s.y)) s.x = nx; else if (walkable(s.x, ny)) s.y = ny;
+    stepTo(MAP, s, nx, ny);
     if (Math.abs(s.vx) + Math.abs(s.vy) > 3) s.yaw = Math.atan2(s.vx, s.vy);
   }
 
