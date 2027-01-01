@@ -3959,7 +3959,7 @@ function onBack() {
 }
 try { const app = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App; if (app) app.addListener('backButton', onBack); } catch (_) { /* not in the app */ }
 
-// build label, offline play and fresh updates (service worker), and one interface scale for every screen size
+// build label (shown in the settings), offline play and fresh updates (service worker), and one interface scale for every screen size
 const VERSION = 'v7';
 // in the Android app, a newer build on the releases page is offered on the title screen (one look per start, quietly
 // nothing when offline); the button opens the download in the phone's browser, and the new APK installs over this one
@@ -3975,7 +3975,6 @@ async function checkUpdate() {
   } catch (_) { /* offline or the releases page unreachable: try again next start */ }
 }
 checkUpdate();
-$('ver').textContent = VERSION;
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && !Q.has('nosw')) {
   navigator.serviceWorker.register('./sw.js').catch(() => { /* plain page still works */ });
   // a newer version is not forced on a running game: the page is never reloaded for it (a reload on the way back to the
