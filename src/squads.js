@@ -4,7 +4,7 @@
 // join a friendly squad, or wait at the river), keeps its plan unless a clearly better one
 // appears, and travels in formation along a path that weighs terrain and enemy density.
 
-import { N, TC, TW, TH, SPEED, dist, cellIndex, riverX, dijkstra, flowDir } from './map.js';
+import { N, TC, TW, TH, SPEED, dist, cellIndex, riverX, pathField, flowDir, stepTo } from './map.js';
 
 let ctx = null; // { G, MAP, walkable, sideOf, bits, CFG }
 export function initSquads(c) { ctx = c; }
@@ -26,7 +26,7 @@ function fieldTo(team, x, y) {
   if (G.fieldBudget <= 0) return f ? f.field : null;
   G.fieldBudget--;
   if (!f) { if (G.fieldCache.size > 40) G.fieldCache.delete(G.fieldCache.keys().next().value); f = { field: new Float32Array(N), t: 0 }; G.fieldCache.set(key, f); }
-  dijkstra(ctx.MAP, x, y, G.dens[1 - team], f.field); f.t = G.time;
+  pathField(ctx.MAP, x, y, G.dens[1 - team], f.field); f.t = G.time;
   return f.field;
 }
 
@@ -144,9 +144,9 @@ export function updateSquads(dt) {
     if (dTarget > 30 && lag < 70 && sq.field) {
       // the leader keeps the pace of a marched order (a squad sent at the king goes as fast as a band sent anywhere, no
       // faster) and slows on the ground it is crossing as its soldiers do, so a ford holds up a charge as it holds up a march
+      // It steps as a soldier does (stepTo): along the bank when the way ahead is water, never standing still before it
       const [ux, uy] = flowDir(sq.field, sq.x, sq.y), v = CFG.speed * (SPEED[ctx.MAP.grid[cellIndex(sq.x, sq.y)]] || 1) * (sq.force ? CFG.run * 1.12 : 0.82) * dt; // a step ahead of its soldiers, who then go at full march
-      const nx = sq.x + ux * v, ny = sq.y + uy * v;
-      if (ctx.walkable(nx, ny)) { sq.x = nx; sq.y = ny; sq.vx = ux; sq.vy = uy; }
+      if ((ux || uy) && stepTo(ctx.MAP, sq, sq.x + ux * v, sq.y + uy * v)) { sq.vx = ux; sq.vy = uy; }
     } else if (lag >= 70) {
       const nx = sq.x + (bx - sq.x) * Math.min(1, dt * 0.8), ny = sq.y + (by - sq.y) * Math.min(1, dt * 0.8), ok = ctx.walkable(nx, ny);
       sq.x = ok ? nx : bx; sq.y = ok ? ny : by;
