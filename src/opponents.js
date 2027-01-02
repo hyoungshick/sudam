@@ -48,9 +48,11 @@ export const OPPONENTS = [
   // sixteen lines read ahead, each against six of the rival's best replies) and, unlike 국수, who changes with the board, presses the king
   // from the start like 돌쇠, but with reading: the quickest hand, early and frequent deep squads on the far bank, charges from
   // several sides, and little ki parked on guard duty (the all-out attack of the strategy tests, 2026-12-15).
+  // Since 2027-01-03 his reading also weighs small seals on any open ground and bands for land few hold (spread: see readCand,
+  // bandCand), and he calls soldiers to his king only when enemies come close to him (spread.guard, see aiThink).
   { id: 'gisin', name: '기신', role: '수담의 신', level: 5, label: 6, think: [0.28, 0.55], deep: 3.0, reads: 16, reply: 6, hidden: true, map: 'cloud-peaks', realm: 'mist', style: 'balanced',
     sty: { guard: 8, line: 0.6, charge: 1.0, chargeMin: 20, dtapMin: 40, cmd: 0.9, invade: 0.45, deep: 0.85, reserve: 12, relentless: true },
-    lvx: { react: 1, keep: 16, charge: 1.1, deep: 1, invade: 0.9, guard: 1, flex: true },
+    lvx: { react: 1, keep: 16, charge: 1.1, deep: 1, invade: 0.9, guard: 1, flex: true, readP: 1, spread: { share: 0.6, fit: true, spare: true, bands: true, pool: 96, guard: true } },
     about: '수담의 신. 누구보다 많은 수를 읽고, 처음부터 왕의 숨통을 조여 옵니다.',
     hello: '네가 둘 수는 이미 다 읽었다.', win: '판은 넓으나 길은 하나뿐이다.', lose: '이토록 즐거운 수담은 오랜만이구나.',
     draw: '나와 같은 수를 읽었구나. 다시 오너라.',

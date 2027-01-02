@@ -745,6 +745,9 @@ function newGame(mode, keepMap, opts) {
     const o = Q.get('opp' + tm) ? OPPONENTS.find((x) => x.id === Q.get('opp' + tm)) : tm === 1 && !Q.get('ai1') ? opp : null;
     if (o) { a.sty = Object.assign({}, STYLES[o.style], o.sty, { name: o.name }); a.lvN = o.level; a.lv = Object.assign({}, LEVELS[o.level], { think: o.think }, o.lvx || {}, o.deep ? { sample: o.deep } : {}, o.reads ? { reads: o.reads } : {}, o.reply ? { reply: o.reply } : {}); }
     if (Q.has('nosq' + tm)) a.lv = Object.assign({}, a.lv, { squads: false });
+    if (Q.has('nospread' + tm)) a.lv = Object.assign({}, a.lv, { spread: null, readP: 0 }); // (test switch: the rival as it played before it read small seals)
+    // (test switch: lvx1=tactics:0,spread.pool:200 changes what a side's level allows, styx1=... its style)
+    for (const [flag, key] of [['lvx', 'lv'], ['styx', 'sty']]) { const x = Q.get(flag + tm); if (!x) continue; a[key] = Object.assign({}, a[key]); for (const kv of x.split(',')) { const [k, v] = kv.split(':'), [k1, k2] = k.split('.'); if (k2) a[key][k1] = Object.assign({}, a[key][k1], { [k2]: +v }); else a[key][k1] = +v; } }
     a.who = o ? o.id : null; a.mind = o && o.mind && !Q.has('nomind' + tm) ? o.mind : null; a.focusY = null; a.seenAt = null;
   });
   G.opp = opp; document.body.classList.toggle('freeplay', !!(sc && sc.free));
@@ -1231,6 +1234,18 @@ function aiThink(tm, dt) {
   const did = (k) => { st.acts = st.acts || {}; st.acts[k] = (st.acts[k] || 0) + 1; return true; };
   st.t = 0; st.next = lv.think[0] + Math.random() * (lv.think[1] - lv.think[0]);
   if (G.aiCalm && tm === 1) st.next *= G.aiCalm >= 2 ? 4 : 1.5; // the first lesson: a slow, quiet rival in the opening, then a slower one
+  // a band put down for a piece of the rival's land (bandCand) is sent at it once its soldiers are all out: one order
+  if (st.bands && !c) for (const r of st.bands) {
+    if (r.sent || G.time < r.at + r.n * 0.16 + 0.4) continue;
+    r.sent = true; const reach = 10 * Math.sqrt(r.n + 0.5) + 8, band = G.soldiers.filter((s) => s.team === tm && s.id > r.last && s.mode === 'hold' && !s.line && dist(s.ax, s.ay, r.x, r.y) < reach);
+    if (!band.length) continue;
+    let cx = 0, cy = 0; for (const s of band) { cx += s.x; cy += s.y; } cx /= band.length; cy /= band.length;
+    beginCmd(tm, r.tx, r.ty, false, false, MOVE_R); const o = G.cmds[tm]; o.move = true; o.ring.visible = false;
+    for (const s of band) { s.mode = 'cmd'; s.cox = s.x - cx; s.coy = s.y - cy; }
+    endCmd(tm); for (const s of band) { s.atk = true; s.march = true; }
+    did('band-go'); return;
+  }
+  if (st.bands && st.bands.length > 12) st.bands.splice(0, st.bands.length - 12);
   if (sd.cool > 0) return;
   const tries = (n) => Math.max(4, Math.round(n * lv.sample));
   const left = capOf(tm) - used(tm), canN = Math.min(Math.floor(sd.ki / CFG.kiCost), left, CFG.maxBatch);
@@ -1261,8 +1276,16 @@ function aiThink(tm, dt) {
   if (lv.flex) {
     let at = 0, own = 0; for (const s of near) if (dist(s.x, s.y, K.x, K.y) < 230) at++; for (const s of mine) if (dist(s.x, s.y, K.x, K.y) < 210) own++;
     for (const b of G.barracks) if (b.team === tm && b.mode === 'guard') own += b.queue;
-    const need = Math.ceil(at * 1.25 + (near.length - at) * 0.35 - own);
-    if (need >= 4 && canN >= 6) {
+    let need = Math.ceil(at * 1.25 + (near.length - at) * 0.35 - own), few = 4;
+    // a player who spreads thin has nobody standing by, so once three or more come close he meets them with what it takes
+    // to win (1.4 to 1 and three over, those still on the way a third), and does so from three soldiers' worth of ki. Only
+    // then: with no attack on, nothing is kept at the king beyond the standing few
+    if (lv.spread && lv.spread.guard) {
+      let close = 0, by = 0; for (const s of near) if (dist(s.x, s.y, K.x, K.y) < 260) close++; for (const s of mine) if (dist(s.x, s.y, K.x, K.y) < 200) by++;
+      for (const b of G.barracks) if (b.team === tm && dist(b.x, b.y, K.x, K.y) < 200) by += b.queue;
+      if (close >= 3) { need = Math.max(need, Math.ceil(close * 1.4 + (near.length - close) * 0.35) + 3 - by); few = 3; }
+    }
+    if (need >= few && canN >= (few === 3 ? 3 : 6)) {
       const cx = near.reduce((a, s) => a + s.x, 0) / near.length, cy = near.reduce((a, s) => a + s.y, 0) / near.length, p = findSpot(tm, K.x + (cx - K.x) * 0.45, K.y + (cy - K.y) * 0.45, 70);
       if (p && dist(p.x, p.y, K.x, K.y) < 195) { placePoint(tm, p.x, p.y, Math.min(canN, need + 4), true); did('defend'); return; }
     }
@@ -1307,7 +1330,15 @@ function aiThink(tm, dt) {
   }
   // a reader plays its best read move first when it has the ki: walls, seals on its bank, or squads dropped on the far bank
   // (off by default: tried first, the reading crowded out the attacks the board reading cannot value, and lost to the old play)
-  if (lv.reads && spare >= 10 && Math.random() < (lv.readP || 0)) { const k = playRead(tm, spare); if (k) { did('read-' + k); return; } }
+  if (lv.spread && lv.spread.bands && spare >= 3) {
+    const b = bandCand(tm, spare);
+    if (b && b.v > readTop(tm, spare)) {
+      let last = 0; for (const s of G.soldiers) if (s.id > last) last = s.id;
+      if (placePoint(tm, b.x, b.y, b.n, true, null, 'hold')) { (st.bands || (st.bands = [])).push({ x: b.x, y: b.y, tx: b.tx, ty: b.ty, n: b.n, at: G.time, last }); did('band'); return; }
+    }
+  }
+  // (a rival that reads small seals too plays from three soldiers up: what the board reading could not value before, it now can)
+  if (lv.reads && spare >= (lv.spread ? 3 : 10) && Math.random() < (lv.readP || 0)) { const k = playRead(tm, spare); if (k) { did('read-' + k); return; } }
   // 2. push soldiers on the near bank across to claim ground on the far side
   // at full strength, send the most advanced soldiers at the king
   st.chargeT = (st.chargeT === undefined ? 20 : st.chargeT) - (G.time - (st.lt || G.time)); st.lt = G.time;
@@ -1334,7 +1365,7 @@ function aiThink(tm, dt) {
     if (lv.reads && st.cmdC) { // 기신 reads the four most promising targets before choosing
       const base = [landNow(tm), landNow(1 - tm)]; let bv = -1e9;
       for (const q of st.cmdC.sort((a, b) => b.sc - a.sc).slice(0, 4)) { const v = readCmd(tm, q.x, q.y, base); if (v > bv) { bv = v; best = q; } }
-      st.cmdC = null;
+      st.cmdC = null; if (lv.spread && bv <= 0) best = null; // soldiers holding land are not called off it for a loss
     }
     if (best) { beginCmd(tm, best.x, best.y, true, !!lv.reads); did(lv.reads ? 'read-cmd' : 'cmd'); return; }
   }
@@ -1380,8 +1411,15 @@ const arcPts = (cx, cy, r, a0, a1, n) => { const o = []; for (let i = 0; i <= n;
 // one candidate move for team tm, not yet judged: a wall, a dark seal on our own bank, or a drop on the far bank
 // (a squad there when the level has squads: it walks on, takes what is empty and is hard to catch, which is what
 // made the all-out attack strong in the strategy tests; a seal there costs half as much ki again)
+// the enemies of team tm standing within r of a spot
+function foesNear(tm, x, y, r) { let f = 0; forNear(x, y, r, (o) => { if (o.team !== tm && (o.x - x) ** 2 + (o.y - y) ** 2 < r * r) f++; }); return f; }
+// a small seal: as few soldiers as the place asks for. Three hold open ground where no enemy is near (they take 21 cells
+// between them); every enemy within 180 asks for about one more, so the seal is not simply run over
+const fewFor = (tm, x, y, sp) => sp.fit ? Math.min(16, (sp.n || 3) + Math.ceil(foesNear(tm, x, y, 180) * 0.8)) : sp.n || 3;
 function readCand(tm, lv) {
   const rnd = (a, b) => a + Math.random() * (b - a), rx = (y) => riverX(MAP, y), k = Math.random();
+  // a rival that reads the whole board (lv.spread) also looks at small seals on any open ground, on either bank
+  if (lv.spread && Math.random() < lv.spread.share) { const x = rnd(50, W - 50), y = rnd(50, H - 50), n = fewFor(tm, x, y, lv.spread); return { kind: 'seal', few: true, x, y, n, cost: n * kiMult(tm, x, y) }; }
   if (k < 0.5) { const R = wallCand(tm); return R ? { kind: 'wall', path: R, n: R.need, cost: R.need } : null; }
   const y = rnd(70, H - 70), n = 14 + ((Math.random() * 10) | 0);
   if (k < 0.75) return { kind: 'seal', x: tm ? rnd(rx(y) + 50, W - 70) : rnd(70, rx(y) - 50), y, n, cost: n };
@@ -1414,7 +1452,8 @@ function readMoves(tm) {
   const st = G.ai[tm], lv = st.lv; if (!lv || !lv.reads) return;
   const foe = 1 - tm, pool = st.pool || (st.pool = []), fpool = st.fpool || (st.fpool = []), R = lv.reply || 0;
   const flv = (G.ai[foe] && G.ai[foe].lv) || lv;
-  while (pool.length < lv.reads * 3) { const c = readCand(tm, lv); if (c) { c.at = -1; pool.push(c); } }
+  const want = (lv.spread && lv.spread.pool) || lv.reads * 3; // (small seals are many and cheap to judge: a wider pool for them)
+  while (pool.length < want) { const c = readCand(tm, lv); if (c) { c.at = -1; pool.push(c); } }
   if (R) while (fpool.length < R * 3) { const c = readCand(foe, flv); if (c) { c.at = -1; fpool.push(c); } }
   const t0 = performance.now(), budget = lv.budget || 2.5, base = [landNow(tm), landNow(foe)];
   // the rival's ideas, judged from his side at one ply (cheap), keep the best few as his replies
@@ -1441,8 +1480,9 @@ function readMoves(tm) {
     if (c.at >= 0 && G.time - c.at < 2) continue;
     c.at = G.time;
     if (!candOK(tm, c)) { c.v = -1e9; continue; }
+    if (c.few) { c.n = fewFor(tm, c.x, c.y, lv.spread); c.cost = c.n * kiMult(tm, c.x, c.y); }
     const pts = candPts(c, tm), [a, b] = landIfBoth(tm, pts, null), safe = candSafe(tm, c);
-    let gain = D(a, b);
+    let gain = D(a, b) - (c.few ? 2 * foesNear(tm, c.x, c.y, 120) : 0);
     // two plies: the move is worth what it still holds after his best answer to it, compared with passing and
     // letting him play his best anyway (so a move he can simply undo, or one that leaves his best move untouched, scores low)
     if (gain > 0 && replies.length) {
@@ -1454,7 +1494,7 @@ function readMoves(tm) {
     c.v = gain * safe / c.cost * (c.kind === 'drop' && c.squad ? (lv.dropBonus || 1) : 1);
   }
   // forget the worst so new ideas keep coming
-  pool.sort((a, b) => (b.v ?? 0) - (a.v ?? 0)); if (pool.length > lv.reads * 3) pool.length = lv.reads * 3;
+  pool.sort((a, b) => (b.v ?? 0) - (a.v ?? 0)); if (pool.length > want) pool.length = want;
   for (let i = pool.length - 1; i >= 0; i--) if (pool[i].v === -1e9) pool.splice(i, 1);
 }
 // what a command to (x, y) would do: the group near it leaves its ground and stands there; near the end, soldiers left in the rival's land count as lost
@@ -1472,11 +1512,50 @@ function readCmd(tm, x, y, base) {
   const deadAfter = G.settled[tIndex(x, y)] === foe ? n : 0, late = G.timeLeft < 45 ? 1 : 0.3;
   return (a - base[0]) + (base[1] - b) + (deadNow - deadAfter) * late;
 }
+// the worth (land for a ki) of the move playRead would play now, or 0
+function readTop(tm, spare) {
+  const lv = G.ai[tm].lv; for (const c of G.ai[tm].pool || []) if (c.v > (lv.readMin || 0.5) && c.cost <= spare && G.time - c.at <= 3) return c.v;
+  return 0;
+}
+// A band for a piece of the rival's land that few hold (lv.spread.bands). Every group of his away from his king is weighed
+// with whoever stands close enough to join its fight: the land around it against the soldiers it takes to beat them
+// (1.8 to 1 on their own settled land, where they stand firmer and we fall sooner; 1.4 to 1 elsewhere). The band is a
+// dark seal at the nearest free spot, sent at them with an attack order once its soldiers are out (see aiThink), which
+// is what a player does with a seal, a pick and a tap. Its worth is counted as the reading counts: land for a ki, his
+// loss and our gain, three times in four.
+function bandCand(tm, spare) {
+  const foe = 1 - tm, K = G.sides[tm].king, EK = G.sides[foe].king, st = G.ai[tm], ki = G.sides[tm].ki; let best = null, bs = 0;
+  for (const g of G.groups || []) {
+    if (g.team !== foe || dist(g.x, g.y, EK.x, EK.y) < 300) continue;
+    if (st.bands && st.bands.some((r) => G.time < r.at + 30 && dist(r.tx, r.ty, g.x, g.y) < 130)) continue; // one is on its way there
+    let D = 0, own = 0; const rD = (g.r + 90) ** 2, rO = (g.r + 60) ** 2;
+    forNear(g.x, g.y, g.r + 90, (o) => { const d2 = (o.x - g.x) ** 2 + (o.y - g.y) ** 2; if (o.team === foe) { if (d2 < rD) D++; } else if (d2 < rO) own++; });
+    const n = Math.ceil(D * (G.settled[tIndex(g.x, g.y)] === foe ? 1.8 : 1.4)) + 2 - (own >> 1);
+    if (n < 3 || n > spare) continue;
+    let land = 0; const R = g.r + 70, t0x = Math.max(0, ((g.x - R) / TC) | 0), t1x = Math.min(TW - 1, ((g.x + R) / TC) | 0), t0y = Math.max(0, ((g.y - R) / TC) | 0), t1y = Math.min(TH - 1, ((g.y + R) / TC) | 0);
+    for (let ty = t0y; ty <= t1y; ty++) for (let tx = t0x; tx <= t1x; tx++) if (G.live[ty * TW + tx] === foe && (tx * TC + TC / 2 - g.x) ** 2 + (ty * TC + TC / 2 - g.y) ** 2 < R * R) land++;
+    if (land < 4) continue;
+    let p = null; // the nearest ring around them where a seal may go, and on it the spot nearest our king
+    for (let r = g.r + 60; r <= 320 && !p; r += 20) { let pd = 1e9; for (let a = 0; a < 16; a++) { const x = g.x + Math.cos(a / 16 * 6.283) * r, y = g.y + Math.sin(a / 16 * 6.283) * r; if (!canPlace(tm, x, y)) continue; const d = dist(x, y, K.x, K.y); if (d < pd) { pd = d; p = { x, y }; } } }
+    if (!p) continue;
+    const cost = n * kiMult(tm, p.x, p.y); if (cost > ki) continue;
+    const v = 2 * land * 0.75 / cost;
+    if (v > bs) { bs = v; best = { x: p.x, y: p.y, n, tx: g.x, ty: g.y, v }; }
+  }
+  return best;
+}
 function playRead(tm, spare) {
   const st = G.ai[tm], pool = st.pool || [];
   for (let i = 0; i < pool.length; i++) {
     const c = pool[i]; if (!(c.v > (G.ai[tm].lv.readMin || 0.5)) || c.cost > spare || G.time - c.at > 3) continue;
     pool.splice(i, 1);
+    if (c.few) {
+      // ki that has piled up goes on top (a tenth of the purse): one seal a second cannot otherwise spend what a wide land brings in
+      const sp = G.ai[tm].lv.spread, m = kiMult(tm, c.x, c.y), n = Math.min(Math.floor(spare / m), Math.max(c.n, sp.spare ? Math.ceil(G.sides[tm].ki / 10) : 0));
+      if (n < c.n || !canPlace(tm, c.x, c.y) || !placePoint(tm, c.x, c.y, n, true, null, 'hold')) return null;
+      for (let j = pool.length - 1; j >= 0; j--) if (pool[j].few && dist(pool[j].x, pool[j].y, c.x, c.y) < 90) pool.splice(j, 1); // what was read beside it is read again
+      return 'few';
+    }
     if (c.kind === 'seal' || c.kind === 'drop') { if (canPlace(tm, c.x, c.y) && placePoint(tm, c.x, c.y, c.n, true, null, c.squad ? 'free' : 'hold')) return c.kind; }
     else if (c.path.every(([x, y]) => lineOK(tm, x, y)) && placeLine(tm, c.path, Math.min(spare, Math.max(c.n, 12)), true)) return c.kind;
     return null;
